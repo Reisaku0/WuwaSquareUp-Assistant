@@ -40,7 +40,7 @@ public static partial class Lab {
         }
     }
     struct Edge {
-        internal int state, shift, earned, cash, paid, need;
+        internal int state, shift, earned, cash, paid, need, score;
     }
     const int S=Forecast.Step,T=Forecast.Top;
     static int Key(int vials,int elixir,int hot,int bits) {
@@ -55,6 +55,9 @@ public static partial class Lab {
         Forecast z=new Forecast(potion?16*128:128);
         int[] potions=potion?new[]{2,3,4,6}:new[]{0};
         int sugar=g.Has(21)?30:0;
+        bool keep=g.Has(18);
+        // These rules apply a further transform after settlement, outside the shop trial.
+        bool threshold=(g.Has(25)||g.Has(26)) && rule!=40303 && rule!=40110 && rule!=40206;
         var rng=new RandomStream(1799517145896337UL);
         var moves=new Move[64];
         int[] faces=new int[6];
@@ -96,7 +99,7 @@ public static partial class Lab {
                         if(nxt>=start+active&&nxt<start+64&&shift==0)shift=1;
                         int direct=mv.direct;
                         edges[pos++]=new Edge{state=nxt,shift=shift,earned=increment-S*shift,
-                          cash=mv.settle,paid=direct+mv.heal*3/4-mv.cost,
+                          cash=mv.settle,score=mv.value,paid=direct+mv.heal*3/4-mv.cost,
                           need=Math.Max(0,(increment+direct+S/2)/S)};
                     }
                     if(pos==before)busts++;
@@ -113,12 +116,17 @@ public static partial class Lab {
                     double v=0,prob=0;
                     for(int trial=0;trial<n;trial++){
                         int until=ends[row+trial];float best=0,reach=0;
+                        if(keep && e==until)best=bank*S*15/100;
                         for(;e<until;e++) {
                             ref Edge a=ref edges[e];
                             int k=a.state;
                             float next=z.ev[k][Math.Min(T,bank+a.shift)]+a.earned;
                             if(bank+a.shift>T)next+=(bank+a.shift-T)*S*(1-z.bust[k]);
-                            best=Math.Max(best,a.paid+Math.Max(a.cash+bank*S,next));
+                            int cash=a.cash+bank*S;
+                            // The exported move started with an empty bank. Reprice once at the
+                            // actual bank, keeping hot-roll bonuses out of immediate settlement.
+                            if(threshold)cash+=ShopPoints(g,a.score+bank*S)-ShopPoints(g,a.score);
+                            best=Math.Max(best,a.paid+Math.Max(cash,next));
                             float take=(a.cash+a.paid>=gap*S)?1:z.reach[k][Math.Max(0,gap-a.need)];
                             reach=Math.Max(reach,take);
                         }

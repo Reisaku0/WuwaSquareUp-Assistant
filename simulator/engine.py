@@ -73,10 +73,11 @@ def packet():
     return dict(hands=hands,ev=ev,weights=[[]]+[list(rules.dice[80893000+i].face_probs) for i in range(1,41)])
 
 class Machine:
-    def __init__(self, workers=6):
+    def __init__(self, workers=6, *, home=HERE, shop=False):
         env=dict(os.environ,POWERSHELL_TELEMETRY_OPTOUT='1',POWERSHELL_UPDATECHECK='Off')
-        self.proc=subprocess.Popen(['pwsh','-NoProfile','-NonInteractive','-File',str(HERE.parent/'ok_tasks/wwduel/numeric/run.ps1')],
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8', env=env, cwd=HERE,
+        script=home/'shop.ps1' if shop else home.parent/'ok_tasks/wwduel/numeric/run.ps1'
+        self.proc=subprocess.Popen(['pwsh','-NoProfile','-NonInteractive','-File',str(script)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8', env=env, cwd=home,
                     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         info=self.call(dict(**packet(),threads=max(1,min(workers,12))))
         self.n=0

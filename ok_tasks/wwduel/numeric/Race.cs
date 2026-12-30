@@ -25,7 +25,10 @@ public static partial class Lab {
     static int Base(int hp,int target,int state=0)=>((hp*RT+target)*RM+state)*RB;
     static void MapRace(Gear g){
         if(g.n!=6||g.core!=1)return;
-        int[] map=new int[64],d={9,10,10,33,33,38};
+        MapDeck(g,new[]{9,10,10,33,33,38});
+    }
+    static void MapDeck(Gear g,int[] d){
+        int[] map=new int[64];
         int used=0;
         for(int i=0;i<6;i++){
             int j=0;while(j<6&&(d[j]!=g.dice[i]||(used&(1<<j))!=0))j++;

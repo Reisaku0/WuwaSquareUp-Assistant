@@ -12,7 +12,9 @@ public static partial class Lab {
     }
     // Aggregate all functionally identical rolls. An action is represented by
     // its score and successor multiset. At a fixed successor higher scores dominate.
-    static Rolls Transitions(Gear g,int active,int hot, ref RandomStream rng){
+    static Rolls Transitions(Gear g,int active,int hot, ref RandomStream rng,
+                             int rule=40117,int states=RM,int banks=RB,Func<int,int,int> pack=null){
+        pack??=Pack;
         var frequencies=new Dictionary<string,int>();
         var q=new Fighter(g,5200);
         var p=new Fighter(g,6500);
@@ -20,21 +22,22 @@ public static partial class Lab {
         var moves=new Move[64];
         int draws=Count(active) switch {1=>3000,2=>6500,3=>12000,4=>21000,5=>33000,_=>72000};
         var f=new int[6];
-        int[] choices=new int[RM];
-        char[] tmp=new char[RM];
+        int[] choices=new int[states];
+        char[] tmp=new char[states];
         for(int j=0;j<draws;j++){
             int yellow=0;
             Array.Clear(f);Array.Clear(moves);Array.Clear(choices);
-            Draw(g,f,active,ref t,ref p,40117,ref rng,ref yellow);
-            Choose(p,q,f,active,t,40117,0,1,0,true,0,null,moves);
+            Draw(g,f,active,ref t,ref p,rule,ref rng,ref yellow);
+            Choose(p,q,f,active,t,rule,0,1,Profile(g,0),true,0,null,moves);
             for(int m=active;m!=0;m=(m-1)&active){
                 if(moves[m].mask==0)continue;
-                int dest=m==active?Pack(63,1):Pack(active^m,hot);
-                int value=Math.Min(RB-1,moves[m].value/50);
+                int dest=m==active?pack(63,1):pack(active^m,hot);
+                // Both shop decks equip rainbow candy. Round each roll to a 25 point bin.
+                int value=Math.Min(banks-1,g.Has(21)?(moves[m].value+30+12)/25:moves[m].value/50);
                 choices[dest]=Math.Max(value,choices[dest]);
             }
             int len=0;
-            for(int k=1;k<RM;k++)if(choices[k]>0)tmp[len++]=(char)(k*RB+choices[k]);
+            for(int k=1;k<states;k++)if(choices[k]>0)tmp[len++]=(char)(k*banks+choices[k]);
             if(len>0){
                 var key=new string(tmp,0,len);
                 frequencies.TryGetValue(key,out int n);

@@ -94,20 +94,25 @@ public static partial class Lab {
         if(rule==40110)extra+=bank/5;
         return extra;
     }
+    static int ShopPoints(Gear g,int bank) =>
+        bank<900 && g.Has(25) ? 150 : bank>1200 && g.Has(26) ? bank/10 : 0;
     static int End(Gear g,in Turn t,int rule,int phase,int bank,int faces,int left,int marks){
         int s=bank, par=Parity(faces);
         if(g.Has(7)&&par==3)s+=100;
         if(g.Has(8)&&par==1)s+=120;
         if(g.Has(9)&&par==2)s+=200;
         if(g.Has(14)&&left==3)s+=150;
-        if(g.Has(25)&&bank<900)s+=150;
-        if(g.Has(26)&&bank>1200)s+=bank/10;
+        s+=ShopPoints(g,bank);
         if(rule==40404&&phase>=1)s+=75*Count(faces);
         if(rule==40303&&s<300)s+=300;
         if(rule==40110&&t.hot==0)s=s*3/5;
         if(rule==40206&&s<500)s=0;
         return s+(g.core==7&&g.level==3?50*marks:0);
     }
+    // Optional finite-horizon tables are loaded only by the offline simulator.
+    internal delegate double EndPolicy(Gear g,int rule,int bits,in Turn t,int bank,int hp,int enemy,
+                                       int round,int stage,int heal,int kept,int vials,int cost,out bool roll);
+    internal static EndPolicy OfflinePolicy {get;set;}
     static Move Choose(in Fighter p,in Fighter q,Span<int> f,int active,in Turn t,
                        int rule,int phase,int round,int profile,bool player,int yellow,int[] legal=null,Move[] export=null){
         Gear g=p.gear;
@@ -307,6 +312,10 @@ public static partial class Lab {
                 utility=990000+Math.Min(heal,p.cap-p.hp)-n*.25;
             if(player&&rule==40117&&!kill&&g.map!=null&&g.tune.Length==49&&canRoll)
                 utility=RaceChoice(g,active^m,t.hot,next,p.hp,q.hp,n,out roll);
+            if(player&&!kill&&canRoll&&g.tune?.Length==50){
+                if(OfflinePolicy==null)throw new InvalidOperationException("missing offline endgame");
+                utility=OfflinePolicy(g,rule,active^m,in t,next,p.hp,q.hp,round,q.stage,heal,n,vials,cost,out roll);
+            }
             if(kill)utility=1000000-n*2-cost+Math.Min(heal,p.cap-p.hp);
             // Only a full refill of >=5 resonance dice is unconditionally safe.
             // On the penultimate bar this can heal before handing over the turn.

@@ -34,7 +34,7 @@ def heading():
     print('方块对决 · 离线推演    只读本地策略库，不连接客户端')
     print(f"每个候选的独立复验为 {PLAN['samples']:,} 局。百分比是模型估计，未计识别、寻路和延迟。")
     print('首胜路线按进度跳过已完成项。困难获胜可以同时取得简单奖励。')
-    print('输入“六场”可查看重点对手的首战与重试数据。')
+    print('输入“商店”对比五场兑换方案，输入“布兰登 商店 模拟”可复测。输入“六场”查看原路线的首战与重试。')
     relevant=[r for r in ORDER if r['rank']>=4]
     short=sorted([r for r in relevant if r['auto']['win']<.9],key=lambda r:r['auto']['win'])
     print(f"若已完成前三场挑战赛，从命运等级 4 起有 {len(relevant)-len(short)}/{len(relevant)} 场首战估计达到 90%。")
@@ -56,6 +56,49 @@ def focus_results():
         padding=14-sum(2 if ord(c)>127 else 1 for c in name)
         print(f"{name}{' '*max(1,padding)}{r['reference']['win']:>9.2%}   {r['auto']['win']:>10.2%}   {r['twoAttempts']['win']:>12.2%}")
     print('两场内通过包含首战，首战失败才用另一组掷骰重试。两次采用同一对手情景。')
+
+def shop_data():
+    d=json.loads((HERE/'shop.json').read_text('utf8'))
+    if d['version']!=PLAN['version']:raise ValueError('商店方案与路线版本不符')
+    return d
+
+def shop_results():
+    d=shop_data()
+    print(f"瓶盖商店 · 五场首战    每种方案 {d['samples']:,} 局    种子 {d['seed']}")
+    print('假定已解锁并持有列出的装备，不含重试。未读取账号、兑换或修改自动路线。')
+    print('对手               原路线    推荐方案    需要兑换')
+    for k,v in d['results'].items():
+        r=ALL[int(k)]
+        name=r['name']+('·困' if r['mode']=='困难' else '')
+        padding=17-sum(2 if ord(c)>127 else 1 for c in name)
+        print(f"{name}{' '*max(1,padding)}{v['baseline']['win']:>8.2%}   {v['chosen']['win']:>8.2%}    "+
+              ('、'.join(v['required']) or '保留原配装'))
+    b=d['results']['35']
+    print(f"布兰登沿用原打法    只换摹造星声 {b['item']['win']:.2%}    只换暗绿 {b['green']['win']:.2%}    两件都换 {b['both']['win']:.2%}")
+    print(f"暗绿售价 50，累计获得 1,200 旧瓶盖才解锁。布兰登之前路线首胜合计 {b['routeCaps']}，未计其他来源。")
+    print('摹造星声售价 25，收藏品各自的解锁门槛未确认。')
+    print('查看详情可输入“布兰登 商店”，加“复盘”可逐掷查看。')
+
+def shop_row(r,d):
+    v=d['results'].get(str(r['index']))
+    if not v:return None
+    if v['rank']!=r['rank']:raise ValueError('商店方案等级不符')
+    row=dict(r,build=v['build'],policy=v['policy'],tune=v['tune'],auto=v['chosen'])
+    print(f"\n{r['name']} · {r['mode']}    等级 {r['rank']}    离线商店方案")
+    print('兑换前提    '+('、'.join(v['required']) or '无需兑换'))
+    print('装备    '+desc(row['build']))
+    tactics={
+        35:'把灵药直伤与可丢失的分数分开算。同点组合会自损，够打掉当前一条血就结算，溢出不继承。',
+        47:'奇数回合减分，第二阶段留出反伤血量。比较铅灰回血、结算与再投的存活收益。',
+        28:'前两回合用气泡陷阱，超过 1,200 分触发烹饪声骸。计入双方行动后的掉血，再决定是否重投。'}
+    print('打法    '+tactics.get(r['index'],LABELS[row['policy']]+'    '+NOTES[r['weather']]))
+    stats=v['chosen']
+    print(f"首战    {v['baseline']['win']:.2%} → {stats['win']:.2%}    平均 {stats['turns']:.2f} 回合    各 {d['samples']:,} 局")
+    print('三组假设    '+' / '.join(f'{p:.2%}' for p in stats['byScenario']))
+    if r['index']==35:
+        print(f"只有摹造星声时，保留原方块与虹色糖果，替换气泡陷阱，原打法首战 {v['item']['win']:.2%}。")
+    if r['index']==60:print(f"双暗绿专用打法 {v['green']['win']:.2%}。本场禁用己方徽记和收藏品。")
+    return row
 
 def show(r):
     print(f"\n{r['name']} · {r['mode']}    地图第{r['page']}页    推演等级 {r['rank']}    对手生命 {' + '.join(map(str,r['hp']))}")
@@ -96,7 +139,7 @@ def simulate(r,n,seed,trace,special,scenario,custom=None):
         options={} if custom else dict(tune=r['specialTune' if special else 'tune'])
         jobs.append(job(idx,rank,b,policy,size,seed,scenario,trace=trace,offset=offset,**options))
         offset+=size
-    with Machine(6) as m:result=m.run(jobs)
+    with Machine(6,shop=len(jobs[0].get('tune',()))==50) as m:result=m.run(jobs)
     if trace:
         print('括号内为选中的方块，数字为点数。生命按行动方和对方的顺序显示。')
         print('\n'.join(result[0]['trace']))
@@ -110,19 +153,29 @@ def main():
     ap.add_argument('--trace',action='store_true')
     ap.add_argument('--special',action='store_true')
     ap.add_argument('--scenario',type=int,choices=(-1,0,1,2),default=-1)
-    ap.add_argument('--seed',type=int,default=PLAN['seed'])
+    ap.add_argument('--seed',type=int)
+    ap.add_argument('--shop',action='store_true',help='假定持有商店装备，查看或复测五场推荐')
     ap.add_argument('--custom',help='自选配装的本地 JSON')
     ap.add_argument('--list',action='store_true')
     opt=ap.parse_args()
+    if opt.shop and (opt.special or opt.custom):ap.error('商店、单场和自选配装只能选择一种')
+    if opt.target=='商店' or (opt.shop and not opt.target):
+        shop_results()
+        return
     if opt.target:
         if opt.target=='六场':
             focus_results()
             return
         row=lookup(opt.target,opt.mode)
         if not row:ap.error('找不到这个对手或难度')
-        show(row)
+        d=shop_data() if opt.shop else PLAN
+        if opt.shop:
+            row=shop_row(row,d)
+            if not row:ap.error('这个对手或难度没有商店方案')
+        else:show(row)
         if opt.samples or opt.trace or opt.custom:
-            simulate(row,opt.samples or 3000,opt.seed,opt.trace,opt.special,opt.scenario,opt.custom)
+            seed=d['seed'] if opt.seed is None else opt.seed
+            simulate(row,opt.samples or 3000,seed,opt.trace,opt.special,opt.scenario,opt.custom)
         return
     heading()
     if opt.list:return
@@ -133,12 +186,26 @@ def main():
         if cmd=='六场':
             focus_results()
             continue
-        row=lookup(cmd.replace('模拟','').replace('复盘','').replace('单场','').strip())
+        if cmd=='商店':
+            shop_results()
+            continue
+        shop='商店' in cmd
+        if shop and '单场' in cmd:
+            print('商店和单场只能选择一种。')
+            continue
+        row=lookup(cmd.replace('模拟','').replace('复盘','').replace('单场','').replace('商店','').strip())
         if not row:
             print('未找到对手，可输入“杰西卡困难”或“曼弗雷德 复盘”。')
             continue
-        show(row)
+        d=shop_data() if shop else PLAN
+        if shop:
+            row=shop_row(row,d)
+            if not row:
+                print('这个对手或难度没有商店方案。')
+                continue
+        else:show(row)
         if '模拟' in cmd or '复盘' in cmd:
-            simulate(row,3000,opt.seed,'复盘' in cmd,'单场' in cmd,opt.scenario)
+            seed=d['seed'] if opt.seed is None else opt.seed
+            simulate(row,3000,seed,'复盘' in cmd,'单场' in cmd,opt.scenario)
 
 if __name__=='__main__':main()
