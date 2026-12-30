@@ -1,0 +1,188 @@
+"""Safe Chinese challenge-page controls for OK-WW. No wager actions are implemented.
+
+Layout and inventory handling adapted from KZHIWEI, ok-wuthering-waves PR 1977,
+320d7f1e7bf35075962e2e72c87f4e060f908c57, AGPL-3.0. See wardrobe/__init__.py.
+"""
+from dataclasses import dataclass
+import re
+
+from .rivals import BOSSES, match_name
+from .wardrobe import Gear, SetupError
+
+TITLE = (.008, .02, .17, .10)
+NAME = (.63, .45, .885, .513)
+START = (.38, .86, .62, .965)
+BUILD = (.015, .60, .18, .68)
+TABS = (.26, .655, .75, .715)
+RANKED = (.39, .52, .61, .63)
+REWARDS = (.28, .718, .72, .86)
+RISK = re.compile('押注|下注|投入|押入|赌注|旧瓶盖|消耗|购买|支付|充值|兑换|扣除')
+# The red backgrounds are sampled clear of the numbers, labels and completion ticks.
+LAYOUTS = {
+    ('简单', '困难', '对决'): (.338, .501, .664),
+    ('简单', '对决'): (.419, .581),
+}
+
+
+def _boxes(task, frame, area):
+    return task.ocr(*area, frame=frame, threshold=.58)
+
+
+def _text(task, frame, area):
+    return ''.join(''.join(b.name.split()) for b in _boxes(task, frame, area))
+
+
+def _button(task, frame, area, text):
+    return next((b for b in _boxes(task, frame, area) if ''.join(b.name.split()) == text), None)
+
+
+def _rival(task, frame):
+    if frame is None or abs(frame.shape[1] / frame.shape[0] - 16 / 9) > .015:
+        return ''
+    if '挑战详情' not in _text(task, frame, TITLE):
+        return ''
+    boxes = sorted(_boxes(task, frame, NAME), key=lambda b: b.x)
+    return match_name(''.join(b.name for b in boxes if b.center()[1] < frame.shape[0] * .503))
+
+
+def _tab_colour(frame, x):
+    h, w = frame.shape[:2]
+    # Two separated samples: a mostly red or mostly white background must agree.
+    y = slice(round(h * .680), round(h * .693))
+    colours = []
+    for offset in (-.053, -.043):
+        b, g, r = frame[y, round((x + offset - .004) * w):round((x + offset + .004) * w), :3].mean(axis=(0, 1))
+        colours.append('red' if r > 126 and r - max(b, g) > 53 else
+                       'white' if min(b, g, r) > 169 and max(b, g, r) - min(b, g, r) < 54 else '')
+    return colours[0] if colours[0] == colours[1] else ''
+
+
+@dataclass(frozen=True)
+class _Page:
+    name: str
+    selected: str
+    target: float
+    start: tuple[int, int]
+    build: tuple[int, int]
+
+
+def _inspect(task, difficulty, expected):
+    frame = task.next_frame()
+    name = _rival(task, frame)
+    if not name or (expected and expected != name):
+        raise SetupError('对手姓名不清楚或已切换')
+    start = _button(task, frame, START, '开始挑战')
+    build = _button(task, frame, BUILD, '装备调整')
+    if not start or not build:
+        raise SetupError('未同时确认装备调整和开始挑战')
+    labels = []
+    for box in sorted(_boxes(task, frame, TABS), key=lambda b: b.x):
+        label = re.search('简单|困难|对决', ''.join(box.name.split()))
+        if label:
+            labels.append((label.group(), box.center()[0] / frame.shape[1]))
+    if difficulty == '挑战赛':
+        if name not in BOSSES or labels or '挑战赛' not in _text(task, frame, RANKED):
+            raise SetupError('未确认挑战赛标志及守关对手')
+        selected, target = difficulty, 0.
+    else:
+        names = tuple(label for label, _ in labels)
+        positions = LAYOUTS.get(names)
+        if name in BOSSES or not positions or difficulty not in names:
+            raise SetupError(f'{name} 的「{difficulty}」难度不可用或标签不完整')
+        if any(abs(pos - x) > .032 for (_, pos), x in zip(labels, positions)):
+            raise SetupError('难度栏位置异常')
+        colours = [_tab_colour(frame, x) for x in positions]
+        if colours.count('red') != 1 or '' in colours:
+            raise SetupError('无法确认难度选中状态')
+        selected = names[colours.index('red')]
+        target = positions[names.index(difficulty)]
+    if selected == difficulty and RISK.search(_text(task, frame, REWARDS)):
+        raise SetupError('检测到押注或消耗提示')
+    return _Page(name, selected, target, start.center(), build.center())
+
+
+def _choose(task, difficulty, expected):
+    """Require two stable, independently captured readings after the last tab click."""
+    previous = None
+    taps = 0
+    for _ in range(6):
+        try:
+            page = _inspect(task, difficulty, expected)
+        except SetupError as err:
+            previous, reason = None, str(err)
+            task.sleep(.25)
+            continue
+        expected = page.name
+        if page.selected != difficulty:
+            if taps >= 2:
+                raise SetupError(f'{difficulty} 未解锁或切换未生效')
+            task.executor.check_enabled()
+            task.click(page.target, .686, down_time=.08, after_sleep=.8)
+            previous, reason = None, '等待难度切换'
+            taps += 1
+            continue
+        if previous == page.name:
+            return page
+        previous, reason = page.name, '挑战画面尚未稳定'
+        task.sleep(.18)
+    raise SetupError(reason)
+
+
+def _enter(task, difficulty, page):
+    task.executor.check_enabled()
+    task.arm_battle()
+    # A new screenshot is mandatory after the dice scan; never reuse its old button.
+    latest = _inspect(task, difficulty, page.name)
+    if latest.selected != difficulty:
+        raise SetupError('开局前难度发生变化')
+    task.executor.check_enabled()
+    if not task.click(*latest.start, down_time=.09, after_sleep=1.3):
+        raise SetupError('开始挑战点击未送达')
+    confirmed = False
+    for _ in range(8):
+        frame = task.next_frame()
+        if frame is not None:
+            message = _text(task, frame, (.28, .415, .72, .54))
+            if RISK.search(message):
+                raise SetupError('检测到消耗确认，已停止')
+            button = _button(task, frame, (.56, .56, .80, .71), '确定')
+            if button:
+                if confirmed or '槽位' not in message or '开始挑战' not in message:
+                    raise SetupError('出现未识别的确认框')
+                task.executor.check_enabled()
+                task.click(*button.center(), down_time=.08, after_sleep=1)
+                confirmed = True
+            elif '挑战详情' not in _text(task, frame, TITLE) and not _button(task, frame, START, '开始挑战'):
+                return
+        task.sleep(.4)
+    raise SetupError('未确认进入对局，未重复点击')
+
+
+class SetupMixin:
+    def init_setup(self):
+        self.default_config.update({'_duel_preset': '', '_duel_build': []})
+        self._prep_rival = ''
+
+    def challenge_name(self) -> str:
+        """Read and remember the canonical opponent on the current challenge page."""
+        self._prep_rival = _rival(self, self.next_frame())
+        return self._prep_rival
+
+    def start_challenge(self, difficulty: str, *, auto_equip: bool) -> bool:
+        expected, self._prep_rival = self._prep_rival, ''
+        try:
+            if difficulty not in ('简单', '困难', '挑战赛'):
+                raise SetupError('仅支持简单、困难或挑战赛')
+            self.info_set('开局', '核对对手与难度')
+            page = _choose(self, difficulty, expected)
+            if auto_equip:
+                gear = Gear(self)
+                if gear.prepare(page):
+                    page = _choose(self, difficulty, page.name)
+            self.info_set('开局', f'{page.name} · {difficulty}')
+            _enter(self, difficulty, page)
+            return True
+        except SetupError as err:
+            self.info_set('开局', str(err))
+            self.log_info(f'方块对决已暂停，{err}')
+            return False

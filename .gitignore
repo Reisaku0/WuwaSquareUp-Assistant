@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.cache/
+cache/
+logs/
+configs/
+config/
+*.log
+*.blob
+.env
+*.local
