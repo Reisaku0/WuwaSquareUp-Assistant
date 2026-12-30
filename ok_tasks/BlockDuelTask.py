@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import ctypes
 import time
 
-from wwduel import menu, sense
+from wwduel import menu, sense, plan
 from wwduel.battle import DuelBattleBase, BattleTimeout
 from wwduel.prep import SetupMixin
 from wwduel.rivals import ROSTER, match_name
@@ -36,7 +36,8 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
         self.description = '云鸣潮简中 16:9。自动识别地图、寻找对手并对局。跳过押注模式，指定对手只打一局。'
         self.default_config.update({
             '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
-            '最多对局':3, '落败后原地重试一次':True, '新建推荐配装':False,
+            '最多对局':64, '落败后原地重试一次':True, '新建推荐配装':True,
+            '指定对手使用专属方案':True,
         })
         for k, opts in {
             '运行模式':['自动推进','只到挑战详情','仅当前对局','识别七页地图'],
@@ -56,6 +57,10 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             return '最多对局应为 1 到 64 之间的整数'
 
     def run(self):
+        self.duel_match = None
+        self.duel_policy = None
+        self.duel_build = None
+        self._duel_active = None
         self._battle_reset()
         self.wins = 0
         self.stopped_reason = ''
@@ -76,7 +81,7 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
         target = self.config.get('指定对手','自动')
         target = '' if target=='自动' else target
         difficulty = self.config.get('指定难度','自动') if target else '自动'
-        limit = self.config.get('最多对局',3) if not target and mode=='自动推进' else 1
+        limit = self.config.get('最多对局',64) if not target and mode=='自动推进' else 1
         if ((target and target not in ROSTER) or self.validate_config('最多对局',limit)
                 or difficulty not in ('自动','简单','困难')):
             raise Paused('请检查指定对手、难度和最多对局设置')
@@ -97,6 +102,7 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             self.executor.check_enabled()
             self.info_set('进度',f'第 {turn+1} / {limit} 场，已胜 {self.wins} 场')
             f = shot(self)
+            self.duel_match = self.duel_policy = self.duel_build = None
             name = self.challenge_name()
             kind = ''
             in_game = False
@@ -122,6 +128,8 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
                     rival = ROSTER[name]
                     if not kind:
                         kind = rival.normal if rival.main or difficulty=='自动' else difficulty
+                        if not target and mode=='自动推进':
+                            kind = next((d for n,d in plan.route() if n==name and (n,d) not in finished),kind)
                 else:
                     if mode=='仅当前对局':
                         raise Paused('请在挑战详情或对局内启动')
@@ -137,7 +145,10 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
                 if mode=='只到挑战详情':
                     self.info_set('阶段',f'已找到{name}，停在挑战详情')
                     return
-                if not self.start_challenge(kind,auto_equip=self.config.get('新建推荐配装',False)):
+                plan.assign(self,name,kind,(name,kind) in retried,manual=bool(target))
+                auto = (mode=='自动推进' and self.duel_build is not None
+                        and self.config.get('新建推荐配装',True))
+                if not self.start_challenge(kind,auto_equip=auto):
                     raise Paused(self.info_get('开局') or '未能确认开局')
             self.info_set('阶段',f'对局中 · {name or "接管当前对局"}')
             while True:
@@ -161,6 +172,8 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             if not name:
                 break
             finished.add((name,kind))
+            if kind=='困难':
+                finished.add((name,'简单'))
             converse(self,name,after=True)
         self.info_set('阶段',f'已完成，获胜 {self.wins} 场')
 

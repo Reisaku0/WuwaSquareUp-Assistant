@@ -2,7 +2,8 @@
 import time
 
 from . import sense as see
-from .rivals import ROSTER, PAGES, route
+from .rivals import ROSTER, PAGES
+from .plan import entry, route
 from .travel import Paused, shot, terminal, approach
 
 
@@ -88,6 +89,7 @@ def choose(t, specific, difficulty, finished):
     m, f = open_map(t)
     seen = {}
     level = m.level
+    t.duel_level = level
     if specific:
         rival = ROSTER[specific]
         choices = [(specific, rival.normal if rival.main or difficulty=='自动' else difficulty)]
@@ -100,14 +102,10 @@ def choose(t, specific, difficulty, finished):
         if mode=='困难' and not rival.hard:
             raise Paused(f'{name} 没有困难难度')
         if not specific and level:
-            if rival.main and rival.level > level+1:
+            if rival.main and rival.level <= level:
+                finished.add((name, mode))
                 continue
-            # Enemy level is not an unlock condition. Both early hard clears
-            # award key dice and are deliberately attempted once level 4 is reached.
-            hard_at = 4 if name in ('米米','威吉老妈') else rival.hard
-            if mode=='困难' and level<hard_at:
-                continue
-            if not rival.main and level<rival.level:
+            if level < entry(name, mode)['rank']:
                 continue
         if rival.page not in seen:
             m, f = read_page(t,m,rival.page)
@@ -120,6 +118,9 @@ def choose(t, specific, difficulty, finished):
                 raise Paused(f'{name} 的{mode}尚未解锁')
             continue
         if state=='done' and not specific:
+            finished.add((name,mode))
+            if mode=='困难':
+                finished.add((name,'简单'))
             continue
         if m.page != page.page:
             m, f = read_page(t,m,page.page)
@@ -129,7 +130,8 @@ def choose(t, specific, difficulty, finished):
         m, f = read_page(t,m,rival.page,name)
         # Re-read independently. A moving pointer or stale tab is insufficient.
         m, f = read_page(t,m,rival.page,name)
-        if not specific and see.stamp(f,rival.row,int(mode=='困难'))=='done':
+        verified = see.stamp(f,rival.row,int(mode=='困难'))
+        if verified=='locked' or (not specific and verified=='done'):
             continue
         t.info_set('对手',f'{name} · {mode}')
         return name, mode, f

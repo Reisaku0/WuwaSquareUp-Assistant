@@ -9,10 +9,12 @@ import time
 
 from ok.task.task import BaseTask
 
+from . import plan
 from .cube.engine.battle_solver import BattleSolver, compute_net_settle_multiplier
 from .cube.engine.models import (
     ActionType,
     BattlePhase,
+    ARCHETYPE_BY_NAME,
     CORE_BADGE_CN,
     CoreBadgeArchetype,
     TurnTrackers,
@@ -54,8 +56,8 @@ class DuelBattleBase(BaseTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.default_config.update({"策略风格": "均衡", "自动2倍速": True})
-        self.config_type["策略风格"] = {"type": "drop_down", "options": ["保守", "均衡", "激进"]}
+        self.default_config.update({"策略风格": "按对手", "自动2倍速": True})
+        self.config_type["策略风格"] = {"type": "drop_down", "options": ["按对手", "保守", "均衡", "激进"]}
         self._rules = RulesRepository()
         self._scoring = ScoringEngine(self._rules)
         self._recognizer = BattleRecognizer()
@@ -64,7 +66,7 @@ class DuelBattleBase(BaseTask):
         self._battle_reset()
 
     def _reset_battle_session_state(self) -> None:
-        self._weather = WeatherModifiers()
+        self._weather = plan.weather(getattr(self, 'duel_match', None))
         self._weather_inspected = False
         self._hud_inspected = False
         self._hud_core_badge_confirmed = False
@@ -110,6 +112,7 @@ class DuelBattleBase(BaseTask):
         if pool != self._pending_challenge_pool:
             self._pending_challenge_pool = pool
             return
+        pool = plan.verified_pool(pool, getattr(self, '_verified_build', None), self._rules)
         if pool != self._equipped_dice_pool:
             self._equipped_dice_pool = pool
             counts = Counter(pool)
@@ -169,7 +172,10 @@ class DuelBattleBase(BaseTask):
         self.info_set("特殊效果", f"{label} ({desc})")
 
     def _get_solver(self) -> BattleSolver:
-        risk = RISK_MAP.get(self.config.get("策略风格", "均衡"), "balanced")
+        choice = self.config.get("策略风格","按对手")
+        policy = getattr(self,'duel_policy',None)
+        risk = (plan.STYLES[policy] if policy is not None and choice=='按对手'
+                else RISK_MAP.get(choice,'balanced'))
         return BattleSolver(self._scoring, risk_profile=risk)
 
     def _get_core_badge(self) -> CoreBadgeArchetype:
@@ -214,12 +220,20 @@ class DuelBattleBase(BaseTask):
     def arm_battle(self):
         """Call just before starting a match, after selecting a non-wagered difficulty."""
         self._battle_reset()
+        verified = getattr(self, '_verified_build', None)
+        if verified and not self._weather.disable_badges:
+            self._detected_core_badge = ARCHETYPE_BY_NAME[verified.core]
+            self._detected_badge_ids = tuple(b.id for b in self._rules.badges.values() if b.name in verified.items)
+            if getattr(self, 'duel_match', None):
+                self._detected_core_badge_level = self.duel_match['build']['level']
         for i in range(2):
             if i:
                 self.sleep(.15)
             if self.next_frame() is None:
                 raise BattleTimeout("未能读取挑战详情")
             self._try_passive_challenge_scan()
+        if self._weather.code in (40104,40118):
+            self._equipped_dice_pool = self._pending_challenge_pool = ()
         self._battle_last_seen = self._battle_started = time.monotonic()
 
     def _result_phase(self):
@@ -368,7 +382,7 @@ class DuelBattleBase(BaseTask):
         if phase == BattlePhase.POPUP_CLICK_CONTINUE:
             parsed_w = self._recognizer.read_weather_from_screen(self, wide_panel=False)
             if parsed_w.is_non_empty() or not self._weather.is_non_empty():
-                self._weather = parsed_w
+                self._weather = plan.weather(getattr(self, 'duel_match', None), parsed_w)
                 self._weather_inspected = True
                 self._log_weather("开局弹窗")
             else:
@@ -415,7 +429,7 @@ class DuelBattleBase(BaseTask):
             self._actuator.refresh_frame(self)
             parsed_w = self._recognizer.read_weather_from_screen(self, wide_panel=True)
             if parsed_w.is_non_empty() or not self._weather.is_non_empty():
-                self._weather = parsed_w
+                self._weather = plan.weather(getattr(self, 'duel_match', None), parsed_w)
             self._weather_inspected = True
             self._log_weather("中途查看")
             # Dismiss the opened special-effect overlay by clicking blank area
@@ -957,9 +971,14 @@ class DuelBattleBase(BaseTask):
             and state.elixir_pip is not None
             and any(state.active_dice[i].pip == state.elixir_pip for i in target_set if i < len(state.active_dice))
         )
+        # 丰饶 IV allows a zero-score 2/6 only on the last remaining die.
+        zero_legal = is_elixir_zero_score_pick or (
+            len(state.active_dice) == 1 and target_set == {0}
+            and state.active_dice[0].pip in self._weather.single_die_extra_pips
+        )
         score_unchanged_after_new_pick = (
             bool(to_select)
-            and (not is_elixir_zero_score_pick)
+            and (not zero_legal)
             and state.turn_score > 0
             and live_score is not None
             and live_score == state.turn_score
@@ -967,7 +986,7 @@ class DuelBattleBase(BaseTask):
         action = decision.action
         hot_kill_blocked = self._weather.require_hot_dice_to_kill and (not self._hot_dice_triggered)
         damage_cap_blocked = (
-            self._weather.damage_cap_active and state.enemy_hp is not None and state.enemy_hp > 1600
+            self._weather.damage_cap_active and state.enemy_hp is not None and state.enemy_hp > self._weather.damage_limit
         )
         settle_mult = compute_net_settle_multiplier(
             weather=self._weather,
@@ -979,12 +998,18 @@ class DuelBattleBase(BaseTask):
             settle_mod_pct=state.settle_mod_pct,
         )
         effective_live_score = int(round(live_score * settle_mult)) if live_score is not None else None
+        if (live_score is not None and not has_invalid_warning and not score_unchanged_after_new_pick):
+            if live_score < self._weather.min_settle_score:
+                action = ActionType.REROLL
+            elif self._weather.damage_cap_active and effective_live_score >= self._weather.damage_limit:
+                action = ActionType.SETTLE
         if (
             (not has_invalid_warning)
             and (not score_unchanged_after_new_pick)
             and (not hot_kill_blocked)
             and (not damage_cap_blocked)
             and effective_live_score is not None
+            and live_score >= self._weather.min_settle_score
             and state.enemy_hp is not None
             and effective_live_score >= state.enemy_hp
         ):
@@ -1007,7 +1032,7 @@ class DuelBattleBase(BaseTask):
                 or all(state.active_dice[i].selected for i in target_set if i < len(state.active_dice))
             )
         )
-        if ((live_score == 0 and not already_selected_valid and not is_elixir_zero_score_pick)
+        if ((live_score == 0 and not already_selected_valid and not zero_legal)
                 or has_invalid_warning or score_unchanged_after_new_pick):
             self._consecutive_select_failures += 1
             if (has_invalid_warning or score_unchanged_after_new_pick) and click_indices:

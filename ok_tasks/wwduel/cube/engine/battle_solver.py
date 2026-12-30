@@ -1,5 +1,6 @@
 """Expected-value and risk-aware BattleSolver for FateDice (Farkle-style) combat."""
 import math
+from dataclasses import replace
 from typing import Dict, Optional, Tuple
 
 from .dp_solver import (
@@ -48,6 +49,8 @@ RISK_PROFILE_FACTOR: Dict[str, float] = {
     "conservative": 0.85,
     "balanced": 1.00,
     "aggressive": 1.18,
+    "fast": 0.98,
+    "chase": 1.14,
 }
 
 # Safety bank thresholds per risk profile when rolling 1 or 2 dice
@@ -55,15 +58,19 @@ SETTLE_FLOOR: Dict[str, int] = {
     "conservative": 250,
     "balanced": 350,
     "aggressive": 500,
+    "fast": 250,
+    "chase": 600,
 }
 
 
 # Smooth DP risk profile multipliers applied to continuation EV:
 # <1.0 = more conservative (settle earlier), 1.0 = exact Bellman EV, >1.0 = more aggressive
 DP_RISK_MULT: Dict[str, float] = {
-    "conservative": 0.93,
+    "conservative": 0.92,
     "balanced": 1.00,
-    "aggressive": 1.06,
+    "aggressive": 1.07,
+    "fast": 0.98,
+    "chase": 1.14,
 }
 
 
@@ -114,6 +121,11 @@ class BattleSolver:
         self.risk_profile = risk_profile if risk_profile in RISK_PROFILE_FACTOR else "balanced"
         self._dp = DpTableBank.get_default() if use_dp else None
         self.use_dp = bool(use_dp and self._dp is not None and self._dp.loaded)
+
+    def _continuation(self, hp, target):
+        if self.risk_profile == "chase" and hp is not None and target is not None and hp >= target:
+            return 1.015
+        return DP_RISK_MULT[self.risk_profile]
 
     def _bust_prob(self, k: int, core_badge: CoreBadgeArchetype) -> float:
         k = max(1, min(6, k))
@@ -249,7 +261,7 @@ class BattleSolver:
         hot_kill_blocked = w.require_hot_dice_to_kill and (not hot_dice_triggered)
 
         # 1. Lethal strike always settles immediately (unless 倾覆·Ⅱ requires Hot Dice first or 律令·Ⅶ caps damage!)
-        damage_capped_below_lethal = w.damage_cap_active and enemy_hp is not None and enemy_hp > 1600
+        damage_capped_below_lethal = w.damage_cap_active and enemy_hp is not None and enemy_hp > w.damage_limit
         if (
             not hot_kill_blocked
             and not damage_capped_below_lethal
@@ -281,7 +293,7 @@ class BattleSolver:
             )
 
         # 1c. 律令·Ⅶ (单次伤害封顶): stop risking bust once turn score is already huge
-        if w.damage_cap_active and eff_settle >= 1600 and remaining_dice >= 1 and projected_score >= w.min_settle_score:
+        if w.damage_cap_active and eff_settle >= w.damage_limit and projected_score >= w.min_settle_score:
             return (ActionType.SETTLE, float(eff_settle), f"律令·Ⅶ 单次伤害封顶，高分稳健结算 ({eff_settle})")
 
         # Exact Bellman DP path (V3 P1/P3)
@@ -404,7 +416,7 @@ class BattleSolver:
 
         # 律令·Ⅶ: cap continuation value at damage cap so DP naturally stops risking bust near cap
         if weather.damage_cap_active:
-            raw_r = min(raw_r, 1650.0)
+            raw_r = min(raw_r, float(weather.damage_limit))
 
         # Add salvage value (噩梦泳圈) & subtract weather HP penalties
         hp_weight = 1.35 if (player_hp is not None and player_hp <= 1200) else 1.0
@@ -415,18 +427,23 @@ class BattleSolver:
         bust_cost = (500.0 * p_bust * hp_weight) if weather.high_bust_penalty else 0.0
         self_dmg_cost = (110.0 * (1.0 - p_bust) * hp_weight) if weather.select_self_damage else 0.0
 
-        risk_mult = DP_RISK_MULT[self.risk_profile]
+        risk_mult = self._continuation(player_hp, enemy_hp)
         if player_hp is not None and enemy_hp is not None and player_hp <= 450 and enemy_hp > player_hp + 400:
             risk_mult *= 1.08
 
         ev_reroll = (raw_r * cont_mult + bust_salvage - bust_cost - self_dmg_cost) * risk_mult
+        ev_reroll -= {"fast": 55, "conservative": 25}.get(self.risk_profile, 0)
+        if weather.code == 40107:
+            ev_reroll *= .8
+        if weather.code == 40209 and remaining_dice in (1, 2):
+            ev_reroll -= 125
 
         if remaining_dice == 0:
             if eff_settle >= 2400 and self.risk_profile == "conservative":
                 return (ActionType.SETTLE, float(eff_settle), f"保守模式高分止盈 ({eff_settle})")
             return (ActionType.REROLL, ev_reroll, f"DP全消连击重投 (当前{projected_score}, 期望{ev_reroll:.0f})")
 
-        capped_settle = min(eff_settle, 1600) if weather.damage_cap_active else eff_settle
+        capped_settle = min(eff_settle, weather.damage_limit) if weather.damage_cap_active else eff_settle
         ev_settle = 0.0 if projected_score < weather.min_settle_score else float(capped_settle)
         if ev_settle <= 0.0:
             reason = (
@@ -489,6 +506,8 @@ class BattleSolver:
             projected = state.turn_score + choice.gain_score
             picked_set = set(choice.die_indices)
             rem_dice = [d for d in state.active_dice if d.index not in picked_set]
+            if not state.turn_trackers.is_first_roll_of_turn:
+                rem_dice = [replace(d,dice_id=80893001) if d.dice_id == 80893035 else d for d in rem_dice]
             rem_ids = [d.dice_id for d in rem_dice if d.dice_id]
             dark_gold_active_in_rem = (not state.hot_dice_triggered) and (80893009 in rem_ids)
 
@@ -571,7 +590,7 @@ class BattleSolver:
             )
             is_lethal = (
                 (not (w.require_hot_dice_to_kill and not state.hot_dice_triggered))
-                and (not (w.damage_cap_active and state.enemy_hp is not None and state.enemy_hp > 1600))
+                and (not (w.damage_cap_active and state.enemy_hp is not None and state.enemy_hp > w.damage_limit))
                 and state.enemy_hp is not None
                 and state.enemy_hp > 0
                 and eff_settle_proj >= state.enemy_hp
@@ -657,10 +676,11 @@ class BattleSolver:
                 if reachable_lethal and ex_lp > 0.0:
                     lethal_w = 480.0 if (state.player_hp is not None and state.player_hp <= 600) else 320.0
                     ex_v += lethal_w * ex_lp
-                ex_v *= DP_RISK_MULT[self.risk_profile]
+                ex_v *= self._continuation(state.player_hp, state.enemy_hp)
+                ex_v -= {"fast": 55, "conservative": 25}.get(self.risk_profile, 0)
                 exact_bust_display = ex_bp
                 used_exact_enum = True
-                ev_settle_ex = 0.0 if projected < w.min_settle_score else float(min(eff_settle_proj, 1600) if w.damage_cap_active else eff_settle_proj)
+                ev_settle_ex = 0.0 if projected < w.min_settle_score else float(min(eff_settle_proj, w.damage_limit) if w.damage_cap_active else eff_settle_proj)
                 if ev_settle_ex <= 0.0 or ex_v > ev_settle_ex:
                     action = ActionType.REROLL
                     value = ex_v
@@ -798,6 +818,31 @@ class BattleSolver:
                         reroll_synergy += 25.0
 
             # Tie-breaker: prefer higher immediate gain and fewer remaining dice
+            # Hard rules take precedence over speculative reroll-pool bonuses.
+            can_bank = projected >= w.min_settle_score
+            locked = w.require_hot_dice_to_kill and not state.hot_dice_triggered
+            if not is_lethal and w.code == 40203 and state.turn_number >= 4 and state.enemy_hp:
+                action = ActionType.REROLL
+                reason = "最后一回合，分数不够斩杀时争取重投"
+            elif w.damage_cap_active and eff_settle_proj >= w.damage_limit:
+                action, value = ActionType.SETTLE, float(w.damage_limit)
+                reason = f"本阶段单次伤害上限 {w.damage_limit}，立即结算"
+            elif w.min_select_count > 1 and choice.remaining_dice == 1 and can_bank:
+                action = ActionType.SETTLE
+                reason = "仅剩一枚无法合法选取，提前结算"
+            elif not can_bank or locked and state.enemy_hp and eff_settle_proj >= state.enemy_hp:
+                action = ActionType.REROLL
+                reason = "当前场地尚未满足有效结算或斩杀条件"
+            if action == ActionType.SETTLE:
+                reroll_synergy = 0
+            if w.code == 40113 and state.player_hp is not None and state.player_hp < 2500:
+                value += sum(state.active_dice[i].pip for i in choice.die_indices) * 8
+            if w.code == 40207 and action == ActionType.REROLL:
+                penalty += 140
+            if w.code == 40208 and action == ActionType.REROLL:
+                penalty += 25 * (choice.remaining_dice or 6)
+            if w.code == 40111 and action == ActionType.REROLL:
+                penalty += (500 if state.turn_number % 2 else -150) * exact_bust_display
             tie_score = (value - penalty + hot_bonus + reroll_synergy) + choice.gain_score * 1e-4 - choice.remaining_dice * 1e-3
             labels = "+".join(choice.combo_labels)
             # DP maximises expected points. Once we can finish safely, points

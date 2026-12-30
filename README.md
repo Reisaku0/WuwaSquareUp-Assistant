@@ -6,20 +6,36 @@
 
 把 `ok_tasks` 中的入口脚本和 `wwduel` 目录放进 OK-WW 的 `working/ok_tasks`。使用 OK-WW 的浏览器设备，先进入云鸣潮大世界。
 
-- 已经在游戏中时，可直接运行 `start.cmd`，按 F8 停止。它使用本机 OK-WW 附带的 Python 和当前游戏会话。其他安装位置需调整文件里的 APP 路径。此入口默认自动推进，最多三场，使用当前装备。落败时若仍有剩余场次，会在原地核对同一位对手并最多重试一次，重试也占一场。
+- 已经在游戏中时，可直接运行 `start.cmd`，按 F8 停止。它使用本机 OK-WW 附带的 Python 和当前游戏会话。其他安装位置需调整文件里的 APP 路径。此入口默认按对手自动推进，最多 64 场，按进度启用推荐配装。落败时若仍有剩余场次，会在原地核对同一位对手并最多重试一次，重试也占一场。
 - 下次启动 OK-WW 后，也可在单次任务中运行「方块对决·命运博弈」。这里可以设置指定对手、难度、对局上限、选骰策略和可选的空位配装。停止使用 OK-WW 当前设置的开始／停止热键。
 - 运行期间请避免手动操控或同时开启别的自动任务。脚本不购买云游戏时长，云游戏自身的在线计时仍会继续。
 
 ## 行为与限制
 
-自动推进读取活动地图的等级、首胜勾和锁定标记。优先挑战前三位守关者，再安排米米和威吉老妈的困难场、杰西卡的简单场，随后继续挑战和补首胜。只主动发起简单、困难、挑战赛。指定对手允许重打，执行一场后结束。仅当前对局可以接管正在进行的掷骰。
+自动推进读取活动地图的等级、首胜勾和锁定标记。从命运等级 4 开始，先取塞维尼困难和杰西卡简单的奖励，再打布兰登、乔伊斯与华宴侍者。随后优先取文森特琼斯、德雷斯、荒野行者和淘金客猎手的困难奖励。其余场次按页完成，再打曼弗雷德。困难首胜能同时取得简单奖励，所以 43 人的 64 档共安排 44 场，只有杰西卡提前打简单再补困难。只主动发起简单、困难、挑战赛。指定对手允许重打，执行一场后结束。仅当前对局可以接管正在进行的掷骰。
 
 七页地图收录 43 名对手。识别七页地图模式只统计名单。只到挑战详情模式在开局前停下。寻路按追踪图标、距离、人物名和挑战交互键反馈移动。地形封闭、跨层、画面压缩、对话异常或出现未知确认框时可能暂停。可以从大世界、活动页、对手地图或挑战详情重新开始。
 
-局内根据点数、可得分组合、当前生命、特殊效果和空掷风险选择结算或重投，并在操作后复核游戏计分。随机掷骰和识别误差会影响胜率。新建推荐配装默认关闭，打开时只使用可确认的空方案，后续保留玩家选择。
+局内根据点数、可得分组合、当前生命、特殊效果和空掷风险选择结算或重投，并在操作后复核游戏计分。随机掷骰和识别误差会影响胜率。快捷入口默认按对手应用策略。原生任务允许选择保守、均衡或激进，也可关闭新建推荐配装。只有能核实的空位可以新建，任务最多登记四套方案，旧方案不覆盖。没有空位、缺装备或旧记录没有图标时保留当前方案，遇到不明确认框则暂停。指定对手时可使用单场推荐，自动推进按阶段复用方案以减少换装。建议从活动地图或大世界开始，直接从某名对手的挑战详情启动会先挑战此人。
+
+## 离线模拟
+
+运行 `offline.cmd` 查看全部路线。输入姓名或路线序号查看配装与打法，输入 `44 复盘` 显示双方每次掷骰、选取和结算，输入 `杰西卡困难 模拟` 重新抽样。离线入口只读取本地文件，不会连接游戏。使用本机 Python、NumPy 和 PowerShell 7 自带的 .NET 编译器。
+
+```powershell
+.\offline.cmd 44 --samples 45000
+.\offline.cmd 44 --trace --seed 174225709
+.\offline.cmd 杰西卡 --mode 困难 --special --samples 3000
+```
+
+`--custom` 接受本地 JSON 文件，字段为 core、dice、items、rank 和 style。使用完整中文名称、六颗方块、当前等级已开放的收藏品格数。示例配装见 `ok_tasks/wwduel/strategy.json` 每条记录的 build。手动自选须自行满足拥有条件。路线搜索会按奖励获取顺序筛选装备。
+
+需要重新计算策略时，依次执行 simulator 中的 search.py、route_search.py、finale.py 和 evaluate.py。四次使用同一 `--work` 目录。前三步在该目录写中间结果，最后一步写入策略库，可用 `--output` 指定另一文件。标准策略由初始和已解锁装备演化筛选，比较 250 条路径后再用独立种子复验，每场每方案 45,000 局。目标权重为每次落败增加 150 秒等价代价、建方案 42 秒、换页 3.5 秒。这些是用于排序的假设。移动距离和云游戏延迟未实测。
+
+局内按双方交替行动推演，处理空掷、连击、直伤、回血、阶段生命和 42 条场地规则。初始库存按本次已知的初始方案，初始骰子不同会影响前期结果。三个情景等权，分别为参考配装、加强对手决策、改变未知装备及阶段叠加时机。用户可用 `--scenario 0`、`1`、`2` 单独计算。未获得完整对手 AI、共用图标的方块品级、不夜的随机任务和部分叠加结算顺序，相关效果使用近似模型。训练排除依赖未知任务的不夜徽记。最终统计适用于模型，无法保证连胜。模拟和实时脚本共用计分规则、重投期望表和策略参数。快速批量模拟近似计算部分混合组合和后续收益，实时脚本以屏幕可选组合、实际得分及生命为准。
 
 ## 来源与许可
 
 本项目采用 AGPL-3.0，见 LICENSE.txt。装备逻辑改编自 [KZHIWEI 的方块对决任务](https://github.com/ok-oldking/ok-wuthering-waves/pull/1977)。计分、决策、识别模型和模板改编自 [Ryshcyn/ok-cube-duel](https://github.com/Ryshcyn/ok-cube-duel)，保留 MIT 许可和署名，见 `ok_tasks/wwduel/cube/LICENSE`。
 
-路线与操作对照了 [锦的速刷顺序](https://www.bilibili.com/video/BV1nyU2zzE6N/)、[速通攻略](https://www.bilibili.com/video/BV1qJUrznEpP/)、[全关卡实录](https://www.bilibili.com/video/BV12WSxzxEE7/) 和 [云鸣潮插件演示](https://www.bilibili.com/video/BV1zVSVzyEyc/)。名单和级别核对了 [活动图鉴](https://nod.wiki/zh-cn/wuthering-waves/wiki/dice?tab=rivals) 与 [DiceGame 数据表](https://github.com/Arikatsu/WutheringWaves_Data/tree/4.0/BinData/DiceGame)。
+路线与操作对照了 [锦的速刷顺序](https://www.bilibili.com/video/BV1nyU2zzE6N/)、[速通攻略](https://www.bilibili.com/video/BV1qJUrznEpP/)、[全关卡实录](https://www.bilibili.com/video/BV12WSxzxEE7/) 和 [云鸣潮插件演示](https://www.bilibili.com/video/BV1zVSVzyEyc/)。名单和级别核对了 [活动图鉴](https://nod.wiki/zh-cn/wuthering-waves/wiki/dice?tab=rivals)、[难度与等级说明](https://nod.wiki/zh-cn/wuthering-waves/wiki/dice?tab=rules)、[特殊效果表](https://nod.wiki/zh-cn/wuthering-waves/wiki/dice?tab=weather)、[米米困难实战](https://www.bilibili.com/video/BV1XqS7zyEFJ/) 与 [DiceGame 数据表](https://github.com/Arikatsu/WutheringWaves_Data/tree/4.0/BinData/DiceGame)。

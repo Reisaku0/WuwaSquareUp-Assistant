@@ -146,8 +146,10 @@ def die_face_distribution(
     did = die.dice_id
     if not did:
         return UNIFORM_6
-    # 深黄方块 (80893035): rolling 1/5 locks to that face on reroll
-    if did == 80893035 and die.pip in (1, 5):
+    # The caller treats a spent 深黄 as ordinary after the first reroll.
+    if did == 80893036 and 1 <= die.pip <= 6:
+        return tuple(0.0 if p == die.pip else 0.2 for p in range(1,7))
+    if did == 80893035 and 1 <= die.pip <= 6:
         probs = [0.0] * 6
         probs[die.pip - 1] = 1.0
         return tuple(probs)

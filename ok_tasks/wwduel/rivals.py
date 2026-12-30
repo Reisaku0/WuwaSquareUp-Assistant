@@ -57,17 +57,8 @@ def match_name(text):
     values = {full for word, full in _TOKENS.items() if word in line}
     return next(iter(values)) if len(values) == 1 else ''
 
-# Beat the first three bosses, get the two Obsidian dice, then finish the ranked
-# path. The other non-wager encounters are handled in page order after that.
-PRIORITY = (('艾莉盖特','挑战赛'), ('布里吉特','挑战赛'), ('安布罗司','挑战赛'),
-            ('米米','困难'), ('威吉老妈','困难'), ('杰西卡','简单'),
-            *((b,'挑战赛') for b in BOSSES[3:]))
 
 def route():
-    choices = list(PRIORITY)
-    for rival in ROSTER.values():
-        if not rival.main:
-            choices.append((rival.name, '简单'))
-            if rival.hard:
-                choices.append((rival.name, '困难'))
-    return tuple(dict.fromkeys(choices))
+    """Compatibility entry for consumers of the original roster module."""
+    from .plan import route as ordered
+    return ordered()

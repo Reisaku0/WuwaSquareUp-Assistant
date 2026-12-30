@@ -373,6 +373,36 @@ class BattleRecognizer:
                     arr = _load_png(p)
                     self._pip_templates.setdefault(pip_val, []).append(_to_gray(arr))
 
+    def _check_three_five(self, gray, hit, scale):
+        """Subpixel recheck of the two most similar glyphs in the diamond."""
+        _, pip, cx, cy, _, _ = hit
+        if pip not in (3, 5):
+            return pip
+        # At 720p a resampled glyph is only ~15 px wide. Compare against
+        # native templates at two larger sizes to reduce one-pixel alignment bias.
+        radius = int(round(25 * scale))
+        tile = gray[max(0,round(cy)-radius):round(cy)+radius,
+                    max(0,round(cx)-radius):round(cx)+radius]
+        if not tile.size:
+            return pip
+        votes = []
+        for factor in (1.0, 1.35):
+            z = factor / scale
+            resized = cv2.resize(tile, None, fx=z, fy=z, interpolation=cv2.INTER_CUBIC)
+            scores = []
+            for digit in (3,5):
+                variants = self._pip_templates.get(digit, ())
+                if not variants:
+                    return pip
+                scores.append(max(float(_ncc_match(resized, cv2.resize(
+                    t,None,fx=factor,fy=factor,interpolation=cv2.INTER_LINEAR)).max()) for t in variants))
+            votes.append(scores[1]-scores[0])
+        if min(votes) > .014:
+            return 5
+        if max(votes) < -.014:
+            return 3
+        return pip
+
     def detect_pips_from_frame(
         self,
         frame: np.ndarray,
@@ -432,7 +462,9 @@ class BattleRecognizer:
         centers: List[Tuple[float, float]] = []
         selected_flags: List[bool] = []
         pips: List[int] = []
-        for _, pip_val, cx_local, cy_local, tw, th in kept:
+        for hit in kept:
+            _, pip_val, cx_local, cy_local, tw, th = hit
+            pip_val = self._check_three_five(band_gray, hit, scale)
             cx_norm = (x_off + cx_local) / float(w)
             rad = int(round(28 * scale))
             patch = band[

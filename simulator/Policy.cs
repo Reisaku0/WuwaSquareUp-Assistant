@@ -1,0 +1,201 @@
+using System;
+using System.Numerics;
+namespace DuelLab {
+public static partial class Lab {
+    static readonly double[] Risk={0.92,1.0,1.07,0.98,1.14};
+    static int Count(int bits)=>BitOperations.PopCount((uint)bits);
+    static int First(int bits)=>BitOperations.TrailingZeroCount((uint)bits);
+    static int Parity(int faces)=>((faces&21)!=0?1:0)+((faces&42)!=0?2:0);
+    static int Reflect(int rule,int phase)=>rule==40308?200:rule==40408&&phase>=1?100:0;
+    static double Ev(int profile,int remaining,int points){
+        var r=Values[profile][Math.Min(6,remaining)-1];
+        int ix=Math.Clamp(points/25,0,159);
+        return r[ix]+(r[ix+1]-r[ix])*(points-25*ix)/25.0+Math.Max(0,remaining-6)*115;
+    }
+    // "Hot" occurs only on pressing reroll with an empty pool.
+    static int Hot(Gear g,int rule,int bank,int hot) {
+        int extra=(g.core==2&&g.level==3?450:0)+(g.Has(22)?100:0);
+        if(hot==0&&g.Has(23))extra+=bank/10;
+        if(rule==40110)extra+=bank/5;
+        return extra;
+    }
+    static int End(Gear g,in Turn t,int rule,int phase,int bank,int faces,int left,int marks){
+        int s=bank, par=Parity(faces);
+        if(g.Has(7)&&par==3)s+=100;
+        if(g.Has(8)&&par==1)s+=120;
+        if(g.Has(9)&&par==2)s+=200;
+        if(g.Has(14)&&left==3)s+=150;
+        if(g.Has(25)&&bank<900)s+=150;
+        if(g.Has(26)&&bank>1200)s+=bank/10;
+        if(rule==40404&&phase>=1)s+=75*Count(faces);
+        if(rule==40303&&s<300)s+=300;
+        if(rule==40110&&t.hot==0)s=s*3/5;
+        if(rule==40206&&s<500)s=0;
+        return s+(g.core==7&&g.level==3?50*marks:0);
+    }
+    static Move Choose(in Fighter p,in Fighter q,Span<int> f,int active,in Turn t,
+                       int rule,int phase,int round,int profile,bool player){
+        Gear g=p.gear;
+        int all=Count(active), star=0, twos=0;
+        for(int i=0;i<g.n;i++)if((active&(1<<i))!=0){
+            int id=g.dice[i];
+            if(id==14&&f[i]==1&&!t.star)star=1<<i;
+            if(f[i]==2&&(id==26||((id==29||id==30)&&p.marks>0)||
+                (p.marks>=3&&(p.marks==4||t.taken==0))))twos|=1<<i;
+        }
+        int reflection=Reflect(rule,phase);
+        double risk=Risk[g.policy];
+        if(g.policy==4 && p.hp>=q.hp)risk=1.015;
+        int stopCost=g.policy==3?55:g.policy==0?25:0;
+        int cap=rule==40114?Math.Max(1,q.cap/4):int.MaxValue;
+        int gainPercent=100+(g.Has(27)&&round<=2?10:0)+(g.Has(29)?5:0)+
+            (g.Has(16)&&p.hp*q.cap<q.hp*p.cap?10:0)+(t.blazing&&g.level==3?20:0);
+        if(rule==40103&&round>=5)gainPercent+=30;
+        if(rule==40402&&phase>=1&&t.hot>0)gainPercent+=15;
+        if(rule==40408&&round%2==1)gainPercent-=15;
+        if(rule==40412&&round<=2)gainPercent-=30;
+        Move best=new Move{util=double.NegativeInfinity};
+        Span<int> codes=stackalloc int[256]; codes[0]=0;
+        var table=Hands[profile];
+        int m=0;
+        while(m!=active){
+            m=(m-active)&active;
+            int code=codes[m&(m-1)]+Units[f[First(m)]];
+            codes[m]=code;
+            Shape h=table[codeIndex[code]];
+            bool wild=false,free=false;
+            if((m&star)!=0){
+                for(int u=2;u<=6;u++){
+                    Shape alt=table[codeIndex[code-1+Units[u]]];
+                    if(alt.score>h.score){h=alt;wild=true;}
+                }
+            }
+            if(h.score==0){
+                if((twos&m)!=0) {
+                    int others=code-9*Count(twos&m);
+                    h=others==0?new Shape{score=1,flags=8}:table[codeIndex[others]];
+                }
+                if(h.score==0 && rule==40304 && all==1 && (f[First(m)]==2||f[First(m)]==6)){
+                    h.score=1;free=true;
+                }
+                if(h.score==0)continue;
+            }
+            int n=Count(m),left=all-n;
+            if((rule==40106&&n<2)||(rule==40108&&n>4))continue;
+            bool run=(h.flags&1)!=0,kind=(h.flags&2)!=0,group=kind||(h.flags&4)!=0||h.pairs>0;
+            if(g.core==3&&h.elix>Math.Max(0,(g.level==3?4:3)-t.vials))continue;
+            int score=h.score-1, mult=100, add=0,direct=0,heal=0,cost=0,heat=0,vials=0,extra=0;
+            int faces=0,sum=0,used=t.used;
+            if(g.Has(42))direct+=20*n;
+            if(g.Has(43)&&group)heal+=100*(h.pairs>0?h.pairs:1);
+            if(g.Has(45)&&t.taken==0)direct+=30*n;
+            if(g.Has(1))score+=h.ones*25;
+            if(g.Has(2))score+=h.fives*25;
+            if(run&&g.Has(3))mult+=10;
+            if(group&&g.Has(4))mult+=10;
+            if(g.Has(5)&&n>=4&&(used&1)==0){add+=100;used|=1;}
+            if(g.Has(6)&&n<=2&&(used&2)==0){add+=100;used|=2;}
+            if(g.Has(10)&&kind&&(used&4)==0){add+=120;used|=4;}
+            if(g.Has(11)&&t.taken==2)direct+=100;
+            if(g.Has(12)&&n==2&&(h.flags&8)!=0)mult+=30;
+            if(g.Has(13)&&n==3)add+=100;
+            if(g.Has(15))add+=10*n;
+            if(g.Has(17)&&t.taken==0&&q.hp*10<q.cap*3)add+=150;
+            if(g.Has(19)&&t.taken==0&&p.busted)mult+=30;
+            if(g.Has(24)&&t.hot>0)mult+=10;
+            if(g.Has(33)&&(h.flags&16)!=0&&(used&8)==0){add+=150;used|=8;}
+            if(g.Has(34)&&h.pairs>=2&&(used&16)==0){add+=150;used|=16;}
+            int purple=0;
+            for(int bits=m;bits!=0;bits&=bits-1){
+                int i=First(bits),u=f[i],id=g.dice[i];
+                bool single=u==1||u==5;
+                if(u==t.elixir)vials++;
+                faces|=1<<(u-1); sum+=u;
+                switch(id){
+                case 2: if(!single)add+=100;break;
+                case 3: case 6:if((id==3&&u==1)||u==5){add+=50;extra++;}break;
+                case 4: break;
+                case 5:case 8:add+=u*(u==t.elixir?2:1)*(id==5?10:6);break;
+                case 7:case 12:if(n%2==(id==7?1:0))mult+=10;break;
+                case 11:case 13:if(group)add+=id==11?75:50;break;
+                case 16:case 18:if(run||single&&(h.ones+h.fives)>0)add+=id==16?75:50;break;
+                case 19:add+=75+(t.blazing?125:0);if(!t.blazing)heat++;break;
+                case 20:case 23:if(t.blazing)heal+=u*(id==20?100:75);break;
+                case 21:case 24:if(t.blazing)direct+=u*(id==21?25:20);break;
+                case 22:case 25:heat+=id==22?2:1;break;
+                case 26:add+=p.marks*50;if(u==2)add+=50;break;
+                case 29:if(u==2&&p.marks>0)add+=50;break;
+                case 31:case 32:if(p.marks>=(id==31?2:3))add+=100;break;
+                case 39:if(group&&!run&&h.ones+h.fives==0)heal+=100;break;
+                case 40:purple++;break;
+                }
+                if(u==2&&p.marks>=3&&(p.marks==4||t.taken==0))add+=g.level==1?100:120;
+            }
+            if(purple>0&&Count(faces)==n)heal+=purple*100;
+            if((faces&17)==0)for(int bits=m;bits!=0;bits&=bits-1)if(g.dice[First(bits)]==4)add+=100;
+            if(g.core==3){
+                vials=Math.Min(vials,Math.Max(0,(g.level==3?4:3)-t.vials));
+                direct+=(vials+extra)*((g.level==1?75:100)+(g.Has(44)?2*p.elixirTriggers:0));
+                if(g.Has(32)&&t.chain<2&&t.chain+vials+extra>=2)add+=150;
+            }
+            if(group&&(rule==40301||rule==40402)&&(used&32)==0){add+=rule==40301?200:100;used|=32;}
+            if(run&&rule==40302&&(used&64)==0){add+=200;used|=64;}
+            switch(rule){
+            case 40101: {
+                int singles=h.ones*100+h.fives*50;
+                if(g.core==2)singles+=singles/2;
+                score=Math.Max(0,score-singles)/2+singles*2;break;
+            }
+            case 40113:heal+=sum*15;break;
+            case 40205:if((m&t.curse)!=0)score=score*3/10;break;
+            case 40207:cost=200;break;
+            case 40209:if(n==1)cost=300;break;
+            case 40210:if(n%2==0)cost=444;break;
+            case 40404:if((faces&17)!=0)score=score*4/5;break;
+            case 40406:if(group)cost=100;if(phase>=1&&(faces&42)!=0)mult+=10;break;
+            }
+            if(rule==40105){direct+=heal;heal=0;}
+            int gain=free?0:(score*mult/100+add)*gainPercent/100;
+            if(g.core==5&&g.level==3&&n>=5&&(used&128)==0){direct+=gain/5;used|=128;}
+            int next=t.points+gain,combined=t.faces|faces;
+            int settle=Math.Min(cap,End(g,t,rule,phase,next,combined,left,p.marks));
+            direct=Math.Min(direct,cap);
+            bool locked=rule==40112&&t.hot==0;
+            if(locked)settle=Math.Min(settle,Math.Max(0,q.hp-direct-1));
+            bool kill=!locked&&direct+settle>=q.hp;
+            int hot=left==0?Hot(g,rule,next,t.hot):0;
+            int rest=left==0?g.n:left;
+            bool canRoll=(left>0||g.maxHot<0||t.hot<g.maxHot)&&t.taken<31;
+            double utility=settle;
+            bool roll=false;
+            if(!kill&&canRoll){
+                double future=Ev(profile,rest,next+hot)*risk-stopCost;
+                if(rule==40204)future-=next*0.15;
+                if(rule==40201)future-=500*(rest==1?.63:rest==2?.41:rest==3?.27:.09);
+                if(rule==40106&&rest<2)future=0;
+                if(rule==40107)future*=.80;
+                if(rule==40207)future-=140;
+                if(rule==40209&&rest<3)future-=125;
+                if(rule==40206&&next<500)future+=80;
+                if(locked)future+=left==0?Math.Max(0,next-settle)+350:80;
+                if(rule==40304&&rest==1)future+=next*.30;
+                if(rule==40410&&left==0)future+=.6*Math.Min(300,p.cap-p.hp);
+                if(rule==40412&&phase>=1&&left==0)future+=.6*Math.Min(500,p.cap-p.hp);
+                if(rule==40412&&phase>=2&&t.taken==2)future+=200;
+                if(g.Has(21))future+=25;
+                if(g.Has(20)&&rest==1&&!p.usedShip)future+=175;
+                if(g.core==3&&t.vials+vials<3)future+=40;
+                if(rule==40203&&round==4&&settle+direct<q.hp)future+=10000;
+                if(future>utility&&settle<cap){roll=true;utility=future;}
+            }
+            utility+=direct+.7*Math.Min(heal,p.cap-p.hp)-cost-.5*(direct>0?reflection:0)-n*.25;
+            if(kill)utility=1000000-n*2-cost+Math.Min(heal,p.cap-p.hp);
+            if(p.hp+heal<=cost+(direct>0?reflection:0)&&!kill)utility-=2000000;
+            if(utility>best.util)best=new Move{mask=m,kept=n,value=gain,settle=settle,direct=direct,
+                heal=heal,cost=cost,energy=heat,elix=vials,parity=combined,traits=vials+extra,
+                spent=used,reroll=roll,wild=wild,util=utility};
+        }
+        return best;
+    }
+}
+}

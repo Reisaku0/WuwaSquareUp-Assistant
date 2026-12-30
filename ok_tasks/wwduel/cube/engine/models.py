@@ -154,6 +154,8 @@ class WeatherModifiers:
     no_hot_dice_penalty_pct: float = 0.0
     disable_badges: bool = False
     damage_cap_active: bool = False
+    damage_limit: int = 1600  # Fallback only when resuming a fight without a known opponent.
+    code: int = 0
     select_self_damage: bool = False
     avoid_pair_triple_damage: bool = False
 

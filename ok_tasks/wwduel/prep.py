@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 
 from .rivals import BOSSES, match_name
-from .wardrobe import Gear, SetupError
+from .wardrobe import Gear, RISK, SetupError
 
 TITLE = (.008, .02, .17, .10)
 NAME = (.63, .45, .885, .513)
@@ -16,7 +16,6 @@ BUILD = (.015, .60, .18, .68)
 TABS = (.26, .655, .75, .715)
 RANKED = (.39, .52, .61, .63)
 REWARDS = (.28, .718, .72, .86)
-RISK = re.compile('押注|下注|投入|押入|赌注|旧瓶盖|消耗|购买|支付|充值|兑换|扣除')
 # The red backgrounds are sampled clear of the numbers, labels and completion ticks.
 LAYOUTS = {
     ('简单', '困难', '对决'): (.338, .501, .664),
@@ -160,7 +159,9 @@ def _enter(task, difficulty, page):
 
 class SetupMixin:
     def init_setup(self):
-        self.default_config.update({'_duel_preset': '', '_duel_build': []})
+        self.default_config.update({'_duel_preset': '', '_duel_build': [],
+                                    '_duel_presets': [], '_duel_pending': False})
+        self.duel_build = None
         self._prep_rival = ''
 
     def challenge_name(self) -> str:
@@ -169,6 +170,7 @@ class SetupMixin:
         return self._prep_rival
 
     def start_challenge(self, difficulty: str, *, auto_equip: bool) -> bool:
+        self._verified_build = None
         expected, self._prep_rival = self._prep_rival, ''
         try:
             if difficulty not in ('简单', '困难', '挑战赛'):

@@ -25,6 +25,17 @@ class Controls:
         self.p = page
         self.check = check
         self.held = set()
+        self.pressed = False
+
+    def mouse_down(self,x,y):
+        self.move(x,y)
+        self.pressed = True
+        self.p.mouse.down()
+
+    def mouse_up(self):
+        if self.pressed:
+            self.p.mouse.up()
+            self.pressed = False
 
     def click(self,x,y,move=True,down_time=.08,key='left',**kwargs):
         self.check()
@@ -53,6 +64,10 @@ class Controls:
         self.held.discard(key)
 
     def release(self):
+        try:
+            self.mouse_up()
+        except BrowserError:
+            pass
         for key in list(self.held):
             try:
                 self.send_key_up(key)
@@ -151,9 +166,24 @@ def run(root, limit, scan):
     from onnxocr.onnx_paddleocr import ONNXPaddleOcr
     from BlockDuelTask import BlockDuelTask
 
+    from ok.util.config import Config
+
+    class LaunchSettings(dict):
+        # Share only the verified preset records with the native OK-WW task.
+        # Command-line mode, limit and strategy never overwrite user preferences.
+        def __init__(self,task):
+            super().__init__(task.default_config)
+            self.saved = Config(BlockDuelTask.__name__,task.default_config,validator=task.validate)
+            self.update({k:self.saved.get(k,v) for k,v in task.default_config.items() if k.startswith('_duel_')})
+
+        def __setitem__(self,key,value):
+            if key.startswith('_duel_'):
+                self.saved[key] = value
+            super().__setitem__(key,value)
+
     class LiveTask(BlockDuelTask):
         def info_set(self,key,value):
-            if key in ('进度','对手','追踪','阶段','特殊效果','当前决策','地图识别','开局') and self.info.get(key)!=value:
+            if key in ('进度','对手','追踪','阶段','特殊效果','当前决策','地图识别','开局','打法','配装','推荐') and self.info.get(key)!=value:
                 print(f'  {key}   {value}',flush=True)
             super().info_set(key,value)
 
@@ -170,7 +200,7 @@ def run(root, limit, scan):
         host = Session(pages[0],reader,event)
         try:
             t = LiveTask(host,SimpleNamespace(tr=lambda x:x))
-            t.config = t.default_config.copy()
+            t.config = LaunchSettings(t)
             t.config['最多对局'] = limit
             if scan:
                 t.config['运行模式'] = '识别七页地图'
@@ -184,7 +214,7 @@ def run(root, limit, scan):
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description='接管正在运行的 OKWW 云鸣潮')
     parser.add_argument('working',type=Path)
-    parser.add_argument('--limit',type=int,default=3)
+    parser.add_argument('--limit',type=int,default=64)
     parser.add_argument('--scan',action='store_true')
     args = parser.parse_args()
     try:

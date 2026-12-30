@@ -1,0 +1,7172 @@
+{
+  "version": 1,
+  "samples": 45000,
+  "seed": 174225709,
+  "training": 23865312,
+  "holdout": 13950000,
+  "paths": 250,
+  "source": "https://www.bilibili.com/video/BV12WSxzxEE7/",
+  "summary": {
+    "auto": {
+      "firstWins": 37.975,
+      "retries": 10.808,
+      "rolls": 453.75,
+      "runNoLoss": 0.0004608167907881612,
+      "stratumWins": [
+        37.736,
+        36.944,
+        39.245
+      ]
+    },
+    "reference": {
+      "firstWins": 30.704,
+      "retries": 26.678,
+      "rolls": 722.476,
+      "runNoLoss": 1.7754007774451624e-08,
+      "stratumWins": [
+        30.561,
+        28.997,
+        32.552
+      ]
+    },
+    "tailored": {
+      "firstWins": 38.518,
+      "retries": 8.356,
+      "rolls": 436.509,
+      "runNoLoss": 0.0013405927603206168,
+      "stratumWins": [
+        38.293,
+        37.505,
+        39.755
+      ]
+    },
+    "previous": {
+      "firstWins": 30.316064,
+      "retries": 27.28496427691059,
+      "rolls": 725.9647036645699
+    },
+    "jessica": [
+      0.7962222222222223,
+      0.9106444444444445
+    ]
+  },
+  "order": [
+    6,
+    13,
+    22,
+    3,
+    16,
+    35,
+    47,
+    55,
+    15,
+    19,
+    26,
+    37,
+    1,
+    5,
+    8,
+    10,
+    12,
+    17,
+    21,
+    24,
+    28,
+    30,
+    32,
+    34,
+    39,
+    41,
+    43,
+    44,
+    46,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63
+  ],
+  "battles": [
+    {
+      "index": 0,
+      "id": 250019,
+      "name": "米米",
+      "mode": "简单",
+      "page": 1,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        1600
+      ],
+      "weather": 0,
+      "chapter": 2,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 45000,
+        "win": 1.0,
+        "byScenario": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "turns": 1.696,
+        "killInOne": 0.368756,
+        "rolls": 2.979,
+        "busts": 0.041,
+        "delay": 268.209,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44998,
+        "win": 0.999956,
+        "byScenario": [
+          0.99993,
+          0.99993,
+          1.0
+        ],
+        "turns": 2.257,
+        "killInOne": 0.235111,
+        "rolls": 4.448,
+        "busts": 0.332,
+        "delay": 335.929,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 45000,
+        "win": 1.0,
+        "byScenario": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "turns": 1.809,
+        "killInOne": 0.262422,
+        "rolls": 2.644,
+        "busts": 0.017,
+        "delay": 259.985,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 45000,
+        "win": 1.0,
+        "byScenario": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "turns": 1.747,
+        "killInOne": 0.339889,
+        "rolls": 2.882,
+        "busts": 0.03,
+        "delay": 268.283,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 1,
+      "id": 250020,
+      "name": "米米",
+      "mode": "困难",
+      "page": 1,
+      "order": 13,
+      "rank": 7,
+      "hp": [
+        3400
+      ],
+      "weather": 0,
+      "chapter": 0,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 1,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44951,
+        "win": 0.998911,
+        "byScenario": [
+          0.99947,
+          0.99853,
+          0.99873
+        ],
+        "turns": 2.958,
+        "killInOne": 0.043467,
+        "rolls": 5.407,
+        "busts": 0.058,
+        "delay": 437.483,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 43585,
+        "win": 0.968556,
+        "byScenario": [
+          0.9722,
+          0.9648,
+          0.96867
+        ],
+        "turns": 3.864,
+        "killInOne": 0.029756,
+        "rolls": 8.152,
+        "busts": 0.612,
+        "delay": 554.253,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44954,
+        "win": 0.998978,
+        "byScenario": [
+          0.99947,
+          0.9988,
+          0.99867
+        ],
+        "turns": 3.17,
+        "killInOne": 0.023911,
+        "rolls": 5.042,
+        "busts": 0.036,
+        "delay": 430.745,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44954,
+        "win": 0.998978,
+        "byScenario": [
+          0.99953,
+          0.99867,
+          0.99873
+        ],
+        "turns": 2.946,
+        "killInOne": 0.045378,
+        "rolls": 5.443,
+        "busts": 0.063,
+        "delay": 437.771,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 2,
+      "id": 250028,
+      "name": "塞维尼",
+      "mode": "简单",
+      "page": 1,
+      "order": null,
+      "rank": 4,
+      "hp": [
+        1600
+      ],
+      "weather": 40305,
+      "chapter": 3,
+      "build": {
+        "core": "深岩徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "暗金方块",
+          "翠蓝方块",
+          "深黄方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 2
+      },
+      "policy": 3,
+      "retry": 0,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "桂冠方块",
+          "翠蓝方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 2
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44950,
+        "win": 0.998889,
+        "byScenario": [
+          0.99887,
+          0.9986,
+          0.9992
+        ],
+        "turns": 1.907,
+        "killInOne": 0.206533,
+        "rolls": 2.89,
+        "busts": 0.034,
+        "delay": 280.205,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44947,
+        "win": 0.998822,
+        "byScenario": [
+          0.99873,
+          0.99867,
+          0.99907
+        ],
+        "turns": 1.88,
+        "killInOne": 0.224467,
+        "rolls": 3.078,
+        "busts": 0.056,
+        "delay": 283.715,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44969,
+        "win": 0.999311,
+        "byScenario": [
+          0.99933,
+          0.9992,
+          0.9994
+        ],
+        "turns": 1.83,
+        "killInOne": 0.238733,
+        "rolls": 2.696,
+        "busts": 0.008,
+        "delay": 273.788,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44950,
+        "win": 0.998889,
+        "byScenario": [
+          0.99887,
+          0.9986,
+          0.9992
+        ],
+        "turns": 1.909,
+        "killInOne": 0.205111,
+        "rolls": 2.886,
+        "busts": 0.034,
+        "delay": 280.161,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 3,
+      "id": 250029,
+      "name": "塞维尼",
+      "mode": "困难",
+      "page": 1,
+      "order": 4,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40305,
+      "chapter": null,
+      "build": {
+        "core": "深岩徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "暗金方块",
+          "翠蓝方块",
+          "深黄方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 2
+      },
+      "policy": 4,
+      "retry": 3,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "桂冠方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 2
+      },
+      "specialPolicy": 1,
+      "auto": {
+        "wins": 40192,
+        "win": 0.893156,
+        "byScenario": [
+          0.91547,
+          0.8442,
+          0.9198
+        ],
+        "turns": 3.073,
+        "killInOne": 0.029778,
+        "rolls": 5.81,
+        "busts": 0.146,
+        "delay": 445.55,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 39997,
+        "win": 0.888822,
+        "byScenario": [
+          0.9114,
+          0.83667,
+          0.9184
+        ],
+        "turns": 3.092,
+        "killInOne": 0.028533,
+        "rolls": 5.621,
+        "busts": 0.117,
+        "delay": 441.453,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41218,
+        "win": 0.915956,
+        "byScenario": [
+          0.93667,
+          0.86827,
+          0.94293
+        ],
+        "turns": 3.042,
+        "killInOne": 0.014933,
+        "rolls": 5.81,
+        "busts": 0.071,
+        "delay": 457.236,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 39687,
+        "win": 0.881933,
+        "byScenario": [
+          0.9058,
+          0.82467,
+          0.91533
+        ],
+        "turns": 3.156,
+        "killInOne": 0.024733,
+        "rolls": 5.182,
+        "busts": 0.069,
+        "delay": 433.165,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 4,
+      "id": 250037,
+      "name": "怀亚特",
+      "mode": "简单",
+      "page": 1,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        2200
+      ],
+      "weather": 40201,
+      "chapter": 4,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "苍白方块",
+          "桂冠方块",
+          "翡翠方块·一",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "虹色糖果",
+          "气泡陷阱",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44998,
+        "win": 0.999956,
+        "byScenario": [
+          1.0,
+          1.0,
+          0.99987
+        ],
+        "turns": 2.184,
+        "killInOne": 0.169489,
+        "rolls": 3.531,
+        "busts": 0.02,
+        "delay": 316.6,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44935,
+        "win": 0.998556,
+        "byScenario": [
+          0.99893,
+          0.99833,
+          0.9984
+        ],
+        "turns": 2.804,
+        "killInOne": 0.121711,
+        "rolls": 5.002,
+        "busts": 0.204,
+        "delay": 382.669,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44997,
+        "win": 0.999933,
+        "byScenario": [
+          1.0,
+          1.0,
+          0.9998
+        ],
+        "turns": 2.326,
+        "killInOne": 0.126978,
+        "rolls": 2.998,
+        "busts": 0.01,
+        "delay": 303.566,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44997,
+        "win": 0.999933,
+        "byScenario": [
+          1.0,
+          0.99993,
+          0.99987
+        ],
+        "turns": 2.146,
+        "killInOne": 0.182622,
+        "rolls": 3.614,
+        "busts": 0.025,
+        "delay": 316.823,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 5,
+      "id": 250038,
+      "name": "怀亚特",
+      "mode": "困难",
+      "page": 1,
+      "order": 14,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40201,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 44766,
+        "win": 0.9948,
+        "byScenario": [
+          0.99733,
+          0.98927,
+          0.9978
+        ],
+        "turns": 3.436,
+        "killInOne": 0.021822,
+        "rolls": 5.965,
+        "busts": 0.037,
+        "delay": 474.981,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 42720,
+        "win": 0.949333,
+        "byScenario": [
+          0.9656,
+          0.91873,
+          0.96367
+        ],
+        "turns": 4.459,
+        "killInOne": 0.014333,
+        "rolls": 8.295,
+        "busts": 0.341,
+        "delay": 576.462,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44766,
+        "win": 0.9948,
+        "byScenario": [
+          0.99733,
+          0.98927,
+          0.9978
+        ],
+        "turns": 3.436,
+        "killInOne": 0.021822,
+        "rolls": 5.965,
+        "busts": 0.037,
+        "delay": 474.981,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44754,
+        "win": 0.994533,
+        "byScenario": [
+          0.9972,
+          0.98887,
+          0.99753
+        ],
+        "turns": 3.454,
+        "killInOne": 0.020689,
+        "rolls": 5.92,
+        "busts": 0.035,
+        "delay": 474.84,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 6,
+      "id": 250230,
+      "name": "艾莉盖特",
+      "mode": "挑战赛",
+      "page": 1,
+      "order": 1,
+      "rank": 1,
+      "hp": [
+        2000
+      ],
+      "weather": 40401,
+      "chapter": 5,
+      "build": {
+        "core": "命运徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "翠蓝方块",
+          "深黄方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 1
+      },
+      "policy": 1,
+      "retry": 4,
+      "special": {
+        "core": "命运徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 1
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 21008,
+        "win": 0.466844,
+        "byScenario": [
+          0.5006,
+          0.40347,
+          0.49647
+        ],
+        "turns": 2.389,
+        "killInOne": 0.057289,
+        "rolls": 4.872,
+        "busts": 0.246,
+        "delay": 367.869,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 21008,
+        "win": 0.466844,
+        "byScenario": [
+          0.5006,
+          0.40347,
+          0.49647
+        ],
+        "turns": 2.389,
+        "killInOne": 0.057289,
+        "rolls": 4.872,
+        "busts": 0.246,
+        "delay": 367.869,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 21587,
+        "win": 0.479711,
+        "byScenario": [
+          0.51247,
+          0.413,
+          0.51367
+        ],
+        "turns": 2.374,
+        "killInOne": 0.059044,
+        "rolls": 5.238,
+        "busts": 0.334,
+        "delay": 377.426,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 21481,
+        "win": 0.477356,
+        "byScenario": [
+          0.51127,
+          0.41433,
+          0.50647
+        ],
+        "turns": 2.372,
+        "killInOne": 0.065556,
+        "rolls": 5.468,
+        "busts": 0.386,
+        "delay": 382.61,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 7,
+      "id": 250053,
+      "name": "马仪",
+      "mode": "简单",
+      "page": 2,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        2200
+      ],
+      "weather": 40210,
+      "chapter": 6,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 3,
+      "retry": 0,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "虹色糖果",
+          "气泡陷阱",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44994,
+        "win": 0.999867,
+        "byScenario": [
+          0.99993,
+          0.99967,
+          1.0
+        ],
+        "turns": 2.193,
+        "killInOne": 0.161067,
+        "rolls": 3.637,
+        "busts": 0.022,
+        "delay": 322.066,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44943,
+        "win": 0.998733,
+        "byScenario": [
+          0.99893,
+          0.99873,
+          0.99853
+        ],
+        "turns": 2.7,
+        "killInOne": 0.141889,
+        "rolls": 5.993,
+        "busts": 0.454,
+        "delay": 407.593,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44991,
+        "win": 0.9998,
+        "byScenario": [
+          0.99973,
+          0.99973,
+          0.99993
+        ],
+        "turns": 2.281,
+        "killInOne": 0.137133,
+        "rolls": 3.284,
+        "busts": 0.031,
+        "delay": 312.559,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44994,
+        "win": 0.999867,
+        "byScenario": [
+          0.99993,
+          0.99967,
+          1.0
+        ],
+        "turns": 2.224,
+        "killInOne": 0.133978,
+        "rolls": 3.625,
+        "busts": 0.024,
+        "delay": 323.0,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 8,
+      "id": 250054,
+      "name": "马仪",
+      "mode": "困难",
+      "page": 2,
+      "order": 15,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40210,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 44636,
+        "win": 0.991911,
+        "byScenario": [
+          0.9964,
+          0.98333,
+          0.996
+        ],
+        "turns": 3.147,
+        "killInOne": 0.028444,
+        "rolls": 6.529,
+        "busts": 0.084,
+        "delay": 479.142,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 42538,
+        "win": 0.945289,
+        "byScenario": [
+          0.9644,
+          0.90973,
+          0.96173
+        ],
+        "turns": 4.166,
+        "killInOne": 0.018867,
+        "rolls": 9.741,
+        "busts": 0.746,
+        "delay": 605.271,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44636,
+        "win": 0.991911,
+        "byScenario": [
+          0.9964,
+          0.98333,
+          0.996
+        ],
+        "turns": 3.147,
+        "killInOne": 0.028444,
+        "rolls": 6.529,
+        "busts": 0.084,
+        "delay": 479.142,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44617,
+        "win": 0.991489,
+        "byScenario": [
+          0.99607,
+          0.9828,
+          0.9956
+        ],
+        "turns": 3.162,
+        "killInOne": 0.027333,
+        "rolls": 6.485,
+        "busts": 0.081,
+        "delay": 478.631,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 9,
+      "id": 250069,
+      "name": "迪伦",
+      "mode": "简单",
+      "page": 2,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        2200
+      ],
+      "weather": 40206,
+      "chapter": 7,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 3,
+      "retry": 0,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "苍白方块",
+          "桂冠方块",
+          "翡翠方块·一",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "虹色糖果",
+          "气泡陷阱",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44972,
+        "win": 0.999378,
+        "byScenario": [
+          0.9994,
+          0.9994,
+          0.99933
+        ],
+        "turns": 2.144,
+        "killInOne": 0.165444,
+        "rolls": 3.933,
+        "busts": 0.071,
+        "delay": 329.208,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44704,
+        "win": 0.993422,
+        "byScenario": [
+          0.9942,
+          0.9924,
+          0.99367
+        ],
+        "turns": 2.753,
+        "killInOne": 0.139111,
+        "rolls": 6.245,
+        "busts": 0.509,
+        "delay": 417.313,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44969,
+        "win": 0.999311,
+        "byScenario": [
+          0.99927,
+          0.99933,
+          0.99933
+        ],
+        "turns": 2.252,
+        "killInOne": 0.1378,
+        "rolls": 3.653,
+        "busts": 0.081,
+        "delay": 321.689,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44972,
+        "win": 0.999378,
+        "byScenario": [
+          0.9994,
+          0.9994,
+          0.99933
+        ],
+        "turns": 2.16,
+        "killInOne": 0.153756,
+        "rolls": 3.912,
+        "busts": 0.072,
+        "delay": 329.422,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 10,
+      "id": 250070,
+      "name": "迪伦",
+      "mode": "困难",
+      "page": 2,
+      "order": 16,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40206,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "铸铁方块·二",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 44615,
+        "win": 0.991444,
+        "byScenario": [
+          0.99473,
+          0.98333,
+          0.99627
+        ],
+        "turns": 3.205,
+        "killInOne": 0.0262,
+        "rolls": 6.808,
+        "busts": 0.143,
+        "delay": 494.566,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 41744,
+        "win": 0.927644,
+        "byScenario": [
+          0.94787,
+          0.88233,
+          0.95273
+        ],
+        "turns": 4.242,
+        "killInOne": 0.018889,
+        "rolls": 10.068,
+        "busts": 0.822,
+        "delay": 623.311,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44602,
+        "win": 0.991156,
+        "byScenario": [
+          0.99453,
+          0.9824,
+          0.99653
+        ],
+        "turns": 3.232,
+        "killInOne": 0.023933,
+        "rolls": 6.734,
+        "busts": 0.17,
+        "delay": 491.435,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44578,
+        "win": 0.990622,
+        "byScenario": [
+          0.99433,
+          0.98187,
+          0.99567
+        ],
+        "turns": 3.222,
+        "killInOne": 0.024978,
+        "rolls": 6.749,
+        "busts": 0.139,
+        "delay": 493.904,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 11,
+      "id": 250077,
+      "name": "威吉老妈",
+      "mode": "简单",
+      "page": 2,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        2800
+      ],
+      "weather": 40107,
+      "chapter": 8,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "乌木方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "气泡陷阱",
+          "巨角猎号",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 45000,
+        "win": 1.0,
+        "byScenario": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "turns": 2.624,
+        "killInOne": 0.0988,
+        "rolls": 3.827,
+        "busts": 0.052,
+        "delay": 353.729,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44961,
+        "win": 0.999133,
+        "byScenario": [
+          0.9996,
+          0.99873,
+          0.99907
+        ],
+        "turns": 3.458,
+        "killInOne": 0.077756,
+        "rolls": 4.894,
+        "busts": 0.416,
+        "delay": 416.577,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 45000,
+        "win": 1.0,
+        "byScenario": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "turns": 2.61,
+        "killInOne": 0.109244,
+        "rolls": 3.497,
+        "busts": 0.04,
+        "delay": 342.349,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 45000,
+        "win": 1.0,
+        "byScenario": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "turns": 2.688,
+        "killInOne": 0.061778,
+        "rolls": 3.769,
+        "busts": 0.04,
+        "delay": 354.696,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 12,
+      "id": 250078,
+      "name": "威吉老妈",
+      "mode": "困难",
+      "page": 2,
+      "order": 17,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40107,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "深空方块",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "晶体阵列",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 44941,
+        "win": 0.998689,
+        "byScenario": [
+          0.99913,
+          0.99713,
+          0.9998
+        ],
+        "turns": 3.838,
+        "killInOne": 0.009956,
+        "rolls": 5.592,
+        "busts": 0.064,
+        "delay": 482.927,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 42811,
+        "win": 0.951356,
+        "byScenario": [
+          0.9608,
+          0.93027,
+          0.963
+        ],
+        "turns": 4.827,
+        "killInOne": 0.016556,
+        "rolls": 6.946,
+        "busts": 0.585,
+        "delay": 554.209,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44960,
+        "win": 0.999111,
+        "byScenario": [
+          0.99953,
+          0.99793,
+          0.99987
+        ],
+        "turns": 3.761,
+        "killInOne": 0.010711,
+        "rolls": 5.181,
+        "busts": 0.041,
+        "delay": 457.923,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44929,
+        "win": 0.998422,
+        "byScenario": [
+          0.9988,
+          0.99667,
+          0.9998
+        ],
+        "turns": 3.861,
+        "killInOne": 0.009511,
+        "rolls": 5.561,
+        "busts": 0.061,
+        "delay": 482.965,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 13,
+      "id": 250231,
+      "name": "布里吉特",
+      "mode": "挑战赛",
+      "page": 2,
+      "order": 2,
+      "rank": 2,
+      "hp": [
+        1100,
+        1100
+      ],
+      "weather": 40402,
+      "chapter": 9,
+      "build": {
+        "core": "命运徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "翠蓝方块",
+          "深黄方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 1
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "深岩徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "翠蓝方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 1
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 15254,
+        "win": 0.338978,
+        "byScenario": [
+          0.3588,
+          0.29607,
+          0.36207
+        ],
+        "turns": 3.534,
+        "killInOne": 0.0,
+        "rolls": 7.426,
+        "busts": 0.543,
+        "delay": 516.411,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 14811,
+        "win": 0.329133,
+        "byScenario": [
+          0.34713,
+          0.28813,
+          0.35213
+        ],
+        "turns": 3.542,
+        "killInOne": 0.0,
+        "rolls": 7.222,
+        "busts": 0.49,
+        "delay": 511.727,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 21811,
+        "win": 0.484689,
+        "byScenario": [
+          0.51367,
+          0.42087,
+          0.51953
+        ],
+        "turns": 3.38,
+        "killInOne": 0.0,
+        "rolls": 7.138,
+        "busts": 0.436,
+        "delay": 495.235,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 15269,
+        "win": 0.339311,
+        "byScenario": [
+          0.3592,
+          0.29673,
+          0.362
+        ],
+        "turns": 3.524,
+        "killInOne": 0.0,
+        "rolls": 7.483,
+        "busts": 0.563,
+        "delay": 517.407,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 14,
+      "id": 250098,
+      "name": "文森特琼斯",
+      "mode": "简单",
+      "page": 3,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        2800
+      ],
+      "weather": 40106,
+      "chapter": 10,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 3,
+      "retry": 0,
+      "special": {
+        "core": "深岩徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 0,
+      "auto": {
+        "wins": 44923,
+        "win": 0.998289,
+        "byScenario": [
+          0.99853,
+          0.99867,
+          0.99767
+        ],
+        "turns": 3.398,
+        "killInOne": 0.037333,
+        "rolls": 4.862,
+        "busts": 0.277,
+        "delay": 430.747,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44059,
+        "win": 0.979089,
+        "byScenario": [
+          0.97927,
+          0.98527,
+          0.97273
+        ],
+        "turns": 4.413,
+        "killInOne": 0.03,
+        "rolls": 6.731,
+        "busts": 1.425,
+        "delay": 515.408,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44775,
+        "win": 0.995,
+        "byScenario": [
+          0.99593,
+          0.99573,
+          0.99333
+        ],
+        "turns": 3.545,
+        "killInOne": 0.051378,
+        "rolls": 4.651,
+        "busts": 0.539,
+        "delay": 414.519,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44923,
+        "win": 0.998289,
+        "byScenario": [
+          0.99853,
+          0.9986,
+          0.99773
+        ],
+        "turns": 3.391,
+        "killInOne": 0.037311,
+        "rolls": 4.901,
+        "busts": 0.297,
+        "delay": 431.477,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 15,
+      "id": 250099,
+      "name": "文森特琼斯",
+      "mode": "困难",
+      "page": 3,
+      "order": 9,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40106,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 0,
+      "retry": 3,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "苍白方块",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "铸铁方块·二",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 1,
+      "auto": {
+        "wins": 40374,
+        "win": 0.8972,
+        "byScenario": [
+          0.91813,
+          0.84607,
+          0.9274
+        ],
+        "turns": 4.904,
+        "killInOne": 0.005022,
+        "rolls": 7.374,
+        "busts": 0.453,
+        "delay": 606.447,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 32836,
+        "win": 0.729689,
+        "byScenario": [
+          0.7744,
+          0.65073,
+          0.76393
+        ],
+        "turns": 5.914,
+        "killInOne": 0.007533,
+        "rolls": 9.285,
+        "busts": 1.978,
+        "delay": 678.356,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 40273,
+        "win": 0.894956,
+        "byScenario": [
+          0.91493,
+          0.8436,
+          0.92633
+        ],
+        "turns": 4.864,
+        "killInOne": 0.005,
+        "rolls": 7.639,
+        "busts": 0.666,
+        "delay": 610.341,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 40323,
+        "win": 0.896067,
+        "byScenario": [
+          0.91793,
+          0.8438,
+          0.92647
+        ],
+        "turns": 4.915,
+        "killInOne": 0.0052,
+        "rolls": 7.304,
+        "busts": 0.422,
+        "delay": 605.024,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 16,
+      "id": 250105,
+      "name": "杰西卡",
+      "mode": "简单",
+      "page": 3,
+      "order": 5,
+      "rank": 4,
+      "hp": [
+        2800
+      ],
+      "weather": 40209,
+      "chapter": 11,
+      "build": {
+        "core": "深岩徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "暗金方块",
+          "翠蓝方块",
+          "深黄方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 2
+      },
+      "policy": 0,
+      "retry": 3,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "铸铁方块·二",
+          "瑰盐方块·二",
+          "翠蓝方块",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 2
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 40968,
+        "win": 0.9104,
+        "byScenario": [
+          0.91653,
+          0.91353,
+          0.90113
+        ],
+        "turns": 3.974,
+        "killInOne": 0.021467,
+        "rolls": 5.861,
+        "busts": 0.28,
+        "delay": 500.045,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 40730,
+        "win": 0.905111,
+        "byScenario": [
+          0.9118,
+          0.90973,
+          0.8938
+        ],
+        "turns": 3.866,
+        "killInOne": 0.023311,
+        "rolls": 6.415,
+        "busts": 0.424,
+        "delay": 510.292,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43769,
+        "win": 0.972644,
+        "byScenario": [
+          0.97307,
+          0.9722,
+          0.97267
+        ],
+        "turns": 3.49,
+        "killInOne": 0.026489,
+        "rolls": 5.933,
+        "busts": 0.128,
+        "delay": 490.738,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 40979,
+        "win": 0.910644,
+        "byScenario": [
+          0.91667,
+          0.91373,
+          0.90153
+        ],
+        "turns": 3.97,
+        "killInOne": 0.022067,
+        "rolls": 5.87,
+        "busts": 0.281,
+        "delay": 500.193,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 17,
+      "id": 250106,
+      "name": "杰西卡",
+      "mode": "困难",
+      "page": 3,
+      "order": 18,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40209,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "靛青方块",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "萃能晶体",
+          "巨角猎号",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 1,
+      "auto": {
+        "wins": 44080,
+        "win": 0.979556,
+        "byScenario": [
+          0.983,
+          0.97373,
+          0.98193
+        ],
+        "turns": 3.94,
+        "killInOne": 0.009511,
+        "rolls": 6.692,
+        "busts": 0.1,
+        "delay": 553.813,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 36321,
+        "win": 0.807133,
+        "byScenario": [
+          0.8284,
+          0.79593,
+          0.79707
+        ],
+        "turns": 4.972,
+        "killInOne": 0.009311,
+        "rolls": 8.837,
+        "busts": 0.679,
+        "delay": 655.601,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43867,
+        "win": 0.974822,
+        "byScenario": [
+          0.97907,
+          0.96653,
+          0.97887
+        ],
+        "turns": 4.078,
+        "killInOne": 0.010444,
+        "rolls": 5.944,
+        "busts": 0.049,
+        "delay": 538.45,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44020,
+        "win": 0.978222,
+        "byScenario": [
+          0.98213,
+          0.9718,
+          0.98073
+        ],
+        "turns": 3.952,
+        "killInOne": 0.009356,
+        "rolls": 6.655,
+        "busts": 0.097,
+        "delay": 553.243,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 18,
+      "id": 250112,
+      "name": "德雷斯",
+      "mode": "简单",
+      "page": 3,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        3400
+      ],
+      "weather": 40109,
+      "chapter": 12,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 0,
+      "retry": 3,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "铸铁方块·二",
+          "瑰盐方块·二",
+          "深黄方块",
+          "铅灰方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 0,
+      "auto": {
+        "wins": 43196,
+        "win": 0.959911,
+        "byScenario": [
+          0.9594,
+          0.94407,
+          0.97627
+        ],
+        "turns": 4.539,
+        "killInOne": 0.0,
+        "rolls": 7.651,
+        "busts": 0.124,
+        "delay": 602.955,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 41105,
+        "win": 0.913444,
+        "byScenario": [
+          0.91293,
+          0.8856,
+          0.9418
+        ],
+        "turns": 4.819,
+        "killInOne": 0.0,
+        "rolls": 10.073,
+        "busts": 0.762,
+        "delay": 659.678,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43178,
+        "win": 0.959511,
+        "byScenario": [
+          0.9578,
+          0.9436,
+          0.97713
+        ],
+        "turns": 4.6,
+        "killInOne": 0.0,
+        "rolls": 6.409,
+        "busts": 0.037,
+        "delay": 543.203,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43150,
+        "win": 0.958889,
+        "byScenario": [
+          0.958,
+          0.94327,
+          0.9754
+        ],
+        "turns": 4.55,
+        "killInOne": 0.0,
+        "rolls": 7.534,
+        "busts": 0.092,
+        "delay": 600.02,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 19,
+      "id": 250113,
+      "name": "德雷斯",
+      "mode": "困难",
+      "page": 3,
+      "order": 10,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40109,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 37578,
+        "win": 0.835067,
+        "byScenario": [
+          0.8134,
+          0.77013,
+          0.92167
+        ],
+        "turns": 4.915,
+        "killInOne": 0.0,
+        "rolls": 10.161,
+        "busts": 0.287,
+        "delay": 720.479,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 30434,
+        "win": 0.676311,
+        "byScenario": [
+          0.6444,
+          0.59507,
+          0.78947
+        ],
+        "turns": 5.277,
+        "killInOne": 0.0,
+        "rolls": 11.532,
+        "busts": 0.871,
+        "delay": 739.672,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 37144,
+        "win": 0.825422,
+        "byScenario": [
+          0.8012,
+          0.757,
+          0.91807
+        ],
+        "turns": 4.984,
+        "killInOne": 0.0,
+        "rolls": 8.449,
+        "busts": 0.103,
+        "delay": 650.142,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 37503,
+        "win": 0.8334,
+        "byScenario": [
+          0.81127,
+          0.76747,
+          0.92147
+        ],
+        "turns": 4.893,
+        "killInOne": 0.0,
+        "rolls": 10.502,
+        "busts": 0.317,
+        "delay": 729.504,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 20,
+      "id": 250091,
+      "name": "文崔斯",
+      "mode": "简单",
+      "page": 3,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        2800
+      ],
+      "weather": 40203,
+      "chapter": 13,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 44783,
+        "win": 0.995178,
+        "byScenario": [
+          0.99513,
+          0.99493,
+          0.99547
+        ],
+        "turns": 2.513,
+        "killInOne": 0.097644,
+        "rolls": 4.91,
+        "busts": 0.075,
+        "delay": 388.512,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 37510,
+        "win": 0.833556,
+        "byScenario": [
+          0.8326,
+          0.8304,
+          0.83767
+        ],
+        "turns": 3.125,
+        "killInOne": 0.048111,
+        "rolls": 6.915,
+        "busts": 0.604,
+        "delay": 470.681,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44783,
+        "win": 0.995178,
+        "byScenario": [
+          0.99513,
+          0.99493,
+          0.99547
+        ],
+        "turns": 2.513,
+        "killInOne": 0.097644,
+        "rolls": 4.91,
+        "busts": 0.075,
+        "delay": 388.512,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44764,
+        "win": 0.994756,
+        "byScenario": [
+          0.99507,
+          0.9944,
+          0.9948
+        ],
+        "turns": 2.596,
+        "killInOne": 0.084711,
+        "rolls": 4.7,
+        "busts": 0.055,
+        "delay": 387.586,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 21,
+      "id": 250092,
+      "name": "文崔斯",
+      "mode": "困难",
+      "page": 3,
+      "order": 19,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40203,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "巨角猎号"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 39445,
+        "win": 0.876556,
+        "byScenario": [
+          0.88633,
+          0.8592,
+          0.88413
+        ],
+        "turns": 3.373,
+        "killInOne": 0.015022,
+        "rolls": 7.522,
+        "busts": 0.19,
+        "delay": 533.512,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 22896,
+        "win": 0.5088,
+        "byScenario": [
+          0.50427,
+          0.50153,
+          0.5206
+        ],
+        "turns": 3.687,
+        "killInOne": 0.009489,
+        "rolls": 9.262,
+        "busts": 0.949,
+        "delay": 580.748,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 39475,
+        "win": 0.877222,
+        "byScenario": [
+          0.88273,
+          0.86147,
+          0.88747
+        ],
+        "turns": 3.379,
+        "killInOne": 0.014933,
+        "rolls": 7.839,
+        "busts": 0.194,
+        "delay": 544.393,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 38835,
+        "win": 0.863,
+        "byScenario": [
+          0.87413,
+          0.8458,
+          0.86907
+        ],
+        "turns": 3.43,
+        "killInOne": 0.012289,
+        "rolls": 7.272,
+        "busts": 0.182,
+        "delay": 530.263,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 22,
+      "id": 250232,
+      "name": "安布罗司",
+      "mode": "挑战赛",
+      "page": 3,
+      "order": 3,
+      "rank": 3,
+      "hp": [
+        1700,
+        1700
+      ],
+      "weather": 40404,
+      "chapter": 14,
+      "build": {
+        "core": "深岩徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "暗金方块",
+          "翠蓝方块",
+          "深黄方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 1
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "聚响徽记",
+        "dice": [
+          "苍白方块",
+          "苍白方块",
+          "苍白方块",
+          "暗金方块",
+          "翠蓝方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "机兵模型"
+        ],
+        "level": 1
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 12463,
+        "win": 0.276956,
+        "byScenario": [
+          0.28733,
+          0.24233,
+          0.3012
+        ],
+        "turns": 3.824,
+        "killInOne": 0.0,
+        "rolls": 7.571,
+        "busts": 0.413,
+        "delay": 517.877,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 11196,
+        "win": 0.2488,
+        "byScenario": [
+          0.26007,
+          0.21713,
+          0.2692
+        ],
+        "turns": 3.844,
+        "killInOne": 0.0,
+        "rolls": 6.96,
+        "busts": 0.317,
+        "delay": 502.04,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 18257,
+        "win": 0.405711,
+        "byScenario": [
+          0.42747,
+          0.37613,
+          0.41353
+        ],
+        "turns": 3.753,
+        "killInOne": 0.0,
+        "rolls": 13.841,
+        "busts": 0.32,
+        "delay": 729.893,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 12287,
+        "win": 0.273044,
+        "byScenario": [
+          0.2844,
+          0.2404,
+          0.29433
+        ],
+        "turns": 3.834,
+        "killInOne": 0.0,
+        "rolls": 7.336,
+        "busts": 0.363,
+        "delay": 511.543,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 23,
+      "id": 250118,
+      "name": "布朗特",
+      "mode": "简单",
+      "page": 4,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        3400
+      ],
+      "weather": 40114,
+      "chapter": 15,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 0,
+      "retry": 3,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "苍白方块",
+          "桂冠方块",
+          "翡翠方块·一",
+          "铸铁方块·二",
+          "瑰盐方块·二",
+          "橙红方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "晶体阵列",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44602,
+        "win": 0.991156,
+        "byScenario": [
+          0.99293,
+          0.98307,
+          0.99747
+        ],
+        "turns": 4.232,
+        "killInOne": 0.0,
+        "rolls": 6.221,
+        "busts": 0.044,
+        "delay": 537.284,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 40582,
+        "win": 0.901822,
+        "byScenario": [
+          0.90827,
+          0.85347,
+          0.94373
+        ],
+        "turns": 5.583,
+        "killInOne": 0.0,
+        "rolls": 10.745,
+        "busts": 0.836,
+        "delay": 735.27,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44691,
+        "win": 0.993133,
+        "byScenario": [
+          0.9944,
+          0.98673,
+          0.99827
+        ],
+        "turns": 4.139,
+        "killInOne": 0.0,
+        "rolls": 5.307,
+        "busts": 0.024,
+        "delay": 483.857,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44590,
+        "win": 0.990889,
+        "byScenario": [
+          0.9928,
+          0.98253,
+          0.99733
+        ],
+        "turns": 4.238,
+        "killInOne": 0.0,
+        "rolls": 6.236,
+        "busts": 0.042,
+        "delay": 537.864,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 24,
+      "id": 250119,
+      "name": "布朗特",
+      "mode": "困难",
+      "page": 4,
+      "order": 20,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40114,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 41436,
+        "win": 0.9208,
+        "byScenario": [
+          0.939,
+          0.87213,
+          0.95127
+        ],
+        "turns": 4.771,
+        "killInOne": 0.0,
+        "rolls": 9.4,
+        "busts": 0.144,
+        "delay": 696.619,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 25006,
+        "win": 0.555689,
+        "byScenario": [
+          0.59327,
+          0.47013,
+          0.60367
+        ],
+        "turns": 6.013,
+        "killInOne": 0.0,
+        "rolls": 12.819,
+        "busts": 0.999,
+        "delay": 850.28,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41436,
+        "win": 0.9208,
+        "byScenario": [
+          0.939,
+          0.87213,
+          0.95127
+        ],
+        "turns": 4.771,
+        "killInOne": 0.0,
+        "rolls": 9.4,
+        "busts": 0.144,
+        "delay": 696.619,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 41238,
+        "win": 0.9164,
+        "byScenario": [
+          0.93507,
+          0.8664,
+          0.94773
+        ],
+        "turns": 4.844,
+        "killInOne": 0.0,
+        "rolls": 8.968,
+        "busts": 0.118,
+        "delay": 690.563,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 25,
+      "id": 250124,
+      "name": "荒野行者",
+      "mode": "简单",
+      "page": 4,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        3400
+      ],
+      "weather": 40108,
+      "chapter": 16,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 3,
+      "retry": 0,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "苍白方块",
+          "桂冠方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "晶体阵列",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44859,
+        "win": 0.996867,
+        "byScenario": [
+          0.99633,
+          0.99513,
+          0.99913
+        ],
+        "turns": 4.521,
+        "killInOne": 4.4e-05,
+        "rolls": 6.925,
+        "busts": 0.124,
+        "delay": 532.3,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 44058,
+        "win": 0.979067,
+        "byScenario": [
+          0.9788,
+          0.97187,
+          0.98653
+        ],
+        "turns": 4.841,
+        "killInOne": 0.002533,
+        "rolls": 10.433,
+        "busts": 0.919,
+        "delay": 640.425,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44953,
+        "win": 0.998956,
+        "byScenario": [
+          0.9988,
+          0.99833,
+          0.99973
+        ],
+        "turns": 4.212,
+        "killInOne": 0.000133,
+        "rolls": 5.717,
+        "busts": 0.027,
+        "delay": 458.491,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44873,
+        "win": 0.997178,
+        "byScenario": [
+          0.99667,
+          0.99567,
+          0.9992
+        ],
+        "turns": 4.472,
+        "killInOne": 4.4e-05,
+        "rolls": 7.085,
+        "busts": 0.158,
+        "delay": 534.73,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 26,
+      "id": 250125,
+      "name": "荒野行者",
+      "mode": "困难",
+      "page": 4,
+      "order": 11,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40108,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "黑曜方块",
+          "黑曜方块",
+          "铸铁方块·二",
+          "瑰盐方块·二",
+          "暗绿方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "晶体阵列",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 39701,
+        "win": 0.882244,
+        "byScenario": [
+          0.8698,
+          0.8114,
+          0.96553
+        ],
+        "turns": 6.059,
+        "killInOne": 0.0,
+        "rolls": 11.298,
+        "busts": 0.453,
+        "delay": 758.623,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 32529,
+        "win": 0.722867,
+        "byScenario": [
+          0.6974,
+          0.64393,
+          0.82727
+        ],
+        "turns": 6.463,
+        "killInOne": 2.2e-05,
+        "rolls": 14.293,
+        "busts": 1.278,
+        "delay": 847.89,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41597,
+        "win": 0.924378,
+        "byScenario": [
+          0.91653,
+          0.87053,
+          0.98607
+        ],
+        "turns": 5.757,
+        "killInOne": 0.0,
+        "rolls": 9.023,
+        "busts": 0.091,
+        "delay": 641.911,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 39756,
+        "win": 0.883467,
+        "byScenario": [
+          0.87207,
+          0.814,
+          0.96433
+        ],
+        "turns": 6.006,
+        "killInOne": 0.0,
+        "rolls": 11.577,
+        "busts": 0.506,
+        "delay": 764.057,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 27,
+      "id": 250130,
+      "name": "弗朗索瓦兹",
+      "mode": "简单",
+      "page": 4,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        3400
+      ],
+      "weather": 40102,
+      "chapter": 17,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "虹色糖果",
+          "巨角猎号",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 44509,
+        "win": 0.989089,
+        "byScenario": [
+          0.98933,
+          0.98627,
+          0.99167
+        ],
+        "turns": 2.499,
+        "killInOne": 0.066044,
+        "rolls": 4.976,
+        "busts": 0.07,
+        "delay": 395.367,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 41055,
+        "win": 0.912333,
+        "byScenario": [
+          0.9158,
+          0.90307,
+          0.91813
+        ],
+        "turns": 3.175,
+        "killInOne": 0.036356,
+        "rolls": 6.701,
+        "busts": 0.503,
+        "delay": 468.957,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44359,
+        "win": 0.985756,
+        "byScenario": [
+          0.98667,
+          0.9814,
+          0.9892
+        ],
+        "turns": 2.643,
+        "killInOne": 0.041156,
+        "rolls": 4.272,
+        "busts": 0.057,
+        "delay": 376.734,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44422,
+        "win": 0.987156,
+        "byScenario": [
+          0.98727,
+          0.984,
+          0.9902
+        ],
+        "turns": 2.567,
+        "killInOne": 0.055756,
+        "rolls": 4.718,
+        "busts": 0.05,
+        "delay": 392.045,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 28,
+      "id": 250131,
+      "name": "弗朗索瓦兹",
+      "mode": "困难",
+      "page": 4,
+      "order": 21,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40102,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 1,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "气泡陷阱"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 43338,
+        "win": 0.963067,
+        "byScenario": [
+          0.98147,
+          0.97507,
+          0.93267
+        ],
+        "turns": 3.175,
+        "killInOne": 0.011022,
+        "rolls": 6.078,
+        "busts": 0.068,
+        "delay": 483.378,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 37485,
+        "win": 0.833,
+        "byScenario": [
+          0.88473,
+          0.8714,
+          0.74287
+        ],
+        "turns": 3.786,
+        "killInOne": 0.009444,
+        "rolls": 8.191,
+        "busts": 0.621,
+        "delay": 557.734,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43516,
+        "win": 0.967022,
+        "byScenario": [
+          0.9834,
+          0.9778,
+          0.93987
+        ],
+        "turns": 3.124,
+        "killInOne": 0.012933,
+        "rolls": 6.172,
+        "busts": 0.101,
+        "delay": 481.661,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43446,
+        "win": 0.965467,
+        "byScenario": [
+          0.9824,
+          0.97653,
+          0.93747
+        ],
+        "turns": 3.164,
+        "killInOne": 0.011622,
+        "rolls": 6.154,
+        "busts": 0.076,
+        "delay": 484.92,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 29,
+      "id": 250142,
+      "name": "乌鸫",
+      "mode": "简单",
+      "page": 4,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40104,
+      "chapter": 18,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "乌木方块",
+          "瑰盐方块·二",
+          "黄玉方块·一"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 43948,
+        "win": 0.976622,
+        "byScenario": [
+          0.9768,
+          0.9684,
+          0.98467
+        ],
+        "turns": 3.589,
+        "killInOne": 0.012978,
+        "rolls": 7.532,
+        "busts": 0.162,
+        "delay": 528.233,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 39124,
+        "win": 0.869422,
+        "byScenario": [
+          0.87247,
+          0.84447,
+          0.89133
+        ],
+        "turns": 4.558,
+        "killInOne": 0.013667,
+        "rolls": 9.651,
+        "busts": 0.938,
+        "delay": 629.131,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43879,
+        "win": 0.975089,
+        "byScenario": [
+          0.97533,
+          0.96727,
+          0.98267
+        ],
+        "turns": 3.683,
+        "killInOne": 0.010467,
+        "rolls": 7.173,
+        "busts": 0.143,
+        "delay": 520.027,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43890,
+        "win": 0.975333,
+        "byScenario": [
+          0.97547,
+          0.967,
+          0.98353
+        ],
+        "turns": 3.678,
+        "killInOne": 0.011267,
+        "rolls": 7.199,
+        "busts": 0.129,
+        "delay": 524.222,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 30,
+      "id": 250143,
+      "name": "乌鸫",
+      "mode": "困难",
+      "page": 4,
+      "order": 22,
+      "rank": 7,
+      "hp": [
+        5800
+      ],
+      "weather": 40104,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "铸铁方块·二",
+          "瑰盐方块·二",
+          "黄玉方块·一"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 37380,
+        "win": 0.830667,
+        "byScenario": [
+          0.81113,
+          0.76347,
+          0.9174
+        ],
+        "turns": 4.533,
+        "killInOne": 0.002111,
+        "rolls": 10.122,
+        "busts": 0.164,
+        "delay": 684.282,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 30665,
+        "win": 0.681444,
+        "byScenario": [
+          0.65027,
+          0.59507,
+          0.799
+        ],
+        "turns": 5.194,
+        "killInOne": 0.003111,
+        "rolls": 11.142,
+        "busts": 0.797,
+        "delay": 727.618,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 37342,
+        "win": 0.829822,
+        "byScenario": [
+          0.81207,
+          0.76533,
+          0.91207
+        ],
+        "turns": 4.658,
+        "killInOne": 0.001022,
+        "rolls": 10.013,
+        "busts": 0.166,
+        "delay": 673.018,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 37238,
+        "win": 0.827511,
+        "byScenario": [
+          0.8074,
+          0.7608,
+          0.91433
+        ],
+        "turns": 4.62,
+        "killInOne": 0.001644,
+        "rolls": 9.828,
+        "busts": 0.146,
+        "delay": 681.451,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 31,
+      "id": 250221,
+      "name": "热心的机械师",
+      "mode": "简单",
+      "page": 4,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        3400
+      ],
+      "weather": 40301,
+      "chapter": 19,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 3,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "气泡陷阱",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 44680,
+        "win": 0.992889,
+        "byScenario": [
+          0.99207,
+          0.99047,
+          0.99613
+        ],
+        "turns": 2.918,
+        "killInOne": 0.038556,
+        "rolls": 4.443,
+        "busts": 0.023,
+        "delay": 396.791,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 43182,
+        "win": 0.9596,
+        "byScenario": [
+          0.955,
+          0.94687,
+          0.97693
+        ],
+        "turns": 3.538,
+        "killInOne": 0.031511,
+        "rolls": 6.313,
+        "busts": 0.345,
+        "delay": 471.784,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44783,
+        "win": 0.995178,
+        "byScenario": [
+          0.9944,
+          0.99313,
+          0.998
+        ],
+        "turns": 2.813,
+        "killInOne": 0.050844,
+        "rolls": 4.654,
+        "busts": 0.048,
+        "delay": 390.396,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44774,
+        "win": 0.994978,
+        "byScenario": [
+          0.99447,
+          0.9936,
+          0.99687
+        ],
+        "turns": 2.808,
+        "killInOne": 0.0492,
+        "rolls": 4.684,
+        "busts": 0.044,
+        "delay": 397.804,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 32,
+      "id": 250222,
+      "name": "热心的机械师",
+      "mode": "困难",
+      "page": 4,
+      "order": 23,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40301,
+      "chapter": 23,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "巨角猎号",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 40216,
+        "win": 0.893689,
+        "byScenario": [
+          0.89853,
+          0.88427,
+          0.89827
+        ],
+        "turns": 3.686,
+        "killInOne": 0.008822,
+        "rolls": 6.965,
+        "busts": 0.089,
+        "delay": 534.689,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 31359,
+        "win": 0.696867,
+        "byScenario": [
+          0.70153,
+          0.68707,
+          0.702
+        ],
+        "turns": 4.498,
+        "killInOne": 0.004689,
+        "rolls": 8.305,
+        "busts": 0.455,
+        "delay": 596.921,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 40038,
+        "win": 0.889733,
+        "byScenario": [
+          0.8932,
+          0.88413,
+          0.89187
+        ],
+        "turns": 3.759,
+        "killInOne": 0.007156,
+        "rolls": 6.662,
+        "busts": 0.054,
+        "delay": 531.746,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 40004,
+        "win": 0.888978,
+        "byScenario": [
+          0.89487,
+          0.8778,
+          0.89427
+        ],
+        "turns": 3.768,
+        "killInOne": 0.0066,
+        "rolls": 6.704,
+        "busts": 0.07,
+        "delay": 531.888,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 33,
+      "id": 250136,
+      "name": "逆刃",
+      "mode": "简单",
+      "page": 4,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        3400
+      ],
+      "weather": 40205,
+      "chapter": 20,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 0,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "黑曜方块",
+          "黑曜方块",
+          "铸铁方块·二",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 1,
+      "auto": {
+        "wins": 44684,
+        "win": 0.992978,
+        "byScenario": [
+          0.99493,
+          0.9854,
+          0.9986
+        ],
+        "turns": 3.558,
+        "killInOne": 0.0044,
+        "rolls": 8.671,
+        "busts": 0.166,
+        "delay": 589.131,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 38135,
+        "win": 0.847444,
+        "byScenario": [
+          0.8566,
+          0.78693,
+          0.8988
+        ],
+        "turns": 4.983,
+        "killInOne": 0.003867,
+        "rolls": 14.357,
+        "busts": 1.456,
+        "delay": 819.07,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44721,
+        "win": 0.9938,
+        "byScenario": [
+          0.9958,
+          0.9876,
+          0.998
+        ],
+        "turns": 3.582,
+        "killInOne": 0.002156,
+        "rolls": 7.715,
+        "busts": 0.153,
+        "delay": 546.957,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44456,
+        "win": 0.987911,
+        "byScenario": [
+          0.9914,
+          0.97507,
+          0.99727
+        ],
+        "turns": 3.834,
+        "killInOne": 0.003133,
+        "rolls": 7.834,
+        "busts": 0.084,
+        "delay": 580.332,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 34,
+      "id": 250137,
+      "name": "逆刃",
+      "mode": "困难",
+      "page": 4,
+      "order": 24,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40205,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 40723,
+        "win": 0.904956,
+        "byScenario": [
+          0.92227,
+          0.85753,
+          0.93507
+        ],
+        "turns": 4.814,
+        "killInOne": 0.000111,
+        "rolls": 12.399,
+        "busts": 0.256,
+        "delay": 806.814,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 22647,
+        "win": 0.503267,
+        "byScenario": [
+          0.53047,
+          0.455,
+          0.52433
+        ],
+        "turns": 5.916,
+        "killInOne": 0.000178,
+        "rolls": 17.626,
+        "busts": 1.788,
+        "delay": 991.37,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 40723,
+        "win": 0.904956,
+        "byScenario": [
+          0.92227,
+          0.85753,
+          0.93507
+        ],
+        "turns": 4.814,
+        "killInOne": 0.000111,
+        "rolls": 12.399,
+        "busts": 0.256,
+        "delay": 806.814,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 40835,
+        "win": 0.907444,
+        "byScenario": [
+          0.92513,
+          0.85953,
+          0.93767
+        ],
+        "turns": 4.709,
+        "killInOne": 0.0002,
+        "rolls": 13.011,
+        "busts": 0.306,
+        "delay": 817.813,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 35,
+      "id": 250233,
+      "name": "布兰登",
+      "mode": "挑战赛",
+      "page": 4,
+      "order": 6,
+      "rank": 4,
+      "hp": [
+        1900,
+        1900
+      ],
+      "weather": 40406,
+      "chapter": 21,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 2
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 2
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 34741,
+        "win": 0.772022,
+        "byScenario": [
+          0.80253,
+          0.71373,
+          0.7998
+        ],
+        "turns": 3.975,
+        "killInOne": 0.0,
+        "rolls": 7.907,
+        "busts": 0.267,
+        "delay": 575.624,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 25133,
+        "win": 0.558511,
+        "byScenario": [
+          0.59793,
+          0.49053,
+          0.58707
+        ],
+        "turns": 4.532,
+        "killInOne": 0.0,
+        "rolls": 9.111,
+        "busts": 0.488,
+        "delay": 619.407,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 34848,
+        "win": 0.7744,
+        "byScenario": [
+          0.80473,
+          0.71667,
+          0.8018
+        ],
+        "turns": 3.94,
+        "killInOne": 0.0,
+        "rolls": 8.132,
+        "busts": 0.293,
+        "delay": 580.92,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 34818,
+        "win": 0.773733,
+        "byScenario": [
+          0.80453,
+          0.71627,
+          0.8004
+        ],
+        "turns": 3.938,
+        "killInOne": 0.0,
+        "rolls": 8.079,
+        "busts": 0.29,
+        "delay": 578.562,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 36,
+      "id": 250148,
+      "name": "淘金客猎手",
+      "mode": "简单",
+      "page": 5,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40302,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "黑曜方块",
+          "黑曜方块",
+          "铸铁方块·二",
+          "瑰盐方块·二",
+          "暗绿方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "晶体阵列",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 43885,
+        "win": 0.975222,
+        "byScenario": [
+          0.97573,
+          0.96773,
+          0.9822
+        ],
+        "turns": 3.777,
+        "killInOne": 0.017022,
+        "rolls": 7.524,
+        "busts": 0.209,
+        "delay": 566.556,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 41376,
+        "win": 0.919467,
+        "byScenario": [
+          0.9284,
+          0.8936,
+          0.9364
+        ],
+        "turns": 4.3,
+        "killInOne": 0.0174,
+        "rolls": 9.095,
+        "busts": 0.686,
+        "delay": 614.285,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44114,
+        "win": 0.980311,
+        "byScenario": [
+          0.97953,
+          0.97387,
+          0.98753
+        ],
+        "turns": 3.697,
+        "killInOne": 0.010867,
+        "rolls": 6.133,
+        "busts": 0.045,
+        "delay": 491.239,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43916,
+        "win": 0.975911,
+        "byScenario": [
+          0.97613,
+          0.96907,
+          0.98253
+        ],
+        "turns": 3.723,
+        "killInOne": 0.018689,
+        "rolls": 7.758,
+        "busts": 0.236,
+        "delay": 569.996,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 37,
+      "id": 250149,
+      "name": "淘金客猎手",
+      "mode": "困难",
+      "page": 5,
+      "order": 12,
+      "rank": 7,
+      "hp": [
+        5800
+      ],
+      "weather": 40302,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 36894,
+        "win": 0.819867,
+        "byScenario": [
+          0.763,
+          0.8068,
+          0.8898
+        ],
+        "turns": 4.809,
+        "killInOne": 0.002533,
+        "rolls": 10.435,
+        "busts": 0.317,
+        "delay": 737.85,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 29319,
+        "win": 0.651533,
+        "byScenario": [
+          0.59947,
+          0.6236,
+          0.73153
+        ],
+        "turns": 5.238,
+        "killInOne": 0.002533,
+        "rolls": 11.425,
+        "busts": 0.862,
+        "delay": 751.618,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 39644,
+        "win": 0.880978,
+        "byScenario": [
+          0.83027,
+          0.879,
+          0.93367
+        ],
+        "turns": 4.514,
+        "killInOne": 0.002778,
+        "rolls": 9.522,
+        "busts": 0.136,
+        "delay": 686.143,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 36897,
+        "win": 0.819933,
+        "byScenario": [
+          0.763,
+          0.8064,
+          0.8904
+        ],
+        "turns": 4.86,
+        "killInOne": 0.002044,
+        "rolls": 10.229,
+        "busts": 0.294,
+        "delay": 735.002,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 38,
+      "id": 250154,
+      "name": "雷迪欧",
+      "mode": "简单",
+      "page": 5,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40204,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 0,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "虹色糖果",
+          "巨角猎号",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 0,
+      "auto": {
+        "wins": 44692,
+        "win": 0.993156,
+        "byScenario": [
+          0.99013,
+          0.9966,
+          0.99273
+        ],
+        "turns": 3.855,
+        "killInOne": 0.010156,
+        "rolls": 5.907,
+        "busts": 0.029,
+        "delay": 510.415,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 42835,
+        "win": 0.951889,
+        "byScenario": [
+          0.94747,
+          0.95727,
+          0.95093
+        ],
+        "turns": 4.669,
+        "killInOne": 0.011489,
+        "rolls": 9.458,
+        "busts": 0.63,
+        "delay": 640.541,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44677,
+        "win": 0.992822,
+        "byScenario": [
+          0.98833,
+          0.99667,
+          0.99347
+        ],
+        "turns": 3.965,
+        "killInOne": 0.001933,
+        "rolls": 5.323,
+        "busts": 0.017,
+        "delay": 491.66,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44790,
+        "win": 0.995333,
+        "byScenario": [
+          0.99267,
+          0.99813,
+          0.9952
+        ],
+        "turns": 3.646,
+        "killInOne": 0.014444,
+        "rolls": 6.396,
+        "busts": 0.062,
+        "delay": 514.81,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 39,
+      "id": 250155,
+      "name": "雷迪欧",
+      "mode": "困难",
+      "page": 5,
+      "order": 25,
+      "rank": 7,
+      "hp": [
+        5800
+      ],
+      "weather": 40204,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "便携燃料",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 41382,
+        "win": 0.9196,
+        "byScenario": [
+          0.83933,
+          0.9588,
+          0.96067
+        ],
+        "turns": 4.788,
+        "killInOne": 0.001378,
+        "rolls": 9.214,
+        "busts": 0.111,
+        "delay": 686.911,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 31339,
+        "win": 0.696422,
+        "byScenario": [
+          0.57453,
+          0.75113,
+          0.7636
+        ],
+        "turns": 5.847,
+        "killInOne": 0.001089,
+        "rolls": 12.155,
+        "busts": 0.815,
+        "delay": 799.502,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41396,
+        "win": 0.919911,
+        "byScenario": [
+          0.837,
+          0.9606,
+          0.96213
+        ],
+        "turns": 4.768,
+        "killInOne": 0.001222,
+        "rolls": 8.016,
+        "busts": 0.125,
+        "delay": 646.573,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 41271,
+        "win": 0.917133,
+        "byScenario": [
+          0.83567,
+          0.9562,
+          0.95953
+        ],
+        "turns": 4.871,
+        "killInOne": 0.000644,
+        "rolls": 8.935,
+        "busts": 0.096,
+        "delay": 682.364,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 40,
+      "id": 250160,
+      "name": "灰脚",
+      "mode": "简单",
+      "page": 5,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40207,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 3,
+      "retry": 0,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "青金方块·一",
+          "翡翠方块·二",
+          "黑曜方块",
+          "黑曜方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 3,
+      "auto": {
+        "wins": 44652,
+        "win": 0.992267,
+        "byScenario": [
+          0.98793,
+          0.99953,
+          0.98933
+        ],
+        "turns": 3.193,
+        "killInOne": 0.023289,
+        "rolls": 4.423,
+        "busts": 0.006,
+        "delay": 411.674,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 43410,
+        "win": 0.964667,
+        "byScenario": [
+          0.95293,
+          0.99187,
+          0.9492
+        ],
+        "turns": 3.707,
+        "killInOne": 0.017689,
+        "rolls": 6.005,
+        "busts": 0.21,
+        "delay": 470.457,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44770,
+        "win": 0.994889,
+        "byScenario": [
+          0.99107,
+          0.99973,
+          0.99387
+        ],
+        "turns": 3.19,
+        "killInOne": 0.014644,
+        "rolls": 4.011,
+        "busts": 0.004,
+        "delay": 388.076,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44646,
+        "win": 0.992133,
+        "byScenario": [
+          0.98773,
+          0.99953,
+          0.98913
+        ],
+        "turns": 3.202,
+        "killInOne": 0.021289,
+        "rolls": 4.41,
+        "busts": 0.006,
+        "delay": 411.741,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 41,
+      "id": 250161,
+      "name": "灰脚",
+      "mode": "困难",
+      "page": 5,
+      "order": 26,
+      "rank": 7,
+      "hp": [
+        5800
+      ],
+      "weather": 40207,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 40497,
+        "win": 0.899933,
+        "byScenario": [
+          0.80533,
+          0.96607,
+          0.9284
+        ],
+        "turns": 4.006,
+        "killInOne": 0.003622,
+        "rolls": 6.475,
+        "busts": 0.027,
+        "delay": 536.23,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 31025,
+        "win": 0.689444,
+        "byScenario": [
+          0.56007,
+          0.804,
+          0.70427
+        ],
+        "turns": 4.681,
+        "killInOne": 0.002978,
+        "rolls": 7.716,
+        "busts": 0.274,
+        "delay": 583.521,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 40497,
+        "win": 0.899933,
+        "byScenario": [
+          0.80533,
+          0.96607,
+          0.9284
+        ],
+        "turns": 4.006,
+        "killInOne": 0.003622,
+        "rolls": 6.475,
+        "busts": 0.027,
+        "delay": 536.23,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 40539,
+        "win": 0.900867,
+        "byScenario": [
+          0.80773,
+          0.9662,
+          0.92867
+        ],
+        "turns": 3.957,
+        "killInOne": 0.004533,
+        "rolls": 6.605,
+        "busts": 0.031,
+        "delay": 537.497,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 42,
+      "id": 250166,
+      "name": "认真的淘金客",
+      "mode": "简单",
+      "page": 5,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40208,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 0,
+      "retry": 3,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "青金方块·一",
+          "青金方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "便携燃料",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 0,
+      "auto": {
+        "wins": 44785,
+        "win": 0.995222,
+        "byScenario": [
+          0.99187,
+          0.99807,
+          0.99573
+        ],
+        "turns": 2.922,
+        "killInOne": 0.029356,
+        "rolls": 4.861,
+        "busts": 0.032,
+        "delay": 422.624,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 43132,
+        "win": 0.958489,
+        "byScenario": [
+          0.951,
+          0.97253,
+          0.95193
+        ],
+        "turns": 3.46,
+        "killInOne": 0.024422,
+        "rolls": 7.353,
+        "busts": 0.553,
+        "delay": 509.097,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44818,
+        "win": 0.995956,
+        "byScenario": [
+          0.99307,
+          0.99853,
+          0.99627
+        ],
+        "turns": 2.925,
+        "killInOne": 0.026533,
+        "rolls": 4.425,
+        "busts": 0.027,
+        "delay": 407.35,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44787,
+        "win": 0.995267,
+        "byScenario": [
+          0.99167,
+          0.99813,
+          0.996
+        ],
+        "turns": 2.907,
+        "killInOne": 0.030733,
+        "rolls": 4.899,
+        "busts": 0.031,
+        "delay": 423.052,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 43,
+      "id": 250167,
+      "name": "认真的淘金客",
+      "mode": "困难",
+      "page": 5,
+      "order": 27,
+      "rank": 7,
+      "hp": [
+        5800
+      ],
+      "weather": 40208,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "旧闹钟",
+          "赤红钥匙",
+          "虹色糖果"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 41306,
+        "win": 0.917911,
+        "byScenario": [
+          0.84873,
+          0.9526,
+          0.9524
+        ],
+        "turns": 3.678,
+        "killInOne": 0.005444,
+        "rolls": 7.391,
+        "busts": 0.099,
+        "delay": 560.422,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 30558,
+        "win": 0.679067,
+        "byScenario": [
+          0.57273,
+          0.75033,
+          0.71413
+        ],
+        "turns": 4.323,
+        "killInOne": 0.003333,
+        "rolls": 9.43,
+        "busts": 0.715,
+        "delay": 630.563,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41741,
+        "win": 0.927578,
+        "byScenario": [
+          0.86513,
+          0.9574,
+          0.9602
+        ],
+        "turns": 3.619,
+        "killInOne": 0.006267,
+        "rolls": 7.378,
+        "busts": 0.142,
+        "delay": 554.434,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 41078,
+        "win": 0.912844,
+        "byScenario": [
+          0.84013,
+          0.9494,
+          0.949
+        ],
+        "turns": 3.712,
+        "killInOne": 0.004578,
+        "rolls": 7.198,
+        "busts": 0.081,
+        "delay": 556.874,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 44,
+      "id": 250172,
+      "name": "芙蕾雅",
+      "mode": "简单",
+      "page": 5,
+      "order": 28,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40113,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 42781,
+        "win": 0.950689,
+        "byScenario": [
+          0.95027,
+          0.9258,
+          0.976
+        ],
+        "turns": 4.453,
+        "killInOne": 0.012556,
+        "rolls": 8.28,
+        "busts": 0.114,
+        "delay": 646.017,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 34479,
+        "win": 0.7662,
+        "byScenario": [
+          0.79753,
+          0.66,
+          0.84107
+        ],
+        "turns": 5.847,
+        "killInOne": 0.0104,
+        "rolls": 12.152,
+        "busts": 1.072,
+        "delay": 811.841,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 42781,
+        "win": 0.950689,
+        "byScenario": [
+          0.95027,
+          0.9258,
+          0.976
+        ],
+        "turns": 4.453,
+        "killInOne": 0.012556,
+        "rolls": 8.28,
+        "busts": 0.114,
+        "delay": 646.017,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 42828,
+        "win": 0.951733,
+        "byScenario": [
+          0.95133,
+          0.92687,
+          0.977
+        ],
+        "turns": 4.323,
+        "killInOne": 0.014422,
+        "rolls": 8.501,
+        "busts": 0.141,
+        "delay": 643.657,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 45,
+      "id": 250001,
+      "name": "锯齿",
+      "mode": "简单",
+      "page": 5,
+      "order": null,
+      "rank": 7,
+      "hp": [
+        4000
+      ],
+      "weather": 40308,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 1,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "青金方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "便携燃料",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 44094,
+        "win": 0.979867,
+        "byScenario": [
+          0.97793,
+          0.97133,
+          0.99033
+        ],
+        "turns": 2.942,
+        "killInOne": 0.031578,
+        "rolls": 5.711,
+        "busts": 0.066,
+        "delay": 451.735,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 42503,
+        "win": 0.944511,
+        "byScenario": [
+          0.945,
+          0.91467,
+          0.97387
+        ],
+        "turns": 3.711,
+        "killInOne": 0.020644,
+        "rolls": 7.878,
+        "busts": 0.593,
+        "delay": 544.341,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 44121,
+        "win": 0.980467,
+        "byScenario": [
+          0.9794,
+          0.97153,
+          0.99047
+        ],
+        "turns": 2.895,
+        "killInOne": 0.037133,
+        "rolls": 5.555,
+        "busts": 0.098,
+        "delay": 445.806,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 44061,
+        "win": 0.979133,
+        "byScenario": [
+          0.9768,
+          0.97047,
+          0.99013
+        ],
+        "turns": 2.953,
+        "killInOne": 0.030067,
+        "rolls": 5.665,
+        "busts": 0.062,
+        "delay": 451.051,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 46,
+      "id": 250002,
+      "name": "锯齿",
+      "mode": "困难",
+      "page": 5,
+      "order": 29,
+      "rank": 7,
+      "hp": [
+        5800
+      ],
+      "weather": 40308,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·一"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 35981,
+        "win": 0.799578,
+        "byScenario": [
+          0.73667,
+          0.7554,
+          0.90667
+        ],
+        "turns": 3.767,
+        "killInOne": 0.0038,
+        "rolls": 7.89,
+        "busts": 0.105,
+        "delay": 583.969,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 30273,
+        "win": 0.672733,
+        "byScenario": [
+          0.59853,
+          0.60727,
+          0.8124
+        ],
+        "turns": 4.619,
+        "killInOne": 0.003778,
+        "rolls": 10.149,
+        "busts": 0.772,
+        "delay": 676.083,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 35998,
+        "win": 0.799956,
+        "byScenario": [
+          0.735,
+          0.76227,
+          0.9026
+        ],
+        "turns": 3.728,
+        "killInOne": 0.003467,
+        "rolls": 7.516,
+        "busts": 0.11,
+        "delay": 567.952,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 36025,
+        "win": 0.800556,
+        "byScenario": [
+          0.73753,
+          0.7558,
+          0.90833
+        ],
+        "turns": 3.72,
+        "killInOne": 0.005489,
+        "rolls": 8.086,
+        "busts": 0.117,
+        "delay": 586.324,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 47,
+      "id": 250234,
+      "name": "乔伊斯",
+      "mode": "挑战赛",
+      "page": 5,
+      "order": 7,
+      "rank": 5,
+      "hp": [
+        2100,
+        2100
+      ],
+      "weather": 40408,
+      "chapter": 22,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 2
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 2
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 32017,
+        "win": 0.711489,
+        "byScenario": [
+          0.73113,
+          0.69153,
+          0.7118
+        ],
+        "turns": 4.122,
+        "killInOne": 0.0,
+        "rolls": 8.5,
+        "busts": 0.288,
+        "delay": 601.764,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 22074,
+        "win": 0.490533,
+        "byScenario": [
+          0.4954,
+          0.46127,
+          0.51493
+        ],
+        "turns": 4.64,
+        "killInOne": 0.0,
+        "rolls": 9.33,
+        "busts": 0.541,
+        "delay": 628.708,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 32142,
+        "win": 0.714267,
+        "byScenario": [
+          0.7336,
+          0.69373,
+          0.71547
+        ],
+        "turns": 4.131,
+        "killInOne": 0.0,
+        "rolls": 8.433,
+        "busts": 0.261,
+        "delay": 603.242,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 31912,
+        "win": 0.709156,
+        "byScenario": [
+          0.7286,
+          0.68753,
+          0.71133
+        ],
+        "turns": 4.152,
+        "killInOne": 0.0,
+        "rolls": 8.289,
+        "busts": 0.264,
+        "delay": 597.229,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 48,
+      "id": 250177,
+      "name": "活泼的淘金客",
+      "mode": "简单",
+      "page": 6,
+      "order": 30,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40306,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 42392,
+        "win": 0.942044,
+        "byScenario": [
+          0.9474,
+          0.902,
+          0.97673
+        ],
+        "turns": 3.789,
+        "killInOne": 0.014067,
+        "rolls": 7.919,
+        "busts": 0.12,
+        "delay": 584.664,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 34783,
+        "win": 0.772956,
+        "byScenario": [
+          0.80493,
+          0.64567,
+          0.86827
+        ],
+        "turns": 4.954,
+        "killInOne": 0.009733,
+        "rolls": 10.788,
+        "busts": 0.825,
+        "delay": 714.266,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 42392,
+        "win": 0.942044,
+        "byScenario": [
+          0.9474,
+          0.902,
+          0.97673
+        ],
+        "turns": 3.789,
+        "killInOne": 0.014067,
+        "rolls": 7.919,
+        "busts": 0.12,
+        "delay": 584.664,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 42279,
+        "win": 0.939533,
+        "byScenario": [
+          0.94447,
+          0.89787,
+          0.97627
+        ],
+        "turns": 3.897,
+        "killInOne": 0.011822,
+        "rolls": 7.653,
+        "busts": 0.1,
+        "delay": 584.276,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 49,
+      "id": 250182,
+      "name": "群山",
+      "mode": "简单",
+      "page": 6,
+      "order": 31,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40118,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "青金方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 43331,
+        "win": 0.962911,
+        "byScenario": [
+          0.95653,
+          0.9536,
+          0.9786
+        ],
+        "turns": 3.746,
+        "killInOne": 0.012889,
+        "rolls": 7.917,
+        "busts": 0.123,
+        "delay": 574.132,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 37820,
+        "win": 0.840444,
+        "byScenario": [
+          0.8426,
+          0.7974,
+          0.88133
+        ],
+        "turns": 4.658,
+        "killInOne": 0.010311,
+        "rolls": 9.974,
+        "busts": 0.747,
+        "delay": 668.995,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43329,
+        "win": 0.962867,
+        "byScenario": [
+          0.9536,
+          0.95453,
+          0.98047
+        ],
+        "turns": 3.797,
+        "killInOne": 0.008044,
+        "rolls": 7.353,
+        "busts": 0.106,
+        "delay": 558.822,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43195,
+        "win": 0.959889,
+        "byScenario": [
+          0.9528,
+          0.94993,
+          0.97693
+        ],
+        "turns": 3.847,
+        "killInOne": 0.011022,
+        "rolls": 7.585,
+        "busts": 0.099,
+        "delay": 571.283,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 50,
+      "id": 250187,
+      "name": "沉默的男人",
+      "mode": "简单",
+      "page": 6,
+      "order": 32,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40111,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "虹色糖果",
+          "巨角猎号",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 43554,
+        "win": 0.967867,
+        "byScenario": [
+          0.9594,
+          0.96,
+          0.9842
+        ],
+        "turns": 3.571,
+        "killInOne": 0.014444,
+        "rolls": 7.431,
+        "busts": 0.071,
+        "delay": 550.959,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 37656,
+        "win": 0.8368,
+        "byScenario": [
+          0.84107,
+          0.79013,
+          0.8792
+        ],
+        "turns": 4.451,
+        "killInOne": 0.010089,
+        "rolls": 10.165,
+        "busts": 0.541,
+        "delay": 662.251,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43424,
+        "win": 0.964978,
+        "byScenario": [
+          0.95673,
+          0.9568,
+          0.9814
+        ],
+        "turns": 3.69,
+        "killInOne": 0.011489,
+        "rolls": 6.79,
+        "busts": 0.062,
+        "delay": 540.585,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43484,
+        "win": 0.966311,
+        "byScenario": [
+          0.95773,
+          0.95827,
+          0.98293
+        ],
+        "turns": 3.676,
+        "killInOne": 0.012,
+        "rolls": 7.134,
+        "busts": 0.056,
+        "delay": 549.231,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 51,
+      "id": 250192,
+      "name": "格里宾",
+      "mode": "简单",
+      "page": 6,
+      "order": 33,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40105,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "巨角猎号",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 43608,
+        "win": 0.969067,
+        "byScenario": [
+          0.96227,
+          0.9604,
+          0.98453
+        ],
+        "turns": 3.604,
+        "killInOne": 0.015333,
+        "rolls": 7.45,
+        "busts": 0.108,
+        "delay": 553.435,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 37481,
+        "win": 0.832911,
+        "byScenario": [
+          0.84173,
+          0.78067,
+          0.87633
+        ],
+        "turns": 4.688,
+        "killInOne": 0.010178,
+        "rolls": 10.14,
+        "busts": 0.768,
+        "delay": 674.636,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43590,
+        "win": 0.968667,
+        "byScenario": [
+          0.96147,
+          0.9614,
+          0.98313
+        ],
+        "turns": 3.614,
+        "killInOne": 0.013756,
+        "rolls": 7.093,
+        "busts": 0.085,
+        "delay": 543.152,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43497,
+        "win": 0.9666,
+        "byScenario": [
+          0.96007,
+          0.95653,
+          0.9832
+        ],
+        "turns": 3.708,
+        "killInOne": 0.012978,
+        "rolls": 7.152,
+        "busts": 0.087,
+        "delay": 551.626,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 52,
+      "id": 250197,
+      "name": "短刀",
+      "mode": "简单",
+      "page": 6,
+      "order": 34,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40303,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "青金方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 41619,
+        "win": 0.924867,
+        "byScenario": [
+          0.88973,
+          0.9122,
+          0.97267
+        ],
+        "turns": 4.077,
+        "killInOne": 0.006933,
+        "rolls": 7.638,
+        "busts": 0.078,
+        "delay": 581.177,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 32747,
+        "win": 0.727711,
+        "byScenario": [
+          0.67627,
+          0.689,
+          0.81787
+        ],
+        "turns": 5.091,
+        "killInOne": 0.0044,
+        "rolls": 9.803,
+        "busts": 0.56,
+        "delay": 677.902,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41403,
+        "win": 0.920067,
+        "byScenario": [
+          0.8848,
+          0.9092,
+          0.9662
+        ],
+        "turns": 4.145,
+        "killInOne": 0.005267,
+        "rolls": 7.666,
+        "busts": 0.089,
+        "delay": 585.433,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 41342,
+        "win": 0.918711,
+        "byScenario": [
+          0.88293,
+          0.9046,
+          0.9686
+        ],
+        "turns": 4.232,
+        "killInOne": 0.0054,
+        "rolls": 7.265,
+        "busts": 0.061,
+        "delay": 578.15,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 53,
+      "id": 250010,
+      "name": "耶格尔",
+      "mode": "简单",
+      "page": 6,
+      "order": 35,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40115,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 41102,
+        "win": 0.913378,
+        "byScenario": [
+          0.90633,
+          0.88827,
+          0.94553
+        ],
+        "turns": 3.524,
+        "killInOne": 0.014956,
+        "rolls": 7.305,
+        "busts": 0.111,
+        "delay": 545.187,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 31556,
+        "win": 0.701244,
+        "byScenario": [
+          0.7208,
+          0.6384,
+          0.74453
+        ],
+        "turns": 4.372,
+        "killInOne": 0.010244,
+        "rolls": 9.517,
+        "busts": 0.718,
+        "delay": 640.48,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41374,
+        "win": 0.919422,
+        "byScenario": [
+          0.912,
+          0.89493,
+          0.95133
+        ],
+        "turns": 3.504,
+        "killInOne": 0.012889,
+        "rolls": 7.058,
+        "busts": 0.12,
+        "delay": 534.114,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 40650,
+        "win": 0.903333,
+        "byScenario": [
+          0.89673,
+          0.8756,
+          0.93767
+        ],
+        "turns": 3.615,
+        "killInOne": 0.012844,
+        "rolls": 6.985,
+        "busts": 0.087,
+        "delay": 542.175,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 54,
+      "id": 250045,
+      "name": "梅尔",
+      "mode": "简单",
+      "page": 6,
+      "order": 36,
+      "rank": 7,
+      "hp": [
+        4600
+      ],
+      "weather": 40101,
+      "chapter": null,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "桂冠方块",
+          "翡翠方块·一",
+          "青金方块·一",
+          "翡翠方块·二",
+          "乌木方块",
+          "铅灰方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 43471,
+        "win": 0.966022,
+        "byScenario": [
+          0.9778,
+          0.92267,
+          0.9976
+        ],
+        "turns": 3.94,
+        "killInOne": 0.002333,
+        "rolls": 8.98,
+        "busts": 0.128,
+        "delay": 636.123,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 38192,
+        "win": 0.848711,
+        "byScenario": [
+          0.8694,
+          0.72873,
+          0.948
+        ],
+        "turns": 4.943,
+        "killInOne": 0.001267,
+        "rolls": 10.6,
+        "busts": 0.736,
+        "delay": 705.827,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43573,
+        "win": 0.968289,
+        "byScenario": [
+          0.98073,
+          0.92513,
+          0.999
+        ],
+        "turns": 4.15,
+        "killInOne": 0.0004,
+        "rolls": 7.074,
+        "busts": 0.088,
+        "delay": 573.874,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43438,
+        "win": 0.965289,
+        "byScenario": [
+          0.97773,
+          0.92073,
+          0.9974
+        ],
+        "turns": 4.059,
+        "killInOne": 0.001422,
+        "rolls": 8.69,
+        "busts": 0.103,
+        "delay": 635.505,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 55,
+      "id": 250235,
+      "name": "华宴侍者",
+      "mode": "挑战赛",
+      "page": 6,
+      "order": 8,
+      "rank": 6,
+      "hp": [
+        2400,
+        2400
+      ],
+      "weather": 40410,
+      "chapter": 24,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块",
+          "暗绿方块",
+          "深紫方块"
+        ],
+        "items": [
+          "机兵模型",
+          "晶体阵列"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 34332,
+        "win": 0.762933,
+        "byScenario": [
+          0.7034,
+          0.63553,
+          0.94987
+        ],
+        "turns": 5.564,
+        "killInOne": 0.0,
+        "rolls": 11.149,
+        "busts": 0.338,
+        "delay": 772.502,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 26688,
+        "win": 0.593067,
+        "byScenario": [
+          0.49053,
+          0.41767,
+          0.871
+        ],
+        "turns": 5.965,
+        "killInOne": 0.0,
+        "rolls": 12.47,
+        "busts": 0.947,
+        "delay": 791.482,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 34576,
+        "win": 0.768356,
+        "byScenario": [
+          0.71273,
+          0.64093,
+          0.9514
+        ],
+        "turns": 5.572,
+        "killInOne": 0.0,
+        "rolls": 11.064,
+        "busts": 0.302,
+        "delay": 774.487,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 34104,
+        "win": 0.757867,
+        "byScenario": [
+          0.697,
+          0.6284,
+          0.9482
+        ],
+        "turns": 5.605,
+        "killInOne": 0.0,
+        "rolls": 10.878,
+        "busts": 0.305,
+        "delay": 767.027,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 56,
+      "id": 250201,
+      "name": "精明的女士",
+      "mode": "简单",
+      "page": 7,
+      "order": 37,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40304,
+      "chapter": 25,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "青金方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 43599,
+        "win": 0.968867,
+        "byScenario": [
+          0.9724,
+          0.96487,
+          0.96933
+        ],
+        "turns": 3.945,
+        "killInOne": 0.006689,
+        "rolls": 8.856,
+        "busts": 0.259,
+        "delay": 610.52,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 38676,
+        "win": 0.859467,
+        "byScenario": [
+          0.865,
+          0.8448,
+          0.8686
+        ],
+        "turns": 4.81,
+        "killInOne": 0.005756,
+        "rolls": 12.182,
+        "busts": 1.015,
+        "delay": 729.301,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 43742,
+        "win": 0.972044,
+        "byScenario": [
+          0.97533,
+          0.96753,
+          0.97327
+        ],
+        "turns": 3.907,
+        "killInOne": 0.005778,
+        "rolls": 8.268,
+        "busts": 0.234,
+        "delay": 585.939,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 43672,
+        "win": 0.970489,
+        "byScenario": [
+          0.9748,
+          0.96593,
+          0.97073
+        ],
+        "turns": 3.806,
+        "killInOne": 0.009133,
+        "rolls": 9.259,
+        "busts": 0.298,
+        "delay": 615.041,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 57,
+      "id": 250205,
+      "name": "乔瓦娜",
+      "mode": "简单",
+      "page": 7,
+      "order": 38,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40112,
+      "chapter": 26,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 41032,
+        "win": 0.911822,
+        "byScenario": [
+          0.9246,
+          0.8822,
+          0.92867
+        ],
+        "turns": 4.186,
+        "killInOne": 0.007778,
+        "rolls": 11.249,
+        "busts": 0.496,
+        "delay": 724.15,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 26954,
+        "win": 0.598978,
+        "byScenario": [
+          0.6226,
+          0.55053,
+          0.6238
+        ],
+        "turns": 5.361,
+        "killInOne": 0.004778,
+        "rolls": 14.682,
+        "busts": 1.731,
+        "delay": 863.327,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41582,
+        "win": 0.924044,
+        "byScenario": [
+          0.93793,
+          0.89787,
+          0.93633
+        ],
+        "turns": 4.103,
+        "killInOne": 0.008422,
+        "rolls": 10.969,
+        "busts": 0.483,
+        "delay": 710.078,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 40841,
+        "win": 0.907578,
+        "byScenario": [
+          0.9216,
+          0.8786,
+          0.92253
+        ],
+        "turns": 4.302,
+        "killInOne": 0.006156,
+        "rolls": 10.924,
+        "busts": 0.45,
+        "delay": 722.122,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 58,
+      "id": 250209,
+      "name": "贝拉克",
+      "mode": "简单",
+      "page": 7,
+      "order": 39,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40307,
+      "chapter": 27,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 1,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 42497,
+        "win": 0.944378,
+        "byScenario": [
+          0.9476,
+          0.93667,
+          0.94887
+        ],
+        "turns": 4.098,
+        "killInOne": 0.005733,
+        "rolls": 7.855,
+        "busts": 0.087,
+        "delay": 594.962,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 35604,
+        "win": 0.7912,
+        "byScenario": [
+          0.79507,
+          0.7784,
+          0.80013
+        ],
+        "turns": 5.071,
+        "killInOne": 0.005156,
+        "rolls": 11.074,
+        "busts": 0.834,
+        "delay": 718.984,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 42867,
+        "win": 0.9526,
+        "byScenario": [
+          0.95647,
+          0.94447,
+          0.95687
+        ],
+        "turns": 4.037,
+        "killInOne": 0.004911,
+        "rolls": 7.693,
+        "busts": 0.111,
+        "delay": 583.643,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 42866,
+        "win": 0.952578,
+        "byScenario": [
+          0.95507,
+          0.9452,
+          0.95747
+        ],
+        "turns": 3.966,
+        "killInOne": 0.007578,
+        "rolls": 8.3,
+        "busts": 0.124,
+        "delay": 599.457,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 59,
+      "id": 250213,
+      "name": "米耶尔",
+      "mode": "简单",
+      "page": 7,
+      "order": 40,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40110,
+      "chapter": 28,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 4,
+      "retry": 2,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 41941,
+        "win": 0.932022,
+        "byScenario": [
+          0.9372,
+          0.92387,
+          0.935
+        ],
+        "turns": 3.623,
+        "killInOne": 0.0176,
+        "rolls": 11.613,
+        "busts": 0.816,
+        "delay": 681.353,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 29226,
+        "win": 0.649467,
+        "byScenario": [
+          0.65633,
+          0.63567,
+          0.6564
+        ],
+        "turns": 4.958,
+        "killInOne": 0.0106,
+        "rolls": 16.613,
+        "busts": 2.746,
+        "delay": 869.927,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 41941,
+        "win": 0.932022,
+        "byScenario": [
+          0.9372,
+          0.92387,
+          0.935
+        ],
+        "turns": 3.623,
+        "killInOne": 0.0176,
+        "rolls": 11.613,
+        "busts": 0.816,
+        "delay": 681.353,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 41908,
+        "win": 0.931289,
+        "byScenario": [
+          0.9372,
+          0.92347,
+          0.9332
+        ],
+        "turns": 3.557,
+        "killInOne": 0.023867,
+        "rolls": 11.798,
+        "busts": 0.831,
+        "delay": 682.166,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 60,
+      "id": 250217,
+      "name": "塔希娅",
+      "mode": "简单",
+      "page": 7,
+      "order": 41,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40117,
+      "chapter": 29,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "聚响徽记",
+        "dice": [
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "翠蓝方块",
+          "翠蓝方块",
+          "暗绿方块"
+        ],
+        "items": [
+          "旧闹钟",
+          "赤红钥匙",
+          "收录仪"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 29092,
+        "win": 0.646489,
+        "byScenario": [
+          0.65287,
+          0.62973,
+          0.65687
+        ],
+        "turns": 5.25,
+        "killInOne": 0.002533,
+        "rolls": 10.016,
+        "busts": 0.483,
+        "delay": 701.789,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 20800,
+        "win": 0.462222,
+        "byScenario": [
+          0.46547,
+          0.44407,
+          0.47713
+        ],
+        "turns": 5.746,
+        "killInOne": 0.000644,
+        "rolls": 11.41,
+        "busts": 0.596,
+        "delay": 761.41,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 31025,
+        "win": 0.689444,
+        "byScenario": [
+          0.6914,
+          0.67407,
+          0.70287
+        ],
+        "turns": 5.111,
+        "killInOne": 0.003289,
+        "rolls": 10.377,
+        "busts": 0.435,
+        "delay": 711.945,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 28985,
+        "win": 0.644111,
+        "byScenario": [
+          0.651,
+          0.62653,
+          0.6548
+        ],
+        "turns": 5.283,
+        "killInOne": 0.0022,
+        "rolls": 9.79,
+        "busts": 0.439,
+        "delay": 697.043,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 61,
+      "id": 250061,
+      "name": "威吉老爹",
+      "mode": "简单",
+      "page": 7,
+      "order": 42,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40116,
+      "chapter": 30,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "青金方块·一",
+          "翡翠方块·二",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块"
+        ],
+        "items": [
+          "虹色糖果",
+          "气泡陷阱",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 4,
+      "auto": {
+        "wins": 42908,
+        "win": 0.953511,
+        "byScenario": [
+          0.9552,
+          0.9476,
+          0.95773
+        ],
+        "turns": 3.958,
+        "killInOne": 0.007533,
+        "rolls": 8.326,
+        "busts": 0.122,
+        "delay": 598.444,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 34810,
+        "win": 0.773556,
+        "byScenario": [
+          0.78247,
+          0.75727,
+          0.78093
+        ],
+        "turns": 5.093,
+        "killInOne": 0.004822,
+        "rolls": 11.115,
+        "busts": 0.841,
+        "delay": 718.147,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 42719,
+        "win": 0.949311,
+        "byScenario": [
+          0.9516,
+          0.94313,
+          0.9532
+        ],
+        "turns": 4.078,
+        "killInOne": 0.008156,
+        "rolls": 7.27,
+        "busts": 0.125,
+        "delay": 573.018,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 42798,
+        "win": 0.951067,
+        "byScenario": [
+          0.9546,
+          0.94287,
+          0.95573
+        ],
+        "turns": 4.066,
+        "killInOne": 0.005711,
+        "rolls": 8.002,
+        "busts": 0.1,
+        "delay": 595.828,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 62,
+      "id": 250084,
+      "name": "憨厚的淘金客",
+      "mode": "简单",
+      "page": 7,
+      "order": 43,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40103,
+      "chapter": 31,
+      "build": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "灵药徽记",
+        "dice": [
+          "翡翠方块·一",
+          "暗金方块",
+          "黑曜方块",
+          "黑曜方块",
+          "瑰盐方块·二",
+          "翠蓝方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "虹色糖果",
+          "流光暂星"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 42392,
+        "win": 0.942044,
+        "byScenario": [
+          0.956,
+          0.91547,
+          0.95467
+        ],
+        "turns": 4.085,
+        "killInOne": 0.0072,
+        "rolls": 8.529,
+        "busts": 0.128,
+        "delay": 624.369,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 32334,
+        "win": 0.718533,
+        "byScenario": [
+          0.746,
+          0.6612,
+          0.7484
+        ],
+        "turns": 5.056,
+        "killInOne": 0.005089,
+        "rolls": 10.741,
+        "busts": 0.78,
+        "delay": 718.776,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 42392,
+        "win": 0.942044,
+        "byScenario": [
+          0.956,
+          0.91547,
+          0.95467
+        ],
+        "turns": 4.085,
+        "killInOne": 0.0072,
+        "rolls": 8.529,
+        "busts": 0.128,
+        "delay": 624.369,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 42248,
+        "win": 0.938844,
+        "byScenario": [
+          0.9544,
+          0.91153,
+          0.9506
+        ],
+        "turns": 4.189,
+        "killInOne": 0.0054,
+        "rolls": 8.218,
+        "busts": 0.107,
+        "delay": 622.36,
+        "timeout": 0
+      }
+    },
+    {
+      "index": 63,
+      "id": 250236,
+      "name": "曼弗雷德",
+      "mode": "挑战赛",
+      "page": 7,
+      "order": 44,
+      "rank": 7,
+      "hp": [
+        1800,
+        1800,
+        1800
+      ],
+      "weather": 40412,
+      "chapter": 32,
+      "build": {
+        "core": "聚响徽记",
+        "dice": [
+          "翡翠方块·一",
+          "深空方块",
+          "青金方块·二",
+          "暗金方块",
+          "铸铁方块·一",
+          "铅灰方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "未成熟的炸药苞",
+          "虹色糖果"
+        ],
+        "level": 3
+      },
+      "policy": 2,
+      "retry": 4,
+      "special": {
+        "core": "聚响徽记",
+        "dice": [
+          "翡翠方块·一",
+          "深空方块",
+          "青金方块·二",
+          "暗金方块",
+          "铸铁方块·一",
+          "铅灰方块"
+        ],
+        "items": [
+          "赤红钥匙",
+          "未成熟的炸药苞",
+          "虹色糖果"
+        ],
+        "level": 3
+      },
+      "specialPolicy": 2,
+      "auto": {
+        "wins": 28349,
+        "win": 0.629978,
+        "byScenario": [
+          0.6216,
+          0.574,
+          0.69433
+        ],
+        "turns": 4.654,
+        "killInOne": 0.0,
+        "rolls": 16.009,
+        "busts": 0.478,
+        "delay": 846.353,
+        "timeout": 0
+      },
+      "reference": {
+        "wins": 8813,
+        "win": 0.195844,
+        "byScenario": [
+          0.19387,
+          0.16287,
+          0.2308
+        ],
+        "turns": 4.913,
+        "killInOne": 0.0,
+        "rolls": 11.533,
+        "busts": 1.154,
+        "delay": 696.257,
+        "timeout": 0
+      },
+      "tailored": {
+        "wins": 28349,
+        "win": 0.629978,
+        "byScenario": [
+          0.6216,
+          0.574,
+          0.69433
+        ],
+        "turns": 4.654,
+        "killInOne": 0.0,
+        "rolls": 16.009,
+        "busts": 0.478,
+        "delay": 846.353,
+        "timeout": 0
+      },
+      "alternative": {
+        "wins": 26894,
+        "win": 0.597644,
+        "byScenario": [
+          0.5872,
+          0.54327,
+          0.66247
+        ],
+        "turns": 4.76,
+        "killInOne": 0.0,
+        "rolls": 15.318,
+        "busts": 0.398,
+        "delay": 829.113,
+        "timeout": 0
+      }
+    }
+  ]
+}

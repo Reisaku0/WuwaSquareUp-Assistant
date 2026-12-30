@@ -1,0 +1,1552 @@
+{
+  "ranks": [
+    {
+      "level": 1,
+      "hp": 1800,
+      "slots": 1,
+      "cap": 1
+    },
+    {
+      "level": 2,
+      "hp": 2500,
+      "slots": 1,
+      "cap": 1
+    },
+    {
+      "level": 3,
+      "hp": 3500,
+      "slots": 1,
+      "cap": 1
+    },
+    {
+      "level": 4,
+      "hp": 4250,
+      "slots": 2,
+      "cap": 2
+    },
+    {
+      "level": 5,
+      "hp": 5000,
+      "slots": 2,
+      "cap": 2
+    },
+    {
+      "level": 6,
+      "hp": 5750,
+      "slots": 3,
+      "cap": 3
+    },
+    {
+      "level": 7,
+      "hp": 6500,
+      "slots": 3,
+      "cap": 3
+    },
+    {
+      "level": 8,
+      "hp": 6500,
+      "slots": 3,
+      "cap": 3
+    }
+  ],
+  "matches": [
+    {
+      "name": "米米",
+      "page": 1,
+      "row": 0,
+      "mode": "简单",
+      "npc": 103,
+      "id": 250019,
+      "rank": 1,
+      "hp": [
+        1600
+      ],
+      "weather": 0,
+      "max_hot": 1,
+      "rewards": [
+        "乌木方块",
+        "气泡陷阱"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 1,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504005
+    },
+    {
+      "name": "米米",
+      "page": 1,
+      "row": 0,
+      "mode": "困难",
+      "npc": 103,
+      "id": 250020,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 0,
+      "max_hot": 1,
+      "rewards": [
+        "橙红方块"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504047
+    },
+    {
+      "name": "塞维尼",
+      "page": 1,
+      "row": 1,
+      "mode": "简单",
+      "npc": 104,
+      "id": 250028,
+      "rank": 1,
+      "hp": [
+        1600
+      ],
+      "weather": 40305,
+      "max_hot": 1,
+      "rewards": [
+        "铸铁方块·二",
+        "瑰盐方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 1,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504006
+    },
+    {
+      "name": "塞维尼",
+      "page": 1,
+      "row": 1,
+      "mode": "困难",
+      "npc": 104,
+      "id": 250029,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40305,
+      "max_hot": 1,
+      "rewards": [
+        "深紫方块"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504048
+    },
+    {
+      "name": "怀亚特",
+      "page": 1,
+      "row": 2,
+      "mode": "简单",
+      "npc": 105,
+      "id": 250037,
+      "rank": 2,
+      "hp": [
+        2200
+      ],
+      "weather": 40201,
+      "max_hot": 1,
+      "rewards": [
+        "靛青方块",
+        "仿制长剑"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 1,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504007
+    },
+    {
+      "name": "怀亚特",
+      "page": 1,
+      "row": 2,
+      "mode": "困难",
+      "npc": 105,
+      "id": 250038,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40201,
+      "max_hot": 1,
+      "rewards": [
+        "激励之手"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504049
+    },
+    {
+      "name": "艾莉盖特",
+      "page": 1,
+      "row": 3,
+      "mode": "挑战赛",
+      "npc": 1001,
+      "id": 250230,
+      "rank": 2,
+      "hp": [
+        2000
+      ],
+      "weather": 40401,
+      "max_hot": 1,
+      "rewards": [
+        "暗绿方块",
+        "深岩徽记"
+      ],
+      "star": 25,
+      "caps": 25,
+      "recommended": 1,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504008
+    },
+    {
+      "name": "马仪",
+      "page": 2,
+      "row": 0,
+      "mode": "简单",
+      "npc": 107,
+      "id": 250053,
+      "rank": 2,
+      "hp": [
+        2200
+      ],
+      "weather": 40210,
+      "max_hot": 1,
+      "rewards": [
+        "深空方块"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 1,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504010
+    },
+    {
+      "name": "马仪",
+      "page": 2,
+      "row": 0,
+      "mode": "困难",
+      "npc": 107,
+      "id": 250054,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40210,
+      "max_hot": 1,
+      "rewards": [
+        "萃能晶体"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504051
+    },
+    {
+      "name": "迪伦",
+      "page": 2,
+      "row": 1,
+      "mode": "简单",
+      "npc": 109,
+      "id": 250069,
+      "rank": 2,
+      "hp": [
+        2200
+      ],
+      "weather": 40206,
+      "max_hot": 1,
+      "rewards": [
+        "铅灰方块"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 1,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504012
+    },
+    {
+      "name": "迪伦",
+      "page": 2,
+      "row": 1,
+      "mode": "困难",
+      "npc": 109,
+      "id": 250070,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40206,
+      "max_hot": 1,
+      "rewards": [
+        "巨角猎号"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504053
+    },
+    {
+      "name": "威吉老妈",
+      "page": 2,
+      "row": 2,
+      "mode": "简单",
+      "npc": 110,
+      "id": 250077,
+      "rank": 3,
+      "hp": [
+        2800
+      ],
+      "weather": 40107,
+      "max_hot": 1,
+      "rewards": [
+        "橙红方块",
+        "旧闹钟"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 2,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504013
+    },
+    {
+      "name": "威吉老妈",
+      "page": 2,
+      "row": 2,
+      "mode": "困难",
+      "npc": 110,
+      "id": 250078,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40107,
+      "max_hot": 1,
+      "rewards": [
+        "不稳节律"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504075
+    },
+    {
+      "name": "布里吉特",
+      "page": 2,
+      "row": 3,
+      "mode": "挑战赛",
+      "npc": 1002,
+      "id": 250231,
+      "rank": 3,
+      "hp": [
+        1100,
+        1100
+      ],
+      "weather": 40402,
+      "max_hot": 1,
+      "rewards": [
+        "暗金方块",
+        "聚响徽记"
+      ],
+      "star": 25,
+      "caps": 25,
+      "recommended": 2,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504014
+    },
+    {
+      "name": "文森特琼斯",
+      "page": 3,
+      "row": 0,
+      "mode": "简单",
+      "npc": 113,
+      "id": 250098,
+      "rank": 3,
+      "hp": [
+        2800
+      ],
+      "weather": 40106,
+      "max_hot": -1,
+      "rewards": [
+        "铅灰方块",
+        "单车模型"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 2,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504017
+    },
+    {
+      "name": "文森特琼斯",
+      "page": 3,
+      "row": 0,
+      "mode": "困难",
+      "npc": 113,
+      "id": 250099,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40106,
+      "max_hot": -1,
+      "rewards": [
+        "流光暂星"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504072
+    },
+    {
+      "name": "杰西卡",
+      "page": 3,
+      "row": 1,
+      "mode": "简单",
+      "npc": 114,
+      "id": 250105,
+      "rank": 3,
+      "hp": [
+        2800
+      ],
+      "weather": 40209,
+      "max_hot": -1,
+      "rewards": [
+        "黑曜方块",
+        "黑曜方块",
+        "晶体阵列"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 2,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504018
+    },
+    {
+      "name": "杰西卡",
+      "page": 3,
+      "row": 1,
+      "mode": "困难",
+      "npc": 114,
+      "id": 250106,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40209,
+      "max_hot": -1,
+      "rewards": [
+        "珠光贝母"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504073
+    },
+    {
+      "name": "德雷斯",
+      "page": 3,
+      "row": 2,
+      "mode": "简单",
+      "npc": 115,
+      "id": 250112,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40109,
+      "max_hot": -1,
+      "rewards": [
+        "浅绿方块",
+        "赤红钥匙"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504019
+    },
+    {
+      "name": "德雷斯",
+      "page": 3,
+      "row": 2,
+      "mode": "困难",
+      "npc": 115,
+      "id": 250113,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40109,
+      "max_hot": -1,
+      "rewards": [
+        "偏斜裂隙"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504074
+    },
+    {
+      "name": "文崔斯",
+      "page": 3,
+      "row": 3,
+      "mode": "简单",
+      "npc": 112,
+      "id": 250091,
+      "rank": 3,
+      "hp": [
+        2800
+      ],
+      "weather": 40203,
+      "max_hot": -1,
+      "rewards": [
+        "深紫方块"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 2,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504016
+    },
+    {
+      "name": "文崔斯",
+      "page": 3,
+      "row": 3,
+      "mode": "困难",
+      "npc": 112,
+      "id": 250092,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40203,
+      "max_hot": -1,
+      "rewards": [
+        "静滞外壳"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504071
+    },
+    {
+      "name": "安布罗司",
+      "page": 3,
+      "row": 4,
+      "mode": "挑战赛",
+      "npc": 1003,
+      "id": 250232,
+      "rank": 4,
+      "hp": [
+        1700,
+        1700
+      ],
+      "weather": 40404,
+      "max_hot": -1,
+      "rewards": [
+        "桂冠方块",
+        "灵药徽记"
+      ],
+      "star": 25,
+      "caps": 25,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504020
+    },
+    {
+      "name": "布朗特",
+      "page": 4,
+      "row": 0,
+      "mode": "简单",
+      "npc": 116,
+      "id": 250118,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40114,
+      "max_hot": -1,
+      "rewards": [
+        "翡翠方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504021
+    },
+    {
+      "name": "布朗特",
+      "page": 4,
+      "row": 0,
+      "mode": "困难",
+      "npc": 116,
+      "id": 250119,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40114,
+      "max_hot": -1,
+      "rewards": [
+        "便携燃料"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504060
+    },
+    {
+      "name": "荒野行者",
+      "page": 4,
+      "row": 1,
+      "mode": "简单",
+      "npc": 117,
+      "id": 250124,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40108,
+      "max_hot": -1,
+      "rewards": [
+        "虹色糖果"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504022
+    },
+    {
+      "name": "荒野行者",
+      "page": 4,
+      "row": 1,
+      "mode": "困难",
+      "npc": 117,
+      "id": 250125,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40108,
+      "max_hot": -1,
+      "rewards": [
+        "收录仪"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504061
+    },
+    {
+      "name": "弗朗索瓦兹",
+      "page": 4,
+      "row": 2,
+      "mode": "简单",
+      "npc": 118,
+      "id": 250130,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40102,
+      "max_hot": -1,
+      "rewards": [
+        "紫晶方块·二",
+        "紫晶方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504023
+    },
+    {
+      "name": "弗朗索瓦兹",
+      "page": 4,
+      "row": 2,
+      "mode": "困难",
+      "npc": 118,
+      "id": 250131,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40102,
+      "max_hot": -1,
+      "rewards": [
+        "黄玉方块·一"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504062
+    },
+    {
+      "name": "乌鸫",
+      "page": 4,
+      "row": 3,
+      "mode": "简单",
+      "npc": 120,
+      "id": 250142,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40104,
+      "max_hot": -1,
+      "rewards": [
+        "青金方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504025
+    },
+    {
+      "name": "乌鸫",
+      "page": 4,
+      "row": 3,
+      "mode": "困难",
+      "npc": 120,
+      "id": 250143,
+      "rank": 8,
+      "hp": [
+        5800
+      ],
+      "weather": 40104,
+      "max_hot": -1,
+      "rewards": [
+        "变彩方块·一"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 7,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504064
+    },
+    {
+      "name": "热心的机械师",
+      "page": 4,
+      "row": 4,
+      "mode": "简单",
+      "npc": 100,
+      "id": 250221,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40301,
+      "max_hot": -1,
+      "rewards": [
+        "含虫琥珀"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504002
+    },
+    {
+      "name": "热心的机械师",
+      "page": 4,
+      "row": 4,
+      "mode": "困难",
+      "npc": 100,
+      "id": 250222,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40301,
+      "max_hot": -1,
+      "rewards": [
+        "翠蓝方块"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504044
+    },
+    {
+      "name": "逆刃",
+      "page": 4,
+      "row": 5,
+      "mode": "简单",
+      "npc": 119,
+      "id": 250136,
+      "rank": 4,
+      "hp": [
+        3400
+      ],
+      "weather": 40205,
+      "max_hot": -1,
+      "rewards": [
+        "深黄方块"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 3,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504024
+    },
+    {
+      "name": "逆刃",
+      "page": 4,
+      "row": 5,
+      "mode": "困难",
+      "npc": 119,
+      "id": 250137,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40205,
+      "max_hot": -1,
+      "rewards": [
+        "青金方块·一"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504069
+    },
+    {
+      "name": "布兰登",
+      "page": 4,
+      "row": 6,
+      "mode": "挑战赛",
+      "npc": 1004,
+      "id": 250233,
+      "rank": 5,
+      "hp": [
+        1900,
+        1900
+      ],
+      "weather": 40406,
+      "max_hot": -1,
+      "rewards": [
+        "星痕方块",
+        "共舞徽记"
+      ],
+      "star": 25,
+      "caps": 25,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504026
+    },
+    {
+      "name": "淘金客猎手",
+      "page": 5,
+      "row": 0,
+      "mode": "简单",
+      "npc": 121,
+      "id": 250148,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40302,
+      "max_hot": -1,
+      "rewards": [
+        "翡翠方块·一"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504027
+    },
+    {
+      "name": "淘金客猎手",
+      "page": 5,
+      "row": 0,
+      "mode": "困难",
+      "npc": 121,
+      "id": 250149,
+      "rank": 8,
+      "hp": [
+        5800
+      ],
+      "weather": 40302,
+      "max_hot": -1,
+      "rewards": [
+        "卵石方块·一"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 7,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504065
+    },
+    {
+      "name": "雷迪欧",
+      "page": 5,
+      "row": 1,
+      "mode": "简单",
+      "npc": 122,
+      "id": 250154,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40204,
+      "max_hot": -1,
+      "rewards": [
+        "烟色方块",
+        "烟色方块"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504028
+    },
+    {
+      "name": "雷迪欧",
+      "page": 5,
+      "row": 1,
+      "mode": "困难",
+      "npc": 122,
+      "id": 250155,
+      "rank": 8,
+      "hp": [
+        5800
+      ],
+      "weather": 40204,
+      "max_hot": -1,
+      "rewards": [
+        "灰岩方块·一"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 7,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504066
+    },
+    {
+      "name": "灰脚",
+      "page": 5,
+      "row": 2,
+      "mode": "简单",
+      "npc": 123,
+      "id": 250160,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40207,
+      "max_hot": -1,
+      "rewards": [
+        "灰岩方块·二",
+        "棱镜碎片"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504029
+    },
+    {
+      "name": "灰脚",
+      "page": 5,
+      "row": 2,
+      "mode": "困难",
+      "npc": 123,
+      "id": 250161,
+      "rank": 8,
+      "hp": [
+        5800
+      ],
+      "weather": 40207,
+      "max_hot": -1,
+      "rewards": [
+        "瑰盐方块·一"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 7,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504067
+    },
+    {
+      "name": "认真的淘金客",
+      "page": 5,
+      "row": 3,
+      "mode": "简单",
+      "npc": 124,
+      "id": 250166,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40208,
+      "max_hot": -1,
+      "rewards": [
+        "紫晶方块·一",
+        "紫晶方块·一"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504030
+    },
+    {
+      "name": "认真的淘金客",
+      "page": 5,
+      "row": 3,
+      "mode": "困难",
+      "npc": 124,
+      "id": 250167,
+      "rank": 8,
+      "hp": [
+        5800
+      ],
+      "weather": 40208,
+      "max_hot": -1,
+      "rewards": [
+        "铸铁方块·一"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 7,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504068
+    },
+    {
+      "name": "芙蕾雅",
+      "page": 5,
+      "row": 4,
+      "mode": "简单",
+      "npc": 125,
+      "id": 250172,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40113,
+      "max_hot": -1,
+      "rewards": [
+        "玛瑙方块·二",
+        "微缩世界"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504031
+    },
+    {
+      "name": "锯齿",
+      "page": 5,
+      "row": 5,
+      "mode": "简单",
+      "npc": 101,
+      "id": 250001,
+      "rank": 5,
+      "hp": [
+        4000
+      ],
+      "weather": 40308,
+      "max_hot": -1,
+      "rewards": [
+        "愚人之船"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 4,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504003
+    },
+    {
+      "name": "锯齿",
+      "page": 5,
+      "row": 5,
+      "mode": "困难",
+      "npc": 101,
+      "id": 250002,
+      "rank": 8,
+      "hp": [
+        5800
+      ],
+      "weather": 40308,
+      "max_hot": -1,
+      "rewards": [
+        "浅绿方块"
+      ],
+      "star": 0,
+      "caps": 0,
+      "recommended": 7,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504045
+    },
+    {
+      "name": "乔伊斯",
+      "page": 5,
+      "row": 6,
+      "mode": "挑战赛",
+      "npc": 1005,
+      "id": 250234,
+      "rank": 6,
+      "hp": [
+        2100,
+        2100
+      ],
+      "weather": 40408,
+      "max_hot": -1,
+      "rewards": [
+        "熔浆方块",
+        "热焰徽记"
+      ],
+      "star": 25,
+      "caps": 25,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504032
+    },
+    {
+      "name": "活泼的淘金客",
+      "page": 6,
+      "row": 0,
+      "mode": "简单",
+      "npc": 126,
+      "id": 250177,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40306,
+      "max_hot": -1,
+      "rewards": [
+        "变彩方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504033
+    },
+    {
+      "name": "群山",
+      "page": 6,
+      "row": 1,
+      "mode": "简单",
+      "npc": 127,
+      "id": 250182,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40118,
+      "max_hot": -1,
+      "rewards": [
+        "灰岩方块·二",
+        "未成熟的炸药苞"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504034
+    },
+    {
+      "name": "沉默的男人",
+      "page": 6,
+      "row": 2,
+      "mode": "简单",
+      "npc": 128,
+      "id": 250187,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40111,
+      "max_hot": -1,
+      "rewards": [
+        "钻石方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504035
+    },
+    {
+      "name": "格里宾",
+      "page": 6,
+      "row": 3,
+      "mode": "简单",
+      "npc": 129,
+      "id": 250192,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40105,
+      "max_hot": -1,
+      "rewards": [
+        "黄玉方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504036
+    },
+    {
+      "name": "短刀",
+      "page": 6,
+      "row": 4,
+      "mode": "简单",
+      "npc": 130,
+      "id": 250197,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40303,
+      "max_hot": -1,
+      "rewards": [
+        "玛瑙方块·一"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504037
+    },
+    {
+      "name": "耶格尔",
+      "page": 6,
+      "row": 5,
+      "mode": "简单",
+      "npc": 102,
+      "id": 250010,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40115,
+      "max_hot": -1,
+      "rewards": [
+        "口袋相机"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504004
+    },
+    {
+      "name": "梅尔",
+      "page": 6,
+      "row": 6,
+      "mode": "简单",
+      "npc": 106,
+      "id": 250045,
+      "rank": 6,
+      "hp": [
+        4600
+      ],
+      "weather": 40101,
+      "max_hot": -1,
+      "rewards": [
+        "澈电晶体"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 5,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504009
+    },
+    {
+      "name": "华宴侍者",
+      "page": 6,
+      "row": 7,
+      "mode": "挑战赛",
+      "npc": 1006,
+      "id": 250235,
+      "rank": 7,
+      "hp": [
+        2400,
+        2400
+      ],
+      "weather": 40410,
+      "max_hot": -1,
+      "rewards": [
+        "纯金方块",
+        "不夜徽记"
+      ],
+      "star": 25,
+      "caps": 25,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 1,
+      "drop": 1504038
+    },
+    {
+      "name": "精明的女士",
+      "page": 7,
+      "row": 0,
+      "mode": "简单",
+      "npc": 131,
+      "id": 250201,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40304,
+      "max_hot": -1,
+      "rewards": [
+        "卵石方块·二"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 1,
+      "drop": 1504039
+    },
+    {
+      "name": "乔瓦娜",
+      "page": 7,
+      "row": 1,
+      "mode": "简单",
+      "npc": 132,
+      "id": 250205,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40112,
+      "max_hot": -1,
+      "rewards": [
+        "卵石方块·二",
+        "多功能刀具"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 1,
+      "drop": 1504040
+    },
+    {
+      "name": "贝拉克",
+      "page": 7,
+      "row": 2,
+      "mode": "简单",
+      "npc": 133,
+      "id": 250209,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40307,
+      "max_hot": -1,
+      "rewards": [
+        "钻石方块·一"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 1,
+      "drop": 1504041
+    },
+    {
+      "name": "米耶尔",
+      "page": 7,
+      "row": 3,
+      "mode": "简单",
+      "npc": 134,
+      "id": 250213,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40110,
+      "max_hot": -1,
+      "rewards": [
+        "燃灭引灯"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504042
+    },
+    {
+      "name": "塔希娅",
+      "page": 7,
+      "row": 4,
+      "mode": "简单",
+      "npc": 135,
+      "id": 250217,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40117,
+      "max_hot": -1,
+      "rewards": [
+        "黄铜钥匙"
+      ],
+      "star": 10,
+      "caps": 10,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 0,
+      "drop": 1504043
+    },
+    {
+      "name": "威吉老爹",
+      "page": 7,
+      "row": 5,
+      "mode": "简单",
+      "npc": 108,
+      "id": 250061,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40116,
+      "max_hot": -1,
+      "rewards": [
+        "移动电话"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 1,
+      "drop": 1504011
+    },
+    {
+      "name": "憨厚的淘金客",
+      "page": 7,
+      "row": 6,
+      "mode": "简单",
+      "npc": 111,
+      "id": 250084,
+      "rank": 7,
+      "hp": [
+        5200
+      ],
+      "weather": 40103,
+      "max_hot": -1,
+      "rewards": [
+        "随身听"
+      ],
+      "star": 5,
+      "caps": 5,
+      "recommended": 6,
+      "unlock": 0,
+      "scene": 1,
+      "drop": 1504015
+    },
+    {
+      "name": "曼弗雷德",
+      "page": 7,
+      "row": 7,
+      "mode": "挑战赛",
+      "npc": 1007,
+      "id": 250236,
+      "rank": 8,
+      "hp": [
+        1800,
+        1800,
+        1800
+      ],
+      "weather": 40412,
+      "max_hot": -1,
+      "rewards": [],
+      "star": 30,
+      "caps": 60,
+      "recommended": 7,
+      "unlock": 14001398,
+      "scene": 1,
+      "drop": 1504080
+    }
+  ]
+}
