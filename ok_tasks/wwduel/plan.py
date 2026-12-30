@@ -15,7 +15,7 @@ LABELS=('保守','均衡','激进','速结','追分','保留连击组合','稳�
 NOTES={
  0:'有稳定斩杀就收手',
  40101:'单颗1和5翻倍，组合减半，优先保留单颗得分',
- 40102:'行动结束损失一成生命，减少往返',
+ 40102:'双方行动结束各损失一成生命。尽量保留暗金凑对子，残血争取当回合结束',
  40103:'第5回合起总分增加三成',
  40104:'开局重分非传说方块，以实掷结果为准',
  40105:'治疗改为伤害，优先可触发治疗的组合',
@@ -27,10 +27,10 @@ NOTES={
  40111:'奇数回合防空掷，偶数回合有一次补投',
  40112:'本回合连击后才能击败，收尾前清盘重投',
  40113:'按选中点数回血，残血优先高点数组合',
- 40114:'单次最多扣阶段生命的四分之一，达到上限就结算。铅灰配同点组合回血',
+ 40114:'单次伤害上限为阶段生命的四分之一。第三次选取可触发额外直伤，到上限就收手',
  40115:'保留两成以上生命，落后时争取提前斩杀',
  40116:'我方回血也会治疗对手，优先直接伤害',
- 40117:'徽记和收藏品失效，按普通组合计分。保留暗金与双黑曜争取三同点',
+ 40117:'只看方块效果，保留暗金与双黑曜争取三同点。根据双方血量和本回合分数决定重投',
  40118:'开场交换一颗非传说方块，依据实际点数决策',
  40201:'空掷另扣500血，剩一两颗尽量止盈',
  40203:'限四回合，最后一回合不够斩杀就追分',
@@ -52,7 +52,7 @@ NOTES={
  40401:'首掷有额外5，优先清盘连击',
  40402:'首组对子或同点额外得分，第二阶段争取连击',
  40404:'1、5基础分下调，第二阶段尽量覆盖更多不同点数',
- 40406:'优先灵药点直伤，减少同点组合反伤。第二阶段利用偶数加成',
+ 40406:'灵药点可直接扣血，保留暗金与双黑曜。达到本阶段斩杀线就结算，溢出不继承',
  40408:'奇数回合减分，聚响留暗金凑对子。第二阶段预留反伤血量',
  40410:'连击可回血，第二阶段避免双方回血拖长战局',
  40412:'首轮连击前尽量把暗金留到最后两三颗。第二阶段缺血时争取安全连击回血，第三阶段能收就收',
@@ -64,10 +64,10 @@ def bundle():
     records=data['battles']
     full={(r.name,r.normal) for r in ROSTER.values()}|{(r.name,'困难') for r in ROSTER.values() if r.hard}
     index={(r['name'],r['mode']):r for r in records}
-    if (data.get('version')!=2 or set(index)!=full or len(records)!=len(index) or
+    if (data.get('version')!=3 or set(index)!=full or len(records)!=len(index) or
         any(r['index']!=i or r['weather'] not in NOTES or r['page']!=ROSTER[r['name']].page
             or not all(type(r[a]) is int and 0<=r[a]<len(STYLES) for a in ('policy','retry','specialPolicy'))
-            or not all(len(r[a]) in (12,13,30) and all(type(x) in (int,float) and abs(x)<=1500 for x in r[a])
+            or not all(len(r[a]) in (12,13,30,48,49) and all(type(x) in (int,float) and abs(x)<=1500 for x in r[a])
                        for a in ('tune','retryTune','specialTune'))
             for i,r in enumerate(records))):
         raise ValueError('策略库和地图不匹配')

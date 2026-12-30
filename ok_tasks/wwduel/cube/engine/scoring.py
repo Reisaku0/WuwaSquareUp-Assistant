@@ -17,6 +17,30 @@ DANCE_STRAIGHT_SCORES = {
 }
 
 
+def group_faces(labels,pips):
+    """Pip masks of scoring groups, e.g. separate a single one from a pair of threes."""
+    same=straight=single=other=0
+    for text in labels:
+        label=text.rsplit(':',1)[-1]
+        if label.startswith("顺子"):
+            a,b=map(int,label[2:].split('-'))
+            for x in range(a,b+1):
+                straight|=1<<x
+                if a>1 and b<5:other|=1<<x
+        elif label=="三对":
+            for x in pips:same|=1<<x
+            if not any(x in (1,5) for x in pips):other|=same
+        elif label.startswith("对子") or "个" in label:
+            x=int(label[-1])
+            same|=1<<x
+            if x not in (1,5):other|=1<<x
+        elif label.startswith(("单","灵药")):
+            x=int(label[-1])
+            single|=1<<x
+            if x not in (1,5):other|=1<<x
+    return same,straight|single,other
+
+
 class ScoringEngine:
     """Evaluates all valid non-empty scoring subsets for a given roll."""
 
@@ -464,14 +488,9 @@ class ScoringEngine:
         mult = 1.0
         count = len(idxs)
         pips_in_combo = [dice[j].pip for j in idxs]
-        has_pair_or_kind = any(
-            lbl.startswith("对子") or lbl == "三对" or "个" in lbl for lbl in labels
-        )
+        same_faces, run_faces, no_15 = group_faces(labels,pips_in_combo)
         only_pair_or_kind = bool(labels) and all(
             lbl.startswith("对子") or lbl == "三对" or "个" in lbl for lbl in labels
-        )
-        has_straight_or_single = any(
-            "顺子" in lbl or lbl.startswith("单") for lbl in labels
         )
         all_distinct = len(set(pips_in_combo)) == len(pips_in_combo)
         low_hp = player_hp is not None and player_hp < 1800
@@ -485,15 +504,15 @@ class ScoringEngine:
                 mult += 0.10
             elif d_id == 80893012 and count % 2 == 0:  # 乌木方块: 偶数选取 +10%
                 mult += 0.10
-            elif d_id == 80893004 and all(p not in (1, 5) for p in pips_in_combo):  # 深空方块: 不含1/5点 +100
+            elif d_id == 80893004 and no_15 & (1 << pip):  # 深空方块: 不含1/5点 +100
                 bonus += 100
-            elif d_id == 80893011 and has_pair_or_kind:  # 铸铁方块·一: 对子/三对/同点 +75
+            elif d_id == 80893011 and same_faces & (1 << pip):  # 铸铁方块·一: 对子/三对/同点 +75
                 bonus += 75
-            elif d_id == 80893013 and has_pair_or_kind:  # 铸铁方块·二: 对子/三对/同点 +50
+            elif d_id == 80893013 and same_faces & (1 << pip):  # 铸铁方块·二: 对子/三对/同点 +50
                 bonus += 50
-            elif d_id == 80893016 and has_straight_or_single:  # 瑰盐方块·一: 顺子/单方块 +75
+            elif d_id == 80893016 and run_faces & (1 << pip):  # 瑰盐方块·一: 顺子/单方块 +75
                 bonus += 75
-            elif d_id == 80893018 and has_straight_or_single:  # 瑰盐方块·二: 顺子/单方块 +50
+            elif d_id == 80893018 and run_faces & (1 << pip):  # 瑰盐方块·二: 顺子/单方块 +50
                 bonus += 50
             elif d_id == 80893002 and pip in (2, 3, 4, 6):  # 桂冠方块: 非1/5点 +100
                 bonus += 100

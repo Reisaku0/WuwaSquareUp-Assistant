@@ -109,7 +109,7 @@ public static partial class Lab {
         return s+(g.core==7&&g.level==3?50*marks:0);
     }
     static Move Choose(in Fighter p,in Fighter q,Span<int> f,int active,in Turn t,
-                       int rule,int phase,int round,int profile,bool player,int yellow,int[] legal=null){
+                       int rule,int phase,int round,int profile,bool player,int yellow,int[] legal=null,Move[] export=null){
         Gear g=p.gear;
         int all=Count(active), star=0, twos=0;
         for(int i=0;i<g.n;i++)if((active&(1<<i))!=0){
@@ -191,11 +191,11 @@ public static partial class Lab {
                 switch(id){
                 case 2: if(!single)add+=100;break;
                 case 3: case 6:if((id==3&&u==1)||u==5){add+=50;extra++;}break;
-                case 4: break;
+                case 4: if((h.clean&(1<<u))!=0)add+=100;break;
                 case 5:case 8:add+=u*(u==t.elixir?2:1)*(id==5?10:6);break;
                 case 7:case 12:if(n%2==(id==7?1:0))mult+=10;break;
-                case 11:case 13:if(group)add+=id==11?75:50;break;
-                case 16:case 18:if(run||single&&(h.ones+h.fives)>0)add+=id==16?75:50;break;
+                case 11:case 13:if((h.same&(1<<u))!=0)add+=id==11?75:50;break;
+                case 16:case 18:if((h.salt&(1<<u))!=0)add+=id==16?75:50;break;
                 case 19:add+=75+(t.blazing?125:0);if(!t.blazing)heat++;break;
                 case 20:case 23:if(t.blazing)heal+=u*(id==20?100:75);break;
                 case 21:case 24:if(t.blazing)direct+=u*(id==21?25:20);break;
@@ -209,7 +209,6 @@ public static partial class Lab {
                 if(u==2&&p.marks>=3&&(p.marks==4||t.taken==0))add+=g.level==1?100:120;
             }
             if(purple>0&&Count(faces)==n)heal+=purple*100;
-            if((faces&17)==0)for(int bits=m;bits!=0;bits&=bits-1)if(g.dice[First(bits)]==4)add+=100;
             if(g.core==3){
                 vials=Math.Min(vials,Math.Max(0,(g.level==3?4:3)-t.vials));
                 direct+=(vials+extra)*((g.level==1?75:100)+(g.Has(44)?2*p.elixirTriggers:0));
@@ -233,7 +232,11 @@ public static partial class Lab {
                 if(run||group)base15+=Math.Max(0,score-base15*(g.core==2?3:2)/2);
                 score-=base15/5;
             }break;
-            case 40406:if(group)cost=100;if(phase>=1&&(faces&42)!=0)mult+=10;break;
+            case 40406:
+                if(group)cost=100;
+                // The even bonus shares the straight's base, not its Dance bonus.
+                if(phase>=1)add+=h.even/10;
+                break;
             }
             if(rule==40105){direct+=heal;heal=0;}
             int gain=free?0:score*mult/100+add;
@@ -242,6 +245,10 @@ public static partial class Lab {
             int banked=End(g,t,rule,phase,next,combined,left,p.marks);
             int settle=Math.Min(cap,(banked*gainPercent+50)/100);
             direct=Math.Min(direct,cap);
+            if(export!=null){
+                export[m]=new Move{mask=m,value=gain,direct=direct,heal=heal,cost=cost,elix=vials,settle=banked};
+                continue;
+            }
             bool locked=rule==40112&&t.hot==0;
             if(locked)settle=Math.Min(settle,Math.Max(0,q.hp-direct-1));
             bool kill=!locked&&direct+settle>=q.hp;
@@ -280,21 +287,26 @@ public static partial class Lab {
                     if(g.policy==9&&left>=3)future+=135;
                 }
                 if(g.tune!=null)future+=Leverage(g,active^m,left,next,t.hot,rule,phase,p.hp,p.cap,q.hp);
-                if(player&&g.tune!=null&&g.tune.Length==30)
+                if(player&&g.tune!=null&&g.tune.Length>=30)
                     future+=Situational(g,active^m,left,settle,q.hp,p.hp,p.cap,t.hot,phase,round,cap,next,n);
                 future*=gainPercent*.01;
+                if(player&&g.book!=null)
+                    future=Project(g,active^m,in t,next+hot,direct,vials,settle,q.hp,p.hp,p.cap,
+                                   cap,gainPercent,future,phase,n);
                 if(future>utility&&settle<cap){roll=true;utility=future;}
             }
             utility+=direct+.7*Math.Min(heal,p.cap-p.hp)-cost-.5*(direct>0?reflection:0)-n*.25;
-            if(player&&g.tune!=null&&g.tune.Length==30){
+            if(player&&g.tune!=null&&g.tune.Length>=30){
                 utility+=g.tune[28]*Math.Min(heal,p.cap-p.hp)+g.tune[29]*direct;
             }
             if(g.policy>=5&&g.policy<=9&&g.core==5&&n>=5)utility+=60;
             if(g.policy==8)utility+=Math.Min(heal,p.cap-p.hp)*.4;
             // Reaching the damage ceiling on this turn is as good as a
             // guaranteed kill for the current quarter of the health bar.
-            if(player&&rule==40114&&g.tune!=null&&g.tune.Length==30&&settle==cap)
+            if(player&&rule==40114&&g.tune!=null&&g.tune.Length>=30&&settle==cap)
                 utility=990000+Math.Min(heal,p.cap-p.hp)-n*.25;
+            if(player&&rule==40117&&!kill&&g.map!=null&&g.tune.Length==49&&canRoll)
+                utility=RaceChoice(g,active^m,t.hot,next,p.hp,q.hp,n,out roll);
             if(kill)utility=1000000-n*2-cost+Math.Min(heal,p.cap-p.hp);
             // Only a full refill of >=5 resonance dice is unconditionally safe.
             // On the penultimate bar this can heal before handing over the turn.

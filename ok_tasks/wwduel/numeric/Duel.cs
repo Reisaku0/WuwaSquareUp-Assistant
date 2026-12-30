@@ -16,7 +16,7 @@ public sealed class Job {
     public int[] hp, dice, items;
     public int id, health, rank, level, core, policy, weather, maxHot, samples, seed;
     public int scenario=-1, forceRule=-1, offset=0;
-    public bool trace;
+    public bool trace,collect;
     public float[] tune;
     public int[] enemyDice, enemyItems;
     public int enemyCore=0, enemyLevel=0, enemyPolicy=-1;
@@ -24,6 +24,7 @@ public sealed class Job {
 public sealed class Result {
     public int wins, turns, rolls, enemyRolls, selected, busts, hot, oneTurn, draws, lastLives;
     public int[] scenarioWins=new int[3];
+    public byte[] outcomes;
     public long ticks, winningTicks, losingTicks;
     public System.Collections.Generic.List<string> trace;
 }
@@ -42,6 +43,8 @@ public sealed class Gear {
     public int[] dice;
     public ulong items;
     public int core, level, policy, n, maxHot;
+    internal Forecast book;
+    internal int[] map;
     public bool pale;
     public float[] tune;
     public Gear(int c,int l,int[] d,int[] b,int policy,int limit) {
@@ -72,9 +75,10 @@ public struct Turn {
     public bool star, blazing, freeBust;
 }
 public struct Shape {
-    public int score, flags, ones, fives, pairs, elix, pairbase, straightbase;
+    public int score, flags, ones, fives, pairs, elix, pairbase, straightbase, same, salt, clean, even;
     public Shape(int[] r) {
         score=r[2]+1;flags=r[3];ones=r[4];fives=r[5];pairs=r[6];elix=r[7];pairbase=r[8];straightbase=r[9];
+        same=r[10];salt=r[11];clean=r[12];even=r[13];
     }
 }
 public struct Move {
@@ -93,6 +97,7 @@ public sealed class Board {
 public static partial class Lab {
     static Move Recommend(Board s) {
         var g=new Gear(s.core,s.level,s.dice,s.items,s.policy,-1){tune=s.tune};
+        Prepare(g,s.weather);
         var p=new Fighter(g,s.cap){hp=s.hp,cap=s.cap,marks=s.marks,busted=s.busted};
         var q=new Fighter{hp=s.enemy,cap=s.enemyCap};
         var t=new Turn{points=s.points,taken=s.taken,hot=s.hot,elixir=s.elixir,used=s.spent,

@@ -3,7 +3,7 @@ from finish import data, unpack, reachable, build_from_names, covered, batched, 
 from engine import HERE, RANKS, MATCHES
 from observations import EXTRA, SEEN, VIDEO
 from evaluate import stats
-import argparse, json, math
+import argparse, json, math, base64
 from pathlib import Path
 
 def summarize(records,order,mode):
@@ -15,9 +15,12 @@ def summarize(records,order,mode):
                 runNoLoss=math.prod(x['win'] for x in values),
                 stratumWins=[round(sum(x['byScenario'][i] for x in values),3) for i in range(3)])
 
-def run(work,n,seed,output):
-    prior=data(HERE,'previous.json')
-    lock=data(work,'final.json')
+FOCUS=(35,60,24,41,28,47)
+RETRY_SEED=957774351
+
+def run(work,n,seed,output,focus=False):
+    prior=data(HERE,'focus_baseline.json' if focus else 'previous.json')
+    lock=data(work,'focus.json' if focus else 'final.json')
     records={}; jobs={}; prev=[]; keys={}
     for pos,i in enumerate(lock['order'],1):
         for j in sorted(covered([i])-covered(prev)):
@@ -31,16 +34,27 @@ def run(work,n,seed,output):
             if m['id'] in EXTRA:
                 p,sec,*_=EXTRA[m['id']]
                 src=f'https://www.bilibili.com/video/BV1qJUrznEpP/?p={p}&t={sec}'
+            if focus:
+                src={35:'https://www.bilibili.com/video/BV171UyzcEab/?t=22',
+                     60:'https://www.bilibili.com/video/BV1ugUSz8EZ1/?p=43&t=49',
+                     47:'https://www.bilibili.com/video/BV1ugUSz8EZ1/?p=30&t=18'}.get(j,src)
             records[j]=dict(index=j,id=m['id'],name=m['name'],mode=m['mode'],page=m['page'],
                 rank=k,health=RANKS[k-1]['hp'],order=pos if i==j else None,hp=m['hp'],
                 weather=m['weather'],chapter=chapter,sourceURL=src,build=build_names(b,slots),policy=a,tune=t,
                 retry=ar,retryTune=tr,special=build_names(z,slots),specialPolicy=q,specialTune=u)
             for label,rank,kit,pi,v in [('auto',k,b,a,t),('tailored',k,z,q,u),('alternative',k,br,ar,tr),
-                            ('reference',orig['rank'],build_from_names(orig['build']),orig['policy'],None)]:
+                            ('reference',orig['rank'],build_from_names(orig['build']),orig['policy'],orig.get('tune'))]:
                 req=job(j,rank,kit,pi,n,seed,**({'tune':v} if v else {}))
+                if focus and j in FOCUS:req['collect']=True
                 key=json.dumps(req,sort_keys=True)
                 jobs[key]=req
                 keys[j,label]=key
+            if focus and j in FOCUS:
+                if seed==RETRY_SEED:raise ValueError('choose a seed distinct from the retry seed')
+                again=job(j,k,br,ar,n,RETRY_SEED,tune=tr,collect=True)
+                token=json.dumps(again,sort_keys=True)
+                jobs[token]=again
+                keys[j,'rerun']=token
         prev.append(i)
     assert len(records)==64 and len({m['name'] for m in records.values()})==43
     print(len(jobs),'variants',n*len(jobs),'games',flush=True)
@@ -53,17 +67,29 @@ def run(work,n,seed,output):
                 pieces.append(dict(req,offset=off,samples=min(3000,n-off)))
             chunks.append((start,len(pieces)))
         results=list(batched(ma,pieces))
-        cached={}
+        cached={}; samples={}
         for key,(l,r) in zip(jobs,chunks):
             group=results[l:r]
             sums={field:sum(v[field] for v in group) for field in
                       ('wins','turns','oneTurn','rolls','busts','ticks','draws')}
             sums['scenarioWins']=[sum(v['scenarioWins'][i] for v in group) for i in range(3)]
             cached[key]=stats(sums,n)
+            if jobs[key].get('collect'):
+                samples[key]=b''.join(base64.b64decode(x['outcomes']) for x in group)
+                if len(samples[key])!=n or sum(samples[key])!=sums['wins']:raise ValueError('outcome alignment')
         for (j,label),key in keys.items():records[j][label]=cached[key]
+        if focus:
+            for j in FOCUS:
+                initial=samples[keys[j,'auto']]
+                replay=samples[keys[j,'rerun']]
+                # Pair the same scenario and a fresh sequence for each failed first attempt.
+                together=bytes(x|y for x,y in zip(initial,replay))
+                records[j]['twoAttempts']=dict(wins=sum(together),win=round(sum(together)/n,6),
+                  byScenario=[round(sum(together[i::3])/(n//3),6) for i in range(3)],
+                  retries=n-sum(initial),retryWins=sum(together)-sum(initial),seed=RETRY_SEED)
         summary={m:summarize(records,prev,m) for m in ('auto','tailored','reference')}
         summary['previous']=summarize(records,prior['order'],'reference')
-        doc=dict(version=2,samples=n,seed=seed,training=lock['n'],holdout=ma.n,
+        doc=dict(version=3 if focus else 2,samples=n,seed=seed,training=lock['n'],holdout=ma.n,
             source=VIDEO,order=prev,summary=summary,battles=[records[j] for j in range(64)])
     print(summary)
     for j in prev:
@@ -76,9 +102,11 @@ def run(work,n,seed,output):
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
     ap.add_argument('--work',type=Path,required=True)
+    ap.add_argument('--focus',action='store_true')
     ap.add_argument('--samples',type=int,default=90000)
     ap.add_argument('--seed',type=int,default=1850321071)
-    ap.add_argument('--output',type=Path,default=HERE.parent/'ok_tasks/wwduel/strategy.json')
+    ap.add_argument('--output',type=Path)
     a=ap.parse_args()
     if a.samples<=0 or a.samples%3:ap.error('samples must be a positive multiple of 3')
-    run(a.work,a.samples,a.seed,a.output)
+    dest=a.output or (HERE.parent/'ok_tasks/wwduel/strategy.json' if a.focus else a.work/'legacy-v2.json')
+    run(a.work,a.samples,a.seed,dest,a.focus)

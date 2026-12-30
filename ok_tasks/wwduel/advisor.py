@@ -1,5 +1,7 @@
 """Pass only numeric observations to the local policy kernel, with the UI acting as final gate."""
 import gzip
+from dataclasses import replace
+from itertools import combinations
 import json
 import math
 import os
@@ -14,8 +16,21 @@ from .plan import LABELS
 ROOT=Path(__file__).with_name("numeric")
 CORE={v:k%1000 for k,v in ARCHETYPE_BY_CORE_BADGE_ID.items() if k<=80894007}
 
-def masks(choices):
-    return {sum(1<<int(i) for i in c.die_indices):c for c in choices}
+def masks(choices,active=()):
+    legal={sum(1<<int(i) for i in c.die_indices):c for c in choices}
+    # The UI scorer collapses indistinguishable dice. Restore only equivalent
+    # positions so the numerics can make the same tie break as in a replay.
+    if not active or len(active)>8:return legal
+    def signature(ids):
+        return tuple(sorted((active[i].pip,active[i].dice_id or 0,bool(active[i].debuffed)) for i in ids))
+    by_sig={signature(c.die_indices):c for c in choices}
+    for size in {len(c.die_indices) for c in choices}:
+        for ids in combinations(range(len(active)),size):
+            value=sum(1<<i for i in ids)
+            if value in legal:continue
+            choice=by_sig.get(signature(ids))
+            if choice:legal[value]=replace(choice,die_indices=ids)
+    return legal
 
 def payload(state,record,policy,controls,phase,allowed,hot):
     # Never substitute the desired deck for the actual visible die identities.
@@ -23,20 +38,38 @@ def payload(state,record,policy,controls,phase,allowed,hot):
     active=state.active_dice
     if (not active or len(active)>8 or not allowed or not state.player_hp or not state.enemy_hp
             or state.player_hp<=0 or state.enemy_hp<=0
-            or state.core_badge not in CORE or len(controls) not in (12,13,30)
+            or state.core_badge not in CORE or len(controls) not in (12,13,30,48,49)
             or not all(math.isfinite(x) and abs(x)<=1500 for x in controls)):
         return None
     if any(d.index!=i or not 1<=d.pip<=6 for i,d in enumerate(active)):return None
     ids=[int(d.dice_id)-80893000 if d.dice_id is not None and 80893001<=d.dice_id<=80893040 else 1 for d in active]
     total=max(len(ids),len(state.equipped_dice_pool),7 if record['weather']==40305 else 6)
     if total>8:return None
+    # Preserve active indices and reconstruct only the inactive remainder from
+    # the visually observed inventory. Never infer a missing die from a plan.
+    inactive=[1]*(total-len(ids))
+    if len(controls)>30:
+        pool=[int(q)-80893000 for q in state.equipped_dice_pool
+              if q is not None and 80893001<=q<=80893040]
+        if len(ids)==6 and all(d.dice_id for d in active):
+            pool=list(ids)
+        if len(pool)==6 and all(d.dice_id for d in active):
+            for q in ids:
+                if q not in pool:break
+                pool.remove(q)
+            if len(pool)==6-len(ids):
+                inactive=pool
+            else:
+                controls=controls[:30]
+        else:
+            controls=controls[:30]
     if CORE[state.core_badge]==3 and state.elixir_pip not in (2,3,4,6):return None
     if state.weather.code in (40104,40118) and not all(d.dice_id for d in active):return None
     used=sum(int(bool(x))<<i for i,x in enumerate((tr.first_4plus_used,tr.first_2minus_used,
         tr.first_triple_used,tr.first_4straight_used,tr.first_2pairs_used,
         getattr(tr,'group_used',False),getattr(tr,'run_used',False),tr.dance_l3_used)))
     phase=min(max(phase,0),len(record['hp'])-1)
-    return dict(dice=ids+[1]*(total-len(ids)),pips=[int(d.pip) for d in active],
+    return dict(dice=ids+inactive,pips=[int(d.pip) for d in active],
         items=[int(b)-80895000 for b in state.equipped_badge_ids if 80895001<=b<=80895047],
         core=CORE[state.core_badge],level=max(1,min(int(state.core_badge_level),3)),
         hp=int(state.player_hp),cap=max(int(state.player_hp),record['health']),
@@ -53,6 +86,7 @@ class Advisor:
         self.proc=None
         self.failed=False
         self.out=Queue()
+        self.warmed=set()
     def close(self):
         p=self.proc
         self.proc=None
@@ -83,12 +117,16 @@ class Advisor:
         if self.failed or not match or task.config.get('策略风格','按对手')!='按对手':return None
         controls=getattr(task,'duel_tune',None)
         if not controls or not any(controls) and task.duel_policy<5:return None
-        allowed=masks(choices)
+        allowed=masks(choices,state.active_dice)
         req=payload(state,match,task.duel_policy,controls,task._duel_phase,allowed,task._duel_hot)
         if req is None:return None
         try:
             if not self.proc:self.start()
-            result=self.call(json.dumps(req,separators=(',',':'),allow_nan=False).encode('ascii'),1.5)
+            key=(req['weather'],req['core'],req['level'],tuple(sorted(req['dice'])),tuple(sorted(req['items'])))
+            forecast=len(req['tune'])>=48
+            timeout=8 if forecast and key not in self.warmed else 1.5
+            result=self.call(json.dumps(req,separators=(',',':'),allow_nan=False).encode('ascii'),timeout)
+            if forecast:self.warmed.add(key)
             if not isinstance(result,list) or len(result)!=5 or not all(type(i)==int for i in result):
                 raise ValueError('malformed numeric advice')
             mask,reroll,gain,settle,direct=result

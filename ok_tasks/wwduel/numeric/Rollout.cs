@@ -139,6 +139,7 @@ public static partial class Lab {
     }
     static Result Run(Job j){
         Result res=new Result();
+        if(j.collect)res.outcomes=new byte[j.samples];
         if(j.trace){
             if(j.samples!=1)throw new ArgumentException("trace requires one sample");
             res.trace=new System.Collections.Generic.List<string>();
@@ -147,6 +148,7 @@ public static partial class Lab {
         Gear proto=rule==40117?new Gear(1,1,j.dice,Array.Empty<int>(),j.policy,-1):
                                new Gear(j.core,j.level,j.dice,j.items,j.policy,-1);
         proto.tune=j.tune;
+        Prepare(proto,rule);
         Gear[] opp=new Gear[3];
         for(int k=0;k<3;k++){
             opp[k]=Opponent(j,k,0);
@@ -196,6 +198,7 @@ public static partial class Lab {
             long ticks=90L+dt*24L+23L*(res.rolls-r0)+8L*(res.enemyRolls-e0)+7L*(res.selected-s0);
             res.ticks+=ticks;
             if(win){
+                if(j.collect)res.outcomes[sample-j.offset]=1;
                 res.wins++;res.scenarioWins[sc]++;res.winningTicks+=ticks;
                 if(dt==1)res.oneTurn++;
             }else{res.losingTicks+=ticks;if(round>50)res.draws++;}

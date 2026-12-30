@@ -13,7 +13,7 @@ sys.path.insert(0, str(HERE.parent / "ok_tasks"))
 from wwduel.cube.engine import CoreBadgeArchetype as Core, ScoringEngine, RulesRepository
 from wwduel.cube.engine.dp_solver import DpTableBank
 from wwduel.cube.engine.models import TurnTrackers
-from wwduel.cube.engine.scoring import PAIR_SCORE_RESONANCE, DANCE_STRAIGHT_SCORES
+from wwduel.cube.engine.scoring import PAIR_SCORE_RESONANCE, DANCE_STRAIGHT_SCORES, group_faces
 
 DATA = json.loads((HERE / 'catalog.json').read_text('utf-8'))
 MATCHES = DATA['matches']
@@ -57,9 +57,16 @@ def packet():
                 straightbase=sum(DANCE_STRAIGHT_SCORES[tuple(range(int(a[2]),int(a[-1])+1))]
                     if core==Core.DANCE else {5:(500 if a[2]=='1' else 750),6:1500}[int(a[-1])-int(a[2])+1]
                     for a in labels if a.startswith('顺子'))
+                evenbase=straightbase
+                for label in labels:
+                    if label=="三对" and any(v%2==0 for v in b):evenbase+=1000
+                    if '个' in label and int(label[-1])%2==0:
+                        evenbase+=int(label[-1])*100*(2**(int(label[0])-3))
+                    if label.startswith('对子') and int(label[-1])%2==0:
+                        evenbase+=PAIR_SCORE_RESONANCE[int(label[-1])]
                 hands.append([p,code,score,flags,labels.count("单1"),labels.count("单5"),
                             sum(a.startswith('对子') for a in labels),sum(a.startswith('灵药') for a in labels),
-                            pairbase,straightbase])
+                            pairbase,straightbase,*group_faces(labels,b),evenbase])
     ev=[]
     for c,l,ep in profiles:
         ev.append(bank._R[bank.resolve_key(c,l)].tolist())

@@ -34,6 +34,7 @@ def heading():
     print('方块对决 · 离线推演    只读本地策略库，不连接客户端')
     print(f"每个候选的独立复验为 {PLAN['samples']:,} 局。百分比是模型估计，未计识别、寻路和延迟。")
     print('首胜路线按进度跳过已完成项。困难获胜可以同时取得简单奖励。')
+    print('输入“六场”可查看重点对手的首战与重试数据。')
     relevant=[r for r in ORDER if r['rank']>=4]
     short=sorted([r for r in relevant if r['auto']['win']<.9],key=lambda r:r['auto']['win'])
     print(f"若已完成前三场挑战赛，从命运等级 4 起有 {len(relevant)-len(short)}/{len(relevant)} 场首战估计达到 90%。")
@@ -48,6 +49,14 @@ def heading():
         print(f" {pos:02d} {r['name']}{'·困' if r['mode']=='困难' else '·简' if r['mode']=='简单' else ''}",end='  ')
     print('\n')
 
+def focus_results():
+    print('对手          旧策略复测     新策略首战    最多两场内通过')
+    for r in sorted((r for r in ALL if 'twoAttempts' in r),key=lambda v:v['auto']['win']):
+        name=r['name']+('·困' if r['mode']=='困难' else '')
+        padding=14-sum(2 if ord(c)>127 else 1 for c in name)
+        print(f"{name}{' '*max(1,padding)}{r['reference']['win']:>9.2%}   {r['auto']['win']:>10.2%}   {r['twoAttempts']['win']:>12.2%}")
+    print('两场内通过包含首战，首战失败才用另一组掷骰重试。两次采用同一对手情景。')
+
 def show(r):
     print(f"\n{r['name']} · {r['mode']}    地图第{r['page']}页    推演等级 {r['rank']}    对手生命 {' + '.join(map(str,r['hp']))}")
     print('打法    '+NOTES[r['weather']])
@@ -58,6 +67,9 @@ def show(r):
         print(f"        首战胜率 {stats['win']:.2%}    首回合取胜 {stats['killInOne']:.1%}    均值 {stats['turns']:.2f} 回合    三组假设 " +
               ' / '.join(f"{v:.2%}" for v in stats['byScenario']))
     print(f"对照    原路线在修正后的规则下复测 {r['reference']['win']:.2%}")
+    if 'twoAttempts' in r:
+        p=r['twoAttempts']
+        print(f"重试    最多两场内通过 {p['win']:.2%}。首战失败 {p['retries']:,} 局，其中重试取胜 {p['retryWins']:,} 局。")
     if r.get('sourceURL'):print('资料    '+r['sourceURL'])
     elif r['chapter'] is not None:
         print('资料    '+(PLAN['source']+'?p='+str(r['chapter']) if r['chapter'] else 'https://www.bilibili.com/video/BV1XqS7zyEFJ/'))
@@ -103,6 +115,9 @@ def main():
     ap.add_argument('--list',action='store_true')
     opt=ap.parse_args()
     if opt.target:
+        if opt.target=='六场':
+            focus_results()
+            return
         row=lookup(opt.target,opt.mode)
         if not row:ap.error('找不到这个对手或难度')
         show(row)
@@ -115,6 +130,9 @@ def main():
         try:cmd=input('输入序号或姓名查看策略，加「复盘」看逐掷记录，加「模拟」跑3000局，回车退出  ').strip()
         except (KeyboardInterrupt,EOFError):break
         if not cmd:break
+        if cmd=='六场':
+            focus_results()
+            continue
         row=lookup(cmd.replace('模拟','').replace('复盘','').replace('单场','').strip())
         if not row:
             print('未找到对手，可输入“杰西卡困难”或“曼弗雷德 复盘”。')
