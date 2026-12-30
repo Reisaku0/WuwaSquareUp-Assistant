@@ -15,6 +15,7 @@ from .plan import LABELS
 
 ROOT=Path(__file__).with_name("numeric")
 CORE={v:k%1000 for k,v in ARCHETYPE_BY_CORE_BADGE_ID.items() if k<=80894007}
+RACE_DICE=[9,10,10,33,33,38]
 
 def masks(choices,active=()):
     legal={sum(1<<int(i) for i in c.die_indices):c for c in choices}
@@ -38,9 +39,11 @@ def payload(state,record,policy,controls,phase,allowed,hot):
     active=state.active_dice
     if (not active or len(active)>8 or not allowed or not state.player_hp or not state.enemy_hp
             or state.player_hp<=0 or state.enemy_hp<=0
-            or state.core_badge not in CORE or len(controls) not in (12,13,30,48,49)
+            or state.core_badge not in CORE or len(controls) not in (12,13,30,48,49,50)
             or not all(math.isfinite(x) and abs(x)<=1500 for x in controls)):
         return None
+    race=len(controls) in (49,50)
+    if race and (record['weather']!=40117 or state.weather.code!=40117):return None
     if any(d.index!=i or not 1<=d.pip<=6 for i,d in enumerate(active)):return None
     ids=[int(d.dice_id)-80893000 if d.dice_id is not None and 80893001<=d.dice_id<=80893040 else 1 for d in active]
     total=max(len(ids),len(state.equipped_dice_pool),7 if record['weather']==40305 else 6)
@@ -63,6 +66,9 @@ def payload(state,record,policy,controls,phase,allowed,hot):
                 controls=controls[:30]
         else:
             controls=controls[:30]
+    if race and sorted(ids+inactive)!=RACE_DICE:
+        # A partially observed or different deck must not index the race table.
+        controls=controls[:30]
     if CORE[state.core_badge]==3 and state.elixir_pip not in (2,3,4,6):return None
     if state.weather.code in (40104,40118) and not all(d.dice_id for d in active):return None
     used=sum(int(bool(x))<<i for i,x in enumerate((tr.first_4plus_used,tr.first_2minus_used,
@@ -116,10 +122,13 @@ class Advisor:
         match=getattr(task,'duel_match',None)
         if self.failed or not match or task.config.get('策略风格','按对手')!='按对手':return None
         controls=getattr(task,'duel_tune',None)
-        if not controls or not any(controls) and task.duel_policy<5:return None
+        if not controls:return None
         allowed=masks(choices,state.active_dice)
         req=payload(state,match,task.duel_policy,controls,task._duel_phase,allowed,task._duel_hot)
-        if req is None:return None
+        def fallback(reason):
+            task.info_set('策略来源',reason+'，改用常规重投计算')
+            return None
+        if req is None:return fallback('当前画面不足以核实对手策略')
         try:
             if not self.proc:self.start()
             key=(req['weather'],req['core'],req['level'],tuple(sorted(req['dice'])),tuple(sorted(req['items'])))
@@ -131,13 +140,19 @@ class Advisor:
                 raise ValueError('malformed numeric advice')
             mask,reroll,gain,settle,direct=result
             choice=allowed.get(mask)
-            if not choice or reroll not in (0,1):return None
+            if not choice or reroll not in (0,1):return fallback('未能复核建议组合')
             if not reroll and state.turn_score+choice.gain_score<state.weather.min_settle_score:
-                return None
-            if reroll and state.weather.min_select_count>1 and choice.remaining_dice==1:return None
+                return fallback('未达到最低结算分')
+            if reroll and state.weather.min_select_count>1 and choice.remaining_dice==1:
+                return fallback('剩余方块不足')
             if state.weather.require_hot_dice_to_kill and not state.hot_dice_triggered and not reroll and settle>=state.enemy_hp-1:
-                return None
-            task.info_set('策略来源','离线选优 · 已核对可选组合')
+                return fallback('需要先触发连击')
+            source=('牌组未核实，使用基础参数' if len(req['tune'])!=len(controls) else
+                    '塔希娅高精度表' if len(controls)==50 else '离线选优')
+            task.info_set('策略来源',source+' · 已核对可选组合')
+            if getattr(task,'duel_trace',None) is not None:
+                from .records import trace
+                trace(task,'advice',observation=req,answer=result)
             action=ActionType.REROLL if reroll else ActionType.SETTLE
             text='重投' if reroll else '结算'
             return BattleDecision(action,tuple(choice.die_indices),state.turn_score+choice.gain_score,

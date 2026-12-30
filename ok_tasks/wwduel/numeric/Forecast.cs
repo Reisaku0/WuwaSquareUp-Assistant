@@ -18,7 +18,10 @@ internal sealed class Forecast {
 public static partial class Lab {
     static readonly ConcurrentDictionary<string,Lazy<Forecast>> cache=new();
     static void Prepare(Gear g,int rule) {
-        if(rule==40117&&g.tune!=null&&g.tune.Length==49)MapRace(g);
+        if(rule==40117&&g.tune?.Length is 49 or 50){
+            MapRace(g);
+            if(g.tune.Length==50&&g.map==null)throw new InvalidOperationException("unexpected no-emblem deck");
+        }
         if(g.tune==null||g.tune.Length!=48||g.n!=6)return;
         int[] d=(int[])g.dice.Clone();Array.Sort(d);
         string key=$"{rule}/{g.core}/{g.level}/{g.items}/{string.Join(',',d)}";

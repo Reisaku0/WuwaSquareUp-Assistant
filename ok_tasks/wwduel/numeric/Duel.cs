@@ -97,10 +97,12 @@ public sealed class Board {
 }
 public static partial class Lab {
     static Move Recommend(Board s) {
-        var g=new Gear(s.core,s.level,s.dice,s.items,s.policy,-1){tune=s.tune};
+        var g=s.weather==40117?new Gear(1,1,s.dice,Array.Empty<int>(),s.policy,-1):
+                               new Gear(s.core,s.level,s.dice,s.items,s.policy,-1);
+        g.tune=s.tune;
         Prepare(g,s.weather);
         var p=new Fighter(g,s.cap){hp=s.hp,cap=s.cap,marks=s.marks,busted=s.busted};
-        var q=new Fighter{hp=s.enemy,cap=s.enemyCap};
+        var q=new Fighter{hp=s.enemy,cap=s.enemyCap,stage=s.phase};
         var t=new Turn{points=s.points,taken=s.taken,hot=s.hot,elixir=s.elixir,used=s.spent,
             faces=s.faces,vials=s.vials,chain=s.vials,star=s.star,blazing=s.blazing,curse=s.curse};
         return Choose(p,q,s.pips,(1<<s.pips.Length)-1,t,s.weather,s.phase,s.round,

@@ -7,7 +7,9 @@ from dataclasses import dataclass
 import re
 
 from .rivals import BOSSES, match_name
-from .wardrobe import Gear, RISK, SetupError
+from .wardrobe import Gear, MAIN, RISK, SetupError, has_dialog
+from .wardrobe.cards import read_emblem, slot_rows
+from .wardrobe.loadout import InvalidPlan, Plan
 
 TITLE = (.008, .02, .17, .10)
 NAME = (.63, .45, .885, .513)
@@ -44,6 +46,37 @@ def _rival(task, frame):
     return match_name(''.join(b.name for b in boxes if b.center()[1] < frame.shape[0] * .503))
 
 
+def leave_list_if_confirmed(task) -> bool:
+    """Resume from a preset list, never from an editor, a popup or a draft."""
+    previous = None
+    for _ in range(2):
+        frame = task.next_frame()
+        if frame is None or abs(frame.shape[1] / frame.shape[0] - 16 / 9) > .015:
+            return False
+        if '装备调整' not in _text(task, frame, TITLE) or not _button(task, frame, MAIN, '编辑'):
+            return False
+        if (has_dialog(frame) or _button(task, frame, (.56, .56, .80, .71), '确定')
+                or RISK.search(_text(task, frame, (.23, .37, .77, .57)))):
+            return False
+        visible = tuple(sorted((slot, badge) for slot, y in slot_rows(task, frame).items()
+                               if (badge := read_emblem(frame, y))))
+        if not visible or (previous and visible != previous):
+            return False
+        if not previous:
+            task.sleep(.18)
+        previous = visible
+    task.executor.check_enabled()
+    task.send_key('esc', down_time=.08, after_sleep=1.15)
+    for _ in range(5):
+        frame = task.next_frame()
+        if (_rival(task, frame) and not has_dialog(frame) and _button(task, frame, START, '开始挑战')
+                and _button(task, frame, BUILD, '装备调整')
+                and not _button(task, frame, (.56, .56, .80, .71), '确定')):
+            return True
+        task.sleep(.3)
+    return False
+
+
 def _tab_colour(frame, x):
     h, w = frame.shape[:2]
     # Two separated samples: a mostly red or mostly white background must agree.
@@ -63,6 +96,7 @@ class _Page:
     target: float
     start: tuple[int, int]
     build: tuple[int, int]
+    emblem: str = ''
 
 
 def _inspect(task, difficulty, expected):
@@ -97,7 +131,9 @@ def _inspect(task, difficulty, expected):
         target = positions[names.index(difficulty)]
     if selected == difficulty and RISK.search(_text(task, frame, REWARDS)):
         raise SetupError('检测到押注或消耗提示')
-    return _Page(name, selected, target, start.center(), build.center())
+    if has_dialog(frame) or _button(task, frame, (.56, .56, .80, .71), '确定'):
+        raise SetupError('挑战详情存在未处理的确认框')
+    return _Page(name, selected, target, start.center(), build.center(), read_emblem(frame))
 
 
 def _choose(task, difficulty, expected):
@@ -127,13 +163,37 @@ def _choose(task, difficulty, expected):
     raise SetupError(reason)
 
 
-def _enter(task, difficulty, page):
+def _enter(task, difficulty, page, profile):
     task.executor.check_enabled()
+    strict = getattr(task, 'require_emblem', False)
+    if strict:
+        try:
+            wanted = Plan.read(task.duel_build).core
+        except InvalidPlan:
+            wanted = ''
+        # Fail closed even when automatic equipment is disabled. No stored
+        # slot, OCR prediction or opponent emblem can authorize a challenge.
+        page = _inspect(task, difficulty, page.name)
+        if page.selected != difficulty:
+            raise SetupError('开局前难度发生变化')
+    if task._verified_build and page.emblem != task._verified_build.core:
+        task._verified_build = task._duel_active = None
     task.arm_battle()
     # A new screenshot is mandatory after the dice scan; never reuse its old button.
     latest = _inspect(task, difficulty, page.name)
     if latest.selected != difficulty:
         raise SetupError('开局前难度发生变化')
+    if profile != getattr(task, 'duel_profile', ''):
+        raise SetupError('开局前角色发生变化')
+    if getattr(task, 'duel_trace', None):
+        from .records import trace
+        trace(task, 'frame', scene='detail', image=task.frame)
+    task.duel_emblem = latest.emblem if latest.emblem == page.emblem else ''
+    if strict and (not wanted or task.duel_emblem != wanted):
+        task.duel_build_blocked = True
+        raise SetupError(f'未能连续核实{wanted or "目标徽记"}，保留在挑战详情')
+    if task._verified_build and task.duel_emblem != task._verified_build.core:
+        raise SetupError('开局前配装发生变化')
     task.executor.check_enabled()
     if not task.click(*latest.start, down_time=.09, after_sleep=1.3):
         raise SetupError('开始挑战点击未送达')
@@ -160,7 +220,11 @@ def _enter(task, difficulty, page):
 class SetupMixin:
     def init_setup(self):
         self.default_config.update({'_duel_preset': '', '_duel_build': [],
-                                    '_duel_presets': [], '_duel_pending': False})
+                                    '_duel_presets': [], '_duel_pending': False,
+                                    '_duel_profiles': {}})
+        self.duel_profile = self.duel_emblem = ''
+        self.require_emblem = self.duel_build_blocked = False
+        self._duel_active = self._verified_build = None
         self.duel_build = None
         self._prep_rival = ''
 
@@ -171,18 +235,23 @@ class SetupMixin:
 
     def start_challenge(self, difficulty: str, *, auto_equip: bool) -> bool:
         self._verified_build = None
+        self.duel_build_blocked = False
+        self.duel_emblem = ''
+        profile = getattr(self, 'duel_profile', '')
         expected, self._prep_rival = self._prep_rival, ''
         try:
             if difficulty not in ('简单', '困难', '挑战赛'):
                 raise SetupError('仅支持简单、困难或挑战赛')
             self.info_set('开局', '核对对手与难度')
             page = _choose(self, difficulty, expected)
-            if auto_equip:
+            if profile != getattr(self, 'duel_profile', ''):
+                raise SetupError('选择对手时角色发生变化')
+            if auto_equip and profile and self.duel_build is not None:
                 gear = Gear(self)
                 if gear.prepare(page):
                     page = _choose(self, difficulty, page.name)
             self.info_set('开局', f'{page.name} · {difficulty}')
-            _enter(self, difficulty, page)
+            _enter(self, difficulty, page, profile)
             return True
         except SetupError as err:
             self.info_set('开局', str(err))

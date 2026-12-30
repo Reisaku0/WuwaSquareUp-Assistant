@@ -4,7 +4,7 @@ using System.IO.Compression;
 
 namespace DuelLab {
 public static partial class Lab {
-    // Match-specific win probabilities. Kept separate from the in-game advice process.
+    // Match-specific win probabilities for the optional shop simulator.
     sealed partial class ShopPlan {
         readonly int RB,RT,RH,RM,rule,tag,blocks;
         readonly int[] dice,items;
@@ -73,14 +73,9 @@ public static partial class Lab {
         var twinJoyce=new ShopPlan(40408,dir,true);
         var elixir=new[]{new ElixirPlan(dir,0),new ElixirPlan(dir,1),new ElixirPlan(dir,2)};
         GrayPlan.Filename=Path.Combine(dir,"shop-40207.bin.gz");
-        var fine=new Lazy<ushort[]>(()=>LoadRace(Path.Combine(dir,"early-40117.bin.gz"),27,53));
+        fineRaceFile=Path.Combine(dir,"early-40117.bin.gz");
         OfflinePolicy=(Gear g,int rule,int bits,in Turn t,int bank,int hp,int enemy,int round,int stage,
                        int heal,int kept,int vials,int direct,int cost,out bool roll)=>{
-            if(rule==40117){
-                if(g.map==null)MapRace(g);
-                if(g.map==null)throw new InvalidDataException("unexpected no-emblem deck");
-                return RaceChoice(g,bits,t.hot,bank,hp,enemy,kept,out roll,fine.Value);
-            }
             if(rule==40207)return GrayPlan.Decide(g,bits,in t,bank,hp,enemy,heal,kept,out roll);
             if(rule==40406)
                 return elixir[ElixirPlan.Kind(g.dice)].Decide(g,bits,in t,bank,hp,enemy,stage,vials,direct,cost,kept,out roll);

@@ -8,14 +8,19 @@ public static partial class Lab {
     // Remaining dice are encoded as a multiset so their order on screen is immaterial.
     internal const int RB=106, RT=27, RH=14, RM=73;
     static readonly Lazy<ushort[]> play=new Lazy<ushort[]>(()=>LoadRace(raceFile,RH,RT));
-    static string raceFile;
-    public static void RacePath(string file){raceFile=file;}
+    static readonly Lazy<ushort[]> fineRace=new Lazy<ushort[]>(()=>LoadRace(fineRaceFile,27,53));
+    static string raceFile,fineRaceFile;
+    public static void RacePath(string file){
+        raceFile=file;
+        fineRaceFile=Path.Combine(Path.GetDirectoryName(file)??"","early-40117.bin.gz");
+    }
     static ushort[] LoadRace(string file,int health,int targets){
         using var stream=new GZipStream(File.OpenRead(file),CompressionMode.Decompress);
         using var f=new BinaryReader(stream);
         if(f.ReadInt32()!=0x50117)throw new InvalidDataException("unknown table");
         var t=new ushort[health*targets*RM*RB];
         for(int i=0;i<t.Length;i++)t[i]=f.ReadUInt16();
+        if(stream.ReadByte()!=-1)throw new InvalidDataException("incorrect race table dimensions");
         return t;
     }
     static int Pack(int mask,int hot){

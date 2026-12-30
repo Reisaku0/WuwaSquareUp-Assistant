@@ -248,7 +248,7 @@ def comparison(data):
     print(f"从1级自由挑战至全图首胜及秘藏满档，2倍速，每条路线抽样 {data['repeats']:,} 次。单位为分钟。")
     print('满奖含43人首胜星声和常驻、限时秘藏满档。全清另含全部困难掉落。分打仅计双难度对手。')
     print('预设不含初始装备，现有任务最多登记七套。未清栏仅统计跳过的困难档。')
-    print('路线  | 预设 分打 未清 末战徽记 目标胜场 期望局数 积分  平均  中位  90%用时  超64局  连败暂停  瓶盖')
+    print('路线  | 预设 分打 未清 末战徽记 目标胜场 期望局数 积分  平均  中位  90%用时  超64局  两连败  瓶盖')
     for name,label in NAMES.items():
         rows=route(data,name)
         x=total(rows)
@@ -262,7 +262,7 @@ def comparison(data):
               f"{v['over64']:5.1%}  {v['blocked']:5.1%}  {25*len(shop)}")
     print('双领计1胜。收集满时51胜加5徽记得30100分。6徽记可少一项1500分的收集任务，60胜且全任务为32500分。')
     print('改直困组以七套全清为基准，用耗时短的其他简单关补足51胜。兑换组按已解锁且瓶盖足够计算。')
-    print('未计走图、定位传送、教学、掉线与等待人工续跑。计入重试及恢复操作。当前自动推进只打首胜，未接管领奖。')
+    print('计入重试、恢复操作与一次集中领奖。未计定位传送、赶路、翻页复核、教学和网络延迟。64 局仅作对照，当前运行上限为 96 局。')
     print('输入上方名称加“路线”查看每场配装，输入“难度”逐人比较。')
 
 def pair_table(data):
@@ -334,7 +334,7 @@ def detail(data,name,samples,seed):
         print(f"{j:02}  {r['k']}  {m['name']} {m['mode']}  {labels[kit(r)]}  {POLICIES[r['policy']]}  "
               f"{s['p']:.2%}  {s['attempts']:.2f}  {duration:.1f}  {elapsed/60:.2f}")
     print(f"最后领奖 {x['claim']:.0f} 秒。全程试算 {v['n']:,} 次，超64局 {v['over64']:.2%}，"
-          f"至少一次连败暂停 {v['blocked']:.2%}，期望恢复 {x['resumes']:.2f} 次。")
+          f"至少一次两连败 {v['blocked']:.2%}，期望恢复 {x['resumes']:.2f} 次。")
     print('分项秒数  '+'  '.join(f"{title}{x[k]:.1f}" for k,title in zip(
         ('play','enemy','open','end','retry','setup','recall','visit','market','claim'),
         ('己方','对方','开场','结算和转阶段','重开恢复','新配','切换','交互升级','兑换','领奖'))))
@@ -342,7 +342,7 @@ def detail(data,name,samples,seed):
         ('turns','rolls','selected','hot','busts','settles','enemyTurns','enemyRolls','stages'),
         ('己方回合','掷骰','选取','连击','空掷','主动结算','对手回合','对手掷骰','转阶段'))))
     print('快、中、慢三套计时假设（分钟）  '+' / '.join(f"{total(rows,c)['time']/60:.2f}" for c in CLOCKS))
-    print(f"每次暂停若额外等待1分钟，全程平均增加{x['resumes']:.2f}分钟。己方每掷若多等0.1秒，平均增加{x['rolls']/600:.2f}分钟。")
+    print(f"每次进度复核若额外等待1分钟，全程平均增加{x['resumes']:.2f}分钟。己方每掷若多等0.1秒，平均增加{x['rolls']/600:.2f}分钟。")
     print('2倍速模型，不含教学、移动、传送、掉线和无人看管时的停顿。45方块只计首胜掉落，初始机兵模型计入收藏。')
     if len(badges)==5:
         print('按实际积分收尾。收集少1500分时可补齐该项，或预先选用满奖六徽路线。')
@@ -353,6 +353,7 @@ def display(command,version,samples=0,seed=None):
     aliases={label+'路线':key for key,label in NAMES.items()}
     aliases['完整路线']='lean'
     aliases['全清路线']='lean'
+    aliases.update({'快速拿满奖励':'starscompact630','全图首胜':'compact6','全部任务完成':'compactall'})
     if command not in ('耗时','难度','计时参数') and command not in aliases:return False
     data=json.loads((HERE/'timing.json').read_text('utf8'))
     if data['version']!=version:raise ValueError('路线数据与策略库版本不一致')
@@ -365,5 +366,8 @@ def display(command,version,samples=0,seed=None):
         for k,title in zip(vars(MID),titles):
             print(title,' / '.join(f'{getattr(c,k):g}' for c in CLOCKS))
         print('新配装每多或少一件收藏品增减0.75秒。估计人为离开额外耗时，用期望恢复次数乘每次离开秒数。')
-    else:detail(data,aliases[command],samples,seed)
+    else:
+        if command=='全图首胜':
+            print('下表按六徽记估计。若五徽记已领满且全图首胜已核实，自动提前结束。')
+        detail(data,aliases[command],samples,seed)
     return True

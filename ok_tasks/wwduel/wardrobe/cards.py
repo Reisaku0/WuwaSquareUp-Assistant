@@ -1,8 +1,54 @@
 """Local visual checks for saved rows. Keep icon features only, never player screenshots."""
 import re
+from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
+
+from .loadout import EMBLEM_IDS
+
+
+@lru_cache(maxsize=1)
+def _templates():
+    """Ignore the hexagonal border and text shared by all seven badges."""
+    path = Path(__file__).resolve().parents[1] / 'cube/data/icon_bank.npz'
+    with np.load(path, allow_pickle=False) as bank:
+        ids, images = bank['core_badge_ids'], bank['core_badge_grays']
+        if set(ids) != set(EMBLEM_IDS) or images.shape != (len(EMBLEM_IDS), 48, 48):
+            raise ValueError('徽记图标库与规则不匹配')
+        return [(EMBLEM_IDS[i], icon[8:35, 6:42].copy()) for i, icon in zip(ids, images)]
+
+
+def read_emblem(frame, row=None):
+    """Match only the player's badge on the 16:9 details page or a numbered card."""
+    h, w = frame.shape[:2]
+    if abs(w / h - 16 / 9) > .015:
+        return ''
+    if row is None:
+        x, y, side = .095, .505, .085
+    else:
+        x, y, side = .092, row - .073, .061
+    cx, cy, radius = round(w*x), round(h*y), round(w*side*.57)
+    patch = frame[cy-radius:cy+radius, cx-radius:cx+radius, :3]
+    if not radius or patch.shape[:2] != (2*radius, 2*radius):
+        return ''
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+    if gray.std() < 14:
+        return ''
+    scores = {name: -1. for name, _ in _templates()}
+    for size in (50, 53, 55, 57, 60):
+        img = cv2.resize(gray, (size, size))
+        # Exclude maxima on the rim. The template centre is 18,16.
+        mid = size // 2
+        for name, template in _templates():
+            corr = cv2.matchTemplate(img, template, cv2.TM_CCOEFF_NORMED)
+            peak = corr[mid-20:mid-11, mid-22:mid-13].max()
+            scores[name] = max(scores[name], float(peak))
+    best, second = sorted(scores, key=scores.get, reverse=True)[:2]
+    if scores[best] >= .50 and scores[best] - scores[second] >= .10:
+        return best
+    return ''
 
 
 def slot_rows(task, frame):
@@ -34,9 +80,9 @@ def selected(frame, y):
 
 def card_features(frame, y):
     """Capture a tiny descriptor of the emblem, six dice and three curio slots."""
-    points = [(.104, y - .084, .022)]
-    points.extend((.161 + i * .0455, y - .084, .0148) for i in range(6))
-    points.extend((.072 + i * .033, y, .0114) for i in range(3))
+    points = [(.092, y - .073, .022)]
+    points.extend((.189 + i * .045, y - .082, .0148) for i in range(6))
+    points.extend((.059 + i * .033, y, .0114) for i in range(3))
     return _features(frame, points)
 
 

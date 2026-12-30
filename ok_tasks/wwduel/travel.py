@@ -1,4 +1,5 @@
 """Short feedback-controlled moves. A missed cloud frame never authorizes a click."""
+from contextlib import ExitStack
 from math import ceil
 import time
 from .marker import locate_marker
@@ -10,11 +11,26 @@ class Paused(RuntimeError):
     pass
 
 
+class NavigationMiss(Paused):
+    """Only raised in a stable overworld where re-opening the map is safe."""
+
+
 def shot(t):
+    t.executor.check_enabled()
     f=t.next_frame()
-    if f is None or f.shape[0]<720 or abs(f.shape[1]/f.shape[0]-16/9)>.015:
+    if (f is None or f.ndim!=3 or f.shape[2] not in (3,4)
+            or f.shape[0]<720 or abs(f.shape[1]/f.shape[0]-16/9)>.015):
         raise Paused('请使用 16:9 云游戏画面，最低 1280×720')
     return f
+
+
+def _miss(t,reason):
+    for _ in range(2):
+        f=shot(t)
+        if not see.hud(f) or see.confirm(t,f) or see.dialogue_icons(f):
+            raise Paused(f'{reason}，当前不在可操作的大世界')
+        t.sleep(.15)
+    raise NavigationMiss(reason)
 
 
 def turn(t, dx, dy):
@@ -39,18 +55,21 @@ def turn(t, dx, dy):
 
 def walk(t, keys, seconds, jump=False):
     io=t.executor.interaction
-    pressed=[]
-    try:
+    # Install every release before the corresponding press. A cancelled press
+    # or one failed release must not prevent releasing the other movement keys.
+    with ExitStack() as held:
         for key in keys:
-            pressed.append(key)
+            t.executor.check_enabled()
+            held.callback(io.send_key_up,key)
             t.send_key_down(key)
         if jump:
             t.sleep(.12)
-            t.send_key('space',down_time=.1)
+            try:
+                t.send_key_down('space')
+                t.sleep(.1)
+            finally:
+                io.send_key_up('space')
         t.sleep(seconds)
-    finally:
-        for key in reversed(pressed):
-            io.send_key_up(key)
     t.sleep(.32)
 
 
@@ -66,6 +85,13 @@ def converse(t, name, after=False):
     known=False
     while time.monotonic()<end:
         f=shot(t)
+        popup=see.confirm(t,f)
+        if popup:
+            if popup!='skip' or not last_skip or time.monotonic()-last_skip>=5:
+                raise Paused('对话中出现非预期确认框，未点击')
+            t.click(.655,.629,down_time=.08,after_sleep=1.1)
+            last_skip=0
+            continue
         if after and (see.hud(f) or terminal(t,f)):
             # The HUD may flash once before the NPC's closing dialogue.
             if world_since is None:
@@ -87,10 +113,6 @@ def converse(t, name, after=False):
                 t.click(.054,.06,down_time=.09,after_sleep=.62)
                 last_skip=time.monotonic()
                 continue
-        if last_skip and time.monotonic()-last_skip<5 and see.confirm(t,f)=='skip':
-            t.click(.655,.629,down_time=.08,after_sleep=1.1)
-            last_skip=0
-            continue
         t.sleep(.32)
     if after:
         raise Paused('对局结束后尚未回到大世界')
@@ -106,10 +128,11 @@ def approach(t, name, *, timeout=165):
     best=None
     progress=time.monotonic()
     last_x=last_y=.5
-    edge_count=detours=0
-    sprint_at=0.
+    edge_count=unstuck=0
     while time.monotonic()<end:
         f=shot(t)
+        if see.confirm(t,f):
+            raise Paused('寻路中出现确认框，未执行移动或交互')
         if not see.hud(f):
             if '挑战详情' in see.text(t,f,(.008,.02,.20,.10)):
                 return
@@ -123,10 +146,12 @@ def approach(t, name, *, timeout=165):
             continue
         blank=0
         marker=locate_marker(f)
-        if see.prompt(t,f):
+        if see.near_target(t,f,name,marker):
             t.sleep(.15)
-            if see.prompt(t,shot(t)):
-                t.info_set('阶段',f'与{name or "骰手"}交互')
+            fresh=shot(t)
+            if not see.confirm(t,fresh) and see.near_target(t,fresh,name,locate_marker(fresh)):
+                t.info_set('阶段',f'与{name}交互')
+                t.executor.check_enabled()
                 t.send_key('f',down_time=.12,after_sleep=.58)
                 return converse(t,name)
             continue
@@ -151,7 +176,7 @@ def approach(t, name, *, timeout=165):
             else:
                 t.sleep(.35)
             if lost>=12:
-                raise Paused(f'{name} 的追踪标记已消失，未识别到挑战键')
+                _miss(t,f'{name} 的追踪标记已消失，未识别到挑战键')
             continue
         seen+=1
         lost=0
@@ -165,24 +190,32 @@ def approach(t, name, *, timeout=165):
             if best is None or distance < best-1:
                 best=distance
                 progress=time.monotonic()
+                unstuck=0
             stagnant=stagnant+1 if last_distance is not None and distance>=last_distance-1 else 0
             last_distance=distance
-        if seen>7 and time.monotonic()-progress>32:
-            raise Paused(f'{name} 可能位于不同高度或被障碍物挡住，已松开移动键')
-        # During a climb the camera swings around and repeatedly puts the
-        # target on the bottom edge. A sustained sprint clears overhangs where
-        # an ordinary jump drops back to exactly the same distance.
-        if (last_distance and last_distance>16 and abs(dx)<.205
-                and time.monotonic()-progress>5 and time.monotonic()>sprint_at
-                and (stagnant>=2 or (stagnant and marker.edge and y>.63))):
-            t.info_set('阶段',f'攀越障碍 · {name}')
-            walk(t,('w','lshift'),1.65)
-            sprint_at=time.monotonic()+5.5
+        elapsed=time.monotonic()-progress
+        if seen>7 and elapsed>32:
+            _miss(t,f'{name} 可能位于不同高度或被障碍物挡住，已松开移动键')
+        # OK-WW's MainQuestTask escalates a stall at 5/9/13/17 seconds.
+        # Use that order with short cloud-safe key presses. Do not follow the
+        # unrelated gold story marker or run through a disappearing target.
+        if (stagnant>=2 and last_distance is not None and last_distance>3
+                and abs(dx)<.205 and unstuck<4 and elapsed>=(5,9,13,17)[unstuck]):
+            unstuck+=1
+            t.info_set('阶段',f'绕过障碍 · {name} · {unstuck}/4')
+            if unstuck==1:
+                walk(t,'w',.55,jump=True)
+            elif unstuck in (2,3):
+                walk(t,'sa' if unstuck==2 else 'sd',.65)
+            elif last_distance>16:
+                walk(t,('w','lshift'),1.65,jump=True)
+            else:
+                walk(t,'s',.55,jump=True)
             continue
         if marker.edge:
             edge_count+=1
             if edge_count>11:
-                raise Paused('目标在视野外，无法安全靠近')
+                _miss(t,'目标在视野外，无法安全靠近')
             pitch=275 if y>.60 else -135 if y<.32 else 0
             if abs(dx)>.078:
                 yaw=(1 if dx>0 else -1)*(650 if abs(dx)>.20 else 385)
@@ -200,12 +233,7 @@ def approach(t, name, *, timeout=165):
             tilt=-220 if y<.175 else 220 if y>.81 else 0
             turn(t,int(dx*t.width*.86),round(tilt*t.height/1080))
             continue
-        if stagnant>=5:
-            detours+=1
-            walk(t,'wa' if detours%2 else 'wd',.58,jump=True)
-            stagnant=2
-            continue
-        jump=stagnant>=2 or (distance and distance>25 and y>.55)
+        jump=distance is not None and distance>25 and y>.55
         secs=.60 if distance is None else min(1.55,max(.15,(distance-3)/10))
         walk(t,'w',secs,jump=jump)
-    raise Paused(f'前往{name}超时')
+    _miss(t,f'前往{name}超时')

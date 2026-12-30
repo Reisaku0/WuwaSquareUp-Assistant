@@ -10,7 +10,8 @@ from pathlib import Path
 import re
 
 _rules = json.loads((Path(__file__).resolve().parents[1] / 'cube/data/fatedice_rules.json').read_text(encoding='utf-8'))
-EMBLEMS = {c['name'] for c in _rules['core_badges'] if c['obtainable']}
+EMBLEM_IDS = {c['id']: c['name'] for c in _rules['core_badges'] if c['obtainable']}
+EMBLEMS = set(EMBLEM_IDS.values())
 RED = {d['name'] for d in _rules['dice'] if d['is_red']}
 PAIRS = {d['name'] for d in _rules['dice'] if d['suit_id']}
 LIMITS = {d['name']: d['max_count'] for d in _rules['dice']}

@@ -109,7 +109,7 @@ public static partial class Lab {
         if(rule==40206&&s<500)s=0;
         return s+(g.core==7&&g.level==3?50*marks:0);
     }
-    // Optional finite-horizon tables are loaded only by the offline simulator.
+    // The extra shop-only tables remain optional. Both runners share Tashia's tables.
     internal delegate double EndPolicy(Gear g,int rule,int bits,in Turn t,int bank,int hp,int enemy,
                                        int round,int stage,int heal,int kept,int vials,int direct,int cost,out bool roll);
     internal static EndPolicy OfflinePolicy {get;set;}
@@ -310,9 +310,9 @@ public static partial class Lab {
             // guaranteed kill for the current quarter of the health bar.
             if(player&&rule==40114&&g.tune!=null&&g.tune.Length>=30&&settle==cap)
                 utility=990000+Math.Min(heal,p.cap-p.hp)-n*.25;
-            if(player&&rule==40117&&!kill&&g.map!=null&&g.tune.Length==49&&canRoll)
-                utility=RaceChoice(g,active^m,t.hot,next,p.hp,q.hp,n,out roll);
-            if(player&&!kill&&canRoll&&g.tune?.Length==50){
+            if(player&&rule==40117&&!kill&&canRoll&&g.map!=null&&g.tune?.Length is 49 or 50)
+                utility=RaceChoice(g,active^m,t.hot,next,p.hp,q.hp,n,out roll,g.tune.Length==50?fineRace.Value:null);
+            else if(player&&!kill&&canRoll&&g.tune?.Length==50){
                 if(OfflinePolicy==null)throw new InvalidOperationException("missing offline endgame");
                 utility=OfflinePolicy(g,rule,active^m,in t,next,p.hp,q.hp,round,q.stage,heal,n,vials,direct,cost,out roll);
             }

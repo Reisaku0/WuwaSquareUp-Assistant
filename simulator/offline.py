@@ -35,7 +35,7 @@ def heading():
     print('方块对决 · 离线推演    只读本地策略库，不连接客户端')
     print(f"每个候选的独立复验为 {PLAN['samples']:,} 局。百分比是模型估计，未计识别、寻路和延迟。")
     print('输入“耗时”比较全程，输入“难度”逐人比较。输入“满奖路线”“七套路线”“七套全任务路线”或“计时参数”查看明细。')
-    print('下方为原首胜路线。困难获胜可以同时取得简单奖励。')
+    print('输入“快速拿满奖励”“全图首胜”“全部任务完成”查看自动路线。下方为旧首胜路线对照。')
     print('输入“前置”比较机械师挑战时机和四场新方案，输入“布兰登 前置 复盘”可逐掷查看。')
     print('输入“商店”对比五场兑换方案，输入“布兰登 商店 模拟”可复测。输入“六场”查看原路线的首战与重试。')
     relevant=[r for r in ORDER if r['rank']>=4]
@@ -246,7 +246,17 @@ def main():
     ap.add_argument('--shop',action='store_true',help='假定持有商店装备，查看或复测五场推荐')
     ap.add_argument('--custom',help='自选配装的本地 JSON')
     ap.add_argument('--list',action='store_true')
+    ap.add_argument('--replay',type=Path,help='重算本地校准目录或 events.jsonl 的决策')
     opt=ap.parse_args()
+    if opt.replay:
+        from replay import replay
+        from queue import Empty
+        try:
+            replay(opt.replay)
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError, OSError, Empty) as error:
+            ap.error(f'无法复盘这份记录（{type(error).__name__}）'+
+                     (str(error) if str(error).startswith('重算不一致') else ''))
+        return
     if opt.target and show_elapsed(opt.target,PLAN['version'],opt.samples,opt.seed):return
     if opt.variant:opt.early=True
     if sum(map(bool,(opt.shop,opt.early,opt.special,opt.custom)))>1:ap.error('前置、商店、单场和自选配装只能选择一种')

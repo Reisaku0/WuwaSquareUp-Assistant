@@ -10,6 +10,7 @@ import time
 from ok.task.task import BaseTask
 
 from . import plan
+from .records import trace
 from .cube.engine.battle_solver import BattleSolver, compute_net_settle_multiplier
 from .cube.engine.models import (
     ActionType,
@@ -183,6 +184,7 @@ class DuelBattleBase(BaseTask):
         return self._detected_core_badge
 
     def _battle_reset(self):
+        self._calibration_board = False
         self._reset_battle_session_state()
         self._detected_core_badge = CoreBadgeArchetype.FATE
         self._detected_badge_ids = ()
@@ -255,7 +257,8 @@ class DuelBattleBase(BaseTask):
                 self._battle_result_action = next_button
                 return BattlePhase.VICTORY_NEXT
             retry = button((.57, .69, .89, .83), "再次挑战")
-            if self._in_battle and retry is not None and _ocr_text(self, (.55, .46, .64, .51)) == "0":
+            if (retry is not None and _ocr_text(self, (.55, .46, .64, .51)) == "0"
+                    and (self._in_battle or "数据回顾" in _ocr_text(self, BattleRegions.VICTORY_STATS_HEADER))):
                 leave = button((.38, .69, .92, .84), "退出", "返回", "离开", "确定", "结束挑战")
                 if leave is not None:
                     self._battle_result_action = leave
@@ -747,8 +750,18 @@ class DuelBattleBase(BaseTask):
             )
             if decision.alternatives_summary:
                 self.log_info(f"[方案对比] {decision.alternatives_summary}")
-            self._execute_select_and_act(state, decision, raw_ui_turn_score=raw_ui_turn_score,
-                                         numeric=(suggestion is decision))
+            recording = getattr(self, 'duel_trace', None) is not None
+            if recording and not self._calibration_board:
+                trace(self, 'frame', scene='board', image=self.frame)
+                self._calibration_board = True
+            applied = self._execute_select_and_act(state, decision, raw_ui_turn_score=raw_ui_turn_score,
+                                                    numeric=(suggestion is decision))
+            if recording:
+                trace(self, 'decision', pips=[int(d.pip) for d in state.active_dice],
+                      chosen=[int(i) for i in decision.select_indices], action=decision.action.name,
+                      expected=int(decision.expected_turn_score or 0), numeric=suggestion is decision,
+                      hp=[int(state.player_hp or 0), int(state.enemy_hp or 0)], applied=bool(applied),
+                      turn=int(state.turn_number or 0))
             self._pending_board_sig = None
             self._last_phase = phase
             return True
