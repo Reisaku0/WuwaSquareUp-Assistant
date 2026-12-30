@@ -20,7 +20,7 @@ TAB_CORNER = {DICE_TAB: .06, CURIO_TAB: .3}
 DETAILS = (.008, .02, .17, .10)
 PICKING = (.06, .07, .35, .17)
 NEW = (.1, .31, .45, .95)
-PRESET_LIMIT = 4
+PRESET_LIMIT = 6
 RISK = re.compile('押注|下注|投入|押入|赌注|旧瓶盖|消耗|购买|支付|充值|兑换|扣除')
 
 

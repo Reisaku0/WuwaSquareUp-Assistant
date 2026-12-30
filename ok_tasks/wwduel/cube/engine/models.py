@@ -192,6 +192,8 @@ class TurnTrackers:
     """Per-turn and once-per-battle effect trackers for accurate scoring and DP evaluation."""
     select_count: int = 0
     picked_pips_mask: int = 0
+    group_used: bool = False
+    run_used: bool = False
     first_triple_used: bool = False
     first_4plus_used: bool = False
     first_2minus_used: bool = False
@@ -209,6 +211,7 @@ class TurnTrackers:
     def reset_for_new_turn(self, prev_busted: bool = False) -> None:
         self.select_count = 0
         self.picked_pips_mask = 0
+        self.group_used = self.run_used = False
         self.first_triple_used = False
         self.first_4plus_used = False
         self.first_2minus_used = False

@@ -66,6 +66,7 @@ class DuelBattleBase(BaseTask):
         self._battle_reset()
 
     def _reset_battle_session_state(self) -> None:
+        self._duel_phase = self._duel_hot = 0
         self._weather = plan.weather(getattr(self, 'duel_match', None))
         self._weather_inspected = False
         self._hud_inspected = False
@@ -615,9 +616,11 @@ class DuelBattleBase(BaseTask):
                 and not self._hot_dice_triggered
                 and self._turn_banked_score == 0
             ):
-                # First roll of turn before any reroll ALWAYS has >=6 dice: banked score is guaranteed 0,
-                # so non-zero UI score on a full 6+ die board means dice are already selected!
-                state.turn_score = 0
+                # Candy and the horn can already have credited points before
+                # the first selection. Never count an unverified preselection.
+                initial = 30 * (80895021 in state.equipped_badge_ids) + 50 * (80895030 in state.equipped_badge_ids)
+                if state.turn_score != initial and not state.blazing_state:
+                    state.turn_score = 0
 
         # Emit structured on-board recognition log (deduplicated per board state, covers WAIT/bust too)
         if state.phase == BattlePhase.PLAYER_SELECT and state.active_dice:
@@ -663,7 +666,13 @@ class DuelBattleBase(BaseTask):
                 self.info_set("场上识别", f"[{dice_line}]")
 
         solver = self._get_solver()
-        decision = solver.decide(state)
+        advisor = getattr(self, '_advisor', None)
+        suggestion = None
+        def choose(view, choices):
+            nonlocal suggestion
+            suggestion = advisor.advise(self, view, choices)
+            return suggestion
+        decision = solver.decide(state, advise=choose if advisor else None)
         # If the exact planned selection contains a pip-1 die labeled as 星痕方块 (80893014) and the game marks it red
         # (e.g. wildcard already spent or mislabeled normal 1), re-solve treating those dice as ordinary 1s.
         selected_stars = {d.index for d in state.active_dice if d.selected and d.pip == 1 and d.dice_id == 80893014}
@@ -692,6 +701,7 @@ class DuelBattleBase(BaseTask):
                 self._turn_number += 1
             self._has_rolled_in_battle = True
             self._turn_elixir_pip = None
+            self._duel_hot = 0
             self._turn_trackers.reset_for_new_turn(prev_busted=self._turn_trackers.prev_turn_busted)
             if self._detected_core_badge == CoreBadgeArchetype.FLAME:
                 heat_cap = 7 if self._detected_core_badge_level >= 3 else 8
@@ -737,7 +747,8 @@ class DuelBattleBase(BaseTask):
             )
             if decision.alternatives_summary:
                 self.log_info(f"[方案对比] {decision.alternatives_summary}")
-            self._execute_select_and_act(state, decision, raw_ui_turn_score=raw_ui_turn_score)
+            self._execute_select_and_act(state, decision, raw_ui_turn_score=raw_ui_turn_score,
+                                         numeric=(suggestion is decision))
             self._pending_board_sig = None
             self._last_phase = phase
             return True
@@ -801,7 +812,7 @@ class DuelBattleBase(BaseTask):
             return True
         return False
 
-    def _execute_select_and_act(self, state, decision, raw_ui_turn_score: int = None) -> bool:
+    def _execute_select_and_act(self, state, decision, raw_ui_turn_score: int = None, *, numeric=False) -> bool:
         """Click only the delta dice needed to match `decision.select_indices`, then verify & act.
         Returns True if a valid REROLL/SETTLE action was executed, False if rejected/invalid.
         """
@@ -1003,7 +1014,20 @@ class DuelBattleBase(BaseTask):
                 action = ActionType.REROLL
             elif self._weather.damage_cap_active and effective_live_score >= self._weather.damage_limit:
                 action = ActionType.SETTLE
-        if (
+        # Keep a lethal roll open only on Manfred's middle bar, when a
+        # verified resonance selection guarantees a scoring follow-up.
+        leftover = [d for d in state.active_dice if d.index not in target_set]
+        can_heal = (
+            numeric and action == ActionType.REROLL
+            and self._weather.code == 40412 and self._duel_phase == 1 and self._duel_hot < 3
+            and state.core_badge == CoreBadgeArchetype.RESONANCE
+            and getattr(self, 'duel_match', None) and state.player_hp
+            and state.player_hp < self.duel_match['health'] - 100
+            and len(state.equipped_dice_pool) >= 5
+            and (not leftover or (len(leftover) == 2 and self._duel_hot == 0
+                                  and any(d.dice_id == 80893009 for d in leftover)))
+        )
+        clears_bar = (
             (not has_invalid_warning)
             and (not score_unchanged_after_new_pick)
             and (not hot_kill_blocked)
@@ -1011,8 +1035,9 @@ class DuelBattleBase(BaseTask):
             and effective_live_score is not None
             and live_score >= self._weather.min_settle_score
             and state.enemy_hp is not None
-            and effective_live_score >= state.enemy_hp
-        ):
+            and effective_live_score >= state.enemy_hp > 0
+        )
+        if clears_bar and not can_heal:
             action = ActionType.SETTLE
             if abs(settle_mult - 1.0) >= 0.01:
                 self.log_info(
@@ -1075,6 +1100,10 @@ class DuelBattleBase(BaseTask):
             self._turn_trackers.first_2minus_used = True
         if "个" in decision.reason:
             self._turn_trackers.first_triple_used = True
+        if any(label in decision.reason for label in ("个", "对子", "三对")):
+            self._turn_trackers.group_used = True
+        if "顺子" in decision.reason:
+            self._turn_trackers.run_used = True
         if "顺子" in decision.reason and len(target_set) >= 4:
             self._turn_trackers.first_4straight_used = True
         if decision.reason.count("对子") >= 2:
@@ -1099,6 +1128,8 @@ class DuelBattleBase(BaseTask):
         if action == ActionType.SETTLE:
             self.log_info(f"执行结算: {decision.reason} (UI得分={live_score})")
             self._actuator.click_settle(self)
+            if clears_bar and getattr(self, 'duel_match', None):
+                self._duel_phase = min(self._duel_phase + 1, len(self.duel_match['hp']) - 1)
             self._hot_dice_triggered = False
             self._turn_banked_score = 0
             self._turn_trackers.prev_turn_busted = False
@@ -1113,6 +1144,7 @@ class DuelBattleBase(BaseTask):
                 self._turn_trackers.heat_energy = min(float(heat_cap), self._turn_trackers.heat_energy + 1.0)
             if len(target_set) == len(state.active_dice):
                 self._hot_dice_triggered = True
+                self._duel_hot += 1
                 self._turn_trackers.walkman_used = True
                 self._turn_trackers.camera_active = True
                 full_pool = self._session_dice_pool or self._equipped_dice_pool

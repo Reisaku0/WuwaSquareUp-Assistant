@@ -13,6 +13,7 @@ sys.path.insert(0, str(HERE.parent / "ok_tasks"))
 from wwduel.cube.engine import CoreBadgeArchetype as Core, ScoringEngine, RulesRepository
 from wwduel.cube.engine.dp_solver import DpTableBank
 from wwduel.cube.engine.models import TurnTrackers
+from wwduel.cube.engine.scoring import PAIR_SCORE_RESONANCE, DANCE_STRAIGHT_SCORES
 
 DATA = json.loads((HERE / 'catalog.json').read_text('utf-8'))
 MATCHES = DATA['matches']
@@ -23,7 +24,7 @@ ITEMS = {d.id % 1000: d.name for d in rules.badges.values()}
 CORES = {i: rules.core_badges[80894000+i].name for i in range(1,8)}
 BASE = (1,(1,1,1,1,33,35),(1,))
 SECOND = (2,(1,1,9,33,35,38),(1,))
-POLICIES = ('保守','均衡','激进','速结','追分')
+POLICIES = ('保守','均衡','激进','速结','追分','保留连击组合','稳健连击','抢先破段','保命反打','冲刺连击')
 def build_names(build, lvl):
     c,d,b = build
     return dict(core=CORES[c],dice=[DICE[n] for n in d],items=[ITEMS[n] for n in b],level=lvl)
@@ -52,8 +53,13 @@ def packet():
                        | (('三对' in labels)<<2) | ((singles==size)<<3)
                        | (any(x.startswith('顺子') and int(x[-1])-int(x[2])>=3 for x in labels)<<4))
                 code=sum(9**(i-1) for i in b)
+                pairbase=sum(PAIR_SCORE_RESONANCE[int(a[-1])] for a in labels if a.startswith('对子'))
+                straightbase=sum(DANCE_STRAIGHT_SCORES[tuple(range(int(a[2]),int(a[-1])+1))]
+                    if core==Core.DANCE else {5:(500 if a[2]=='1' else 750),6:1500}[int(a[-1])-int(a[2])+1]
+                    for a in labels if a.startswith('顺子'))
                 hands.append([p,code,score,flags,labels.count("单1"),labels.count("单5"),
-                            sum(a.startswith('对子') for a in labels),sum(a.startswith('灵药') for a in labels)])
+                            sum(a.startswith('对子') for a in labels),sum(a.startswith('灵药') for a in labels),
+                            pairbase,straightbase])
     ev=[]
     for c,l,ep in profiles:
         ev.append(bank._R[bank.resolve_key(c,l)].tolist())
@@ -62,7 +68,7 @@ def packet():
 class Machine:
     def __init__(self, workers=6):
         env=dict(os.environ,POWERSHELL_TELEMETRY_OPTOUT='1',POWERSHELL_UPDATECHECK='Off')
-        self.proc=subprocess.Popen(['pwsh','-NoProfile','-NonInteractive','-File',str(HERE/'run.ps1')],
+        self.proc=subprocess.Popen(['pwsh','-NoProfile','-NonInteractive','-File',str(HERE.parent/'ok_tasks/wwduel/numeric/run.ps1')],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8', env=env, cwd=HERE,
                     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         info=self.call(dict(**packet(),threads=max(1,min(workers,12))))

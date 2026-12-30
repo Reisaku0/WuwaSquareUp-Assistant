@@ -4,6 +4,7 @@ import ctypes
 import time
 
 from wwduel import menu, sense, plan
+from wwduel.advisor import Advisor
 from wwduel.battle import DuelBattleBase, BattleTimeout
 from wwduel.prep import SetupMixin
 from wwduel.rivals import ROSTER, match_name
@@ -58,7 +59,8 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
 
     def run(self):
         self.duel_match = None
-        self.duel_policy = None
+        self.duel_policy = self.duel_tune = None
+        self._advisor = Advisor()
         self.duel_build = None
         self._duel_active = None
         self._battle_reset()
@@ -74,6 +76,8 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             self.info_set('阶段',f'已暂停 · {error}')
             self.log_info(f'本次获胜 {self.wins} 场，{error}')
             return False
+        finally:
+            self._advisor.close()
         return True
 
     def _run_route(self):

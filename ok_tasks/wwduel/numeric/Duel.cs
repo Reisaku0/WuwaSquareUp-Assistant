@@ -17,6 +17,7 @@ public sealed class Job {
     public int id, health, rank, level, core, policy, weather, maxHot, samples, seed;
     public int scenario=-1, forceRule=-1, offset=0;
     public bool trace;
+    public float[] tune;
     public int[] enemyDice, enemyItems;
     public int enemyCore=0, enemyLevel=0, enemyPolicy=-1;
 }
@@ -42,6 +43,7 @@ public sealed class Gear {
     public ulong items;
     public int core, level, policy, n, maxHot;
     public bool pale;
+    public float[] tune;
     public Gear(int c,int l,int[] d,int[] b,int policy,int limit) {
         core=c; level=l; this.policy=policy; maxHot=limit;
         foreach(int i in b)items|=1UL<<i;
@@ -70,9 +72,9 @@ public struct Turn {
     public bool star, blazing, freeBust;
 }
 public struct Shape {
-    public int score, flags, ones, fives, pairs, elix;
+    public int score, flags, ones, fives, pairs, elix, pairbase, straightbase;
     public Shape(int[] r) {
-        score=r[2]+1;flags=r[3];ones=r[4];fives=r[5];pairs=r[6];elix=r[7];
+        score=r[2]+1;flags=r[3];ones=r[4];fives=r[5];pairs=r[6];elix=r[7];pairbase=r[8];straightbase=r[9];
     }
 }
 public struct Move {
@@ -80,7 +82,24 @@ public struct Move {
     public bool reroll, wild;
     public double util;
 }
+// One observation in, one advisory mask out. This process has no input controller.
+public sealed class Board {
+    public int[] dice, items, pips, legal;
+    public int hp, cap, enemy, enemyCap, core, level, policy, round, phase, weather, spent;
+    public int points, taken, vials, faces, hot, elixir, marks, curse;
+    public bool star,blazing,busted;
+    public float[] tune;
+}
 public static partial class Lab {
+    static Move Recommend(Board s) {
+        var g=new Gear(s.core,s.level,s.dice,s.items,s.policy,-1){tune=s.tune};
+        var p=new Fighter(g,s.cap){hp=s.hp,cap=s.cap,marks=s.marks,busted=s.busted};
+        var q=new Fighter{hp=s.enemy,cap=s.enemyCap};
+        var t=new Turn{points=s.points,taken=s.taken,hot=s.hot,elixir=s.elixir,used=s.spent,
+            faces=s.faces,vials=s.vials,chain=s.vials,star=s.star,blazing=s.blazing,curse=s.curse};
+        return Choose(p,q,s.pips,(1<<s.pips.Length)-1,t,s.weather,s.phase,s.round,
+                      Profile(g,t.elixir),true,s.taken==0?0:255,s.legal);
+    }
     static readonly int[] Units={0,1,9,81,729,6561,59049};
     static int[] codeIndex=new int[531441];
     static Shape[][] Hands;
@@ -104,6 +123,12 @@ public static partial class Lab {
         Console.WriteLine("\"ready\"");
         string line;
         while((line=Console.ReadLine())!=null){
+            if(line.Length>0 && line[0]=='{'){
+                var state=JsonSerializer.Deserialize<Board>(line,opts);
+                var mv=Recommend(state);
+                Console.WriteLine(JsonSerializer.Serialize(new[]{mv.mask,mv.reroll?1:0,mv.value,mv.settle,mv.direct},opts));
+                continue;
+            }
             var jobs=JsonSerializer.Deserialize<Job[]>(line,opts);
             var results=new Result[jobs.Length];
             Parallel.For(0,jobs.Length,new ParallelOptions{MaxDegreeOfParallelism=threads},

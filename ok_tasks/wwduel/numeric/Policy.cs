@@ -2,7 +2,82 @@ using System;
 using System.Numerics;
 namespace DuelLab {
 public static partial class Lab {
-    static readonly double[] Risk={0.92,1.0,1.07,0.98,1.14};
+    static readonly double[] Risk={0.92,1.0,1.07,0.98,1.14,1.025,.98,1.105,1.015,1.15};
+    // These adjustments operate on the *remaining* dice, including the holder
+    // of a special pip. Copying switches off immediately after the first hot roll.
+    static double Leverage(Gear g,int bits,int n,int bank,int hot,int rule,int phase,int hp,int cap,int target){
+        var c=g.tune;
+        double adj=0;
+        if(n==0){
+            adj=c[6];
+            if(rule==40410||rule==40412&&phase>=1)adj+=c[11]*Math.Min(cap-hp,rule==40410?300:500);
+        }else{
+            int dark=0,obs=0;
+            for(int m=bits;m!=0;m&=m-1){
+                int id=g.dice[First(m)];
+                if(id==9&&hot==0)dark=1;
+                if(id==10)obs++;
+            }
+            if(n==1)adj+=c[0];
+            if(n==2)adj+=c[1];
+            if(n==3)adj+=c[2];
+            if(n>=4)adj+=c[3];
+            if(dark!=0)adj+=n==2?c[4]:c[5];
+            if(obs==2)adj+=c[7];
+            if((n&1)==0&&g.core==4)adj+=c[10];
+        }
+        if(bank>=target-400)adj+=c[8];
+        if(hp<=1300)adj+=c[9];
+        return adj;
+    }
+    // Per-opponent continuation preferences. Identical inputs are available
+    // from the board and in simulation. No peeking at the next random draw.
+    static double Situational(Gear g,int bits,int left,int settle,int target,int hp,int health,
+                               int hot,int phase,int round,int cap,int bank,int n) {
+        var c=g.tune;
+        double change=0;
+        if(hp*3<=health)change+=c[13];
+        if(hp<=1600)change+=c[14];
+        if(target<=1100)change+=c[15];
+        if(settle+600>=Math.Min(target,cap))change+=c[16];
+        if(round==1)change+=c[17];
+        if(phase>=1)change+=c[18];
+        if(hot!=0)change+=c[19]+(left==0?0:left<=2?c[20]:c[21]);
+        if(left!=0&&hot==0){
+            for(int k=bits;k!=0;k&=k-1)if(g.dice[First(k)]==9){
+                change+=left<=1?c[22]:left==2?c[23]:left==3?c[24]:c[25]; break;
+            }
+        }
+        if(bank>0)change+=c[26]*Math.Min(3,bank*.001);
+        if(left!=0)change+=c[27]*n;
+        return change;
+    }
+    static double PoolBonus(Gear g,int bits,int bank,int hot,int yellow,Span<int> f,int elixir) {
+        int n=Count(bits),dark=0,obs=0,green=0,blue=0,sure=0;
+        double lift=0;
+        for(;bits!=0;bits&=bits-1){
+            int i=First(bits),d=g.dice[i];
+            if(d==9&&hot==0)dark++;
+            if(d==10)obs++;
+            if(d==38)green++;
+            if(d==33)blue++;
+            if(d==35&&(yellow&(1<<i))==0){
+                if(f[i]==1||f[i]==5)sure++;else if(n==1&&f[i]!=elixir)return -bank-1000;
+            }
+            if((d==2&&elixir>0&&hot==0)||d==26&&n>0)lift+=65;
+            if(d==14)lift+=n>=3?60:25;
+        }
+        if(sure>0&&n<=3)lift+=bank*(n==1?.67:n==2?.38:.18)+100;
+        if(n==3&&dark==1&&obs==2)
+            lift+=(g.core==4?150:520)+(g.core==4?.10:.11)*bank;
+        else if(dark==1&&n>=2){
+            if(g.core==4)lift+=(n==2?.33:n==3?.11:.01)*bank+230;
+            else if(n==2)lift-=bank*.22;
+            else if(g.core!=5)lift+=120;
+        }else if(g.core==4&&obs==2)lift+=(n==2?.18:.05)*bank+95;
+        lift+=(green+.5*blue)*(n==1?.12*bank+95:n<=3?70:32);
+        return lift;
+    }
     static int Count(int bits)=>BitOperations.PopCount((uint)bits);
     static int First(int bits)=>BitOperations.TrailingZeroCount((uint)bits);
     static int Parity(int faces)=>((faces&21)!=0?1:0)+((faces&42)!=0?2:0);
@@ -34,7 +109,7 @@ public static partial class Lab {
         return s+(g.core==7&&g.level==3?50*marks:0);
     }
     static Move Choose(in Fighter p,in Fighter q,Span<int> f,int active,in Turn t,
-                       int rule,int phase,int round,int profile,bool player){
+                       int rule,int phase,int round,int profile,bool player,int yellow,int[] legal=null){
         Gear g=p.gear;
         int all=Count(active), star=0, twos=0;
         for(int i=0;i<g.n;i++)if((active&(1<<i))!=0){
@@ -47,6 +122,7 @@ public static partial class Lab {
         double risk=Risk[g.policy];
         if(g.policy==4 && p.hp>=q.hp)risk=1.015;
         int stopCost=g.policy==3?55:g.policy==0?25:0;
+        if(g.policy==8)risk=p.hp<=1450?1.16:1.0;
         int cap=rule==40114?Math.Max(1,q.cap/4):int.MaxValue;
         int gainPercent=100+(g.Has(27)&&round<=2?10:0)+(g.Has(29)?5:0)+
             (g.Has(16)&&p.hp*q.cap<q.hp*p.cap?10:0)+(t.blazing&&g.level==3?20:0);
@@ -62,6 +138,7 @@ public static partial class Lab {
             m=(m-active)&active;
             int code=codes[m&(m-1)]+Units[f[First(m)]];
             codes[m]=code;
+            if(legal!=null && Array.IndexOf(legal,m)<0)continue;
             Shape h=table[codeIndex[code]];
             bool wild=false,free=false;
             if((m&star)!=0){
@@ -91,8 +168,8 @@ public static partial class Lab {
             if(g.Has(45)&&t.taken==0)direct+=30*n;
             if(g.Has(1))score+=h.ones*25;
             if(g.Has(2))score+=h.fives*25;
-            if(run&&g.Has(3))mult+=10;
-            if(group&&g.Has(4))mult+=10;
+            if(run&&g.Has(3))add+=h.straightbase/10;
+            if(group&&g.Has(4))add+=(h.pairs>0?h.pairbase:score)/10;
             if(g.Has(5)&&n>=4&&(used&1)==0){add+=100;used|=1;}
             if(g.Has(6)&&n<=2&&(used&2)==0){add+=100;used|=2;}
             if(g.Has(10)&&kind&&(used&4)==0){add+=120;used|=4;}
@@ -151,14 +228,19 @@ public static partial class Lab {
             case 40207:cost=200;break;
             case 40209:if(n==1)cost=300;break;
             case 40210:if(n%2==0)cost=444;break;
-            case 40404:if((faces&17)!=0)score=score*4/5;break;
+            case 40404:if((faces&17)!=0){
+                int base15=h.ones*100+h.fives*50;
+                if(run||group)base15+=Math.Max(0,score-base15*(g.core==2?3:2)/2);
+                score-=base15/5;
+            }break;
             case 40406:if(group)cost=100;if(phase>=1&&(faces&42)!=0)mult+=10;break;
             }
             if(rule==40105){direct+=heal;heal=0;}
-            int gain=free?0:(score*mult/100+add)*gainPercent/100;
+            int gain=free?0:score*mult/100+add;
             if(g.core==5&&g.level==3&&n>=5&&(used&128)==0){direct+=gain/5;used|=128;}
             int next=t.points+gain,combined=t.faces|faces;
-            int settle=Math.Min(cap,End(g,t,rule,phase,next,combined,left,p.marks));
+            int banked=End(g,t,rule,phase,next,combined,left,p.marks);
+            int settle=Math.Min(cap,(banked*gainPercent+50)/100);
             direct=Math.Min(direct,cap);
             bool locked=rule==40112&&t.hot==0;
             if(locked)settle=Math.Min(settle,Math.Max(0,q.hp-direct-1));
@@ -186,10 +268,45 @@ public static partial class Lab {
                 if(g.Has(20)&&rest==1&&!p.usedShip)future+=175;
                 if(g.core==3&&t.vials+vials<3)future+=40;
                 if(rule==40203&&round==4&&settle+direct<q.hp)future+=10000;
+                if(g.policy>=5){
+                    if(left!=0)future+=PoolBonus(g,active^m,next,t.hot,yellow,f,t.elixir);
+                    if(left==0)future+=g.policy==9?270:g.policy==6?60:150;
+                    if(rule==40106&&left==1)future=-1;
+                    if(g.policy==7&&q.hp-settle<=450&&left<=2&&left>0)future-=110;
+                    if(g.policy==8&&p.hp<=1450&&!kill&&left>=2)future+=120;
+                    if(rule==40412&&phase>=1&&left==0)future+=Math.Min(500,p.cap-p.hp)*.4;
+                    if(rule==40109&&round<=3&&q.hp<=settle)future-=80;
+                    if(g.policy==6&&left>0&&left<=2&&next>=400)future-=75;
+                    if(g.policy==9&&left>=3)future+=135;
+                }
+                if(g.tune!=null)future+=Leverage(g,active^m,left,next,t.hot,rule,phase,p.hp,p.cap,q.hp);
+                if(player&&g.tune!=null&&g.tune.Length==30)
+                    future+=Situational(g,active^m,left,settle,q.hp,p.hp,p.cap,t.hot,phase,round,cap,next,n);
+                future*=gainPercent*.01;
                 if(future>utility&&settle<cap){roll=true;utility=future;}
             }
             utility+=direct+.7*Math.Min(heal,p.cap-p.hp)-cost-.5*(direct>0?reflection:0)-n*.25;
+            if(player&&g.tune!=null&&g.tune.Length==30){
+                utility+=g.tune[28]*Math.Min(heal,p.cap-p.hp)+g.tune[29]*direct;
+            }
+            if(g.policy>=5&&g.policy<=9&&g.core==5&&n>=5)utility+=60;
+            if(g.policy==8)utility+=Math.Min(heal,p.cap-p.hp)*.4;
+            // Reaching the damage ceiling on this turn is as good as a
+            // guaranteed kill for the current quarter of the health bar.
+            if(player&&rule==40114&&g.tune!=null&&g.tune.Length==30&&settle==cap)
+                utility=990000+Math.Min(heal,p.cap-p.hp)-n*.25;
             if(kill)utility=1000000-n*2-cost+Math.Min(heal,p.cap-p.hp);
+            // Only a full refill of >=5 resonance dice is unconditionally safe.
+            // On the penultimate bar this can heal before handing over the turn.
+            if(player&&g.tune!=null&&g.tune.Length>=13&&g.tune[12]>0&&rule==40412&&phase==1&&
+                g.core==4&&g.n>=5&&p.hp<p.cap-100&&t.hot<3&&q.hp>direct){
+                bool assured=left==0;
+                if(!assured&&left==2&&t.hot==0){
+                    for(int bits=active^m;bits!=0;bits&=bits-1)if(g.dice[First(bits)]==9)assured=true;
+                }
+                if(kill&&assured&&canRoll){roll=true;utility=1010000+Math.Min(heal,p.cap-p.hp)+(left==0?500:0);}
+                if(roll&&assured&&!kill)utility+=g.tune[12]*Math.Min(500,p.cap-p.hp);
+            }
             if(p.hp+heal<=cost+(direct>0?reflection:0)&&!kill)utility-=2000000;
             if(utility>best.util)best=new Move{mask=m,kept=n,value=gain,settle=settle,direct=direct,
                 heal=heal,cost=cost,energy=heat,elix=vials,parity=combined,traits=vials+extra,

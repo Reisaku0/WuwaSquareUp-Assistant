@@ -11,7 +11,7 @@ public static partial class Lab {
     static Gear Expand(Gear g,int len){
         int[] d=new int[len];Array.Fill(d,1);
         Array.Copy(g.dice,d,Math.Min(len,g.n));
-        return new Gear(g.core,g.level,d,Array.Empty<int>(),g.policy,g.maxHot){items=g.items};
+        return new Gear(g.core,g.level,d,Array.Empty<int>(),g.policy,g.maxHot){items=g.items,tune=g.tune};
     }
     static void Redistribute(ref Gear first,ref Gear second,int rule,ref RandomStream rng){
         first=Expand(first,first.n);second=Expand(second,second.n);
@@ -70,7 +70,7 @@ public static partial class Lab {
             if(g.Has(20)&&Count(active)==1&&!p.usedShip){t.points+=450;p.usedShip=true;}
             if(g.Has(21))t.points+=30;
             if(rule==40412&&phase>=2&&num==4)t.points+=300;
-            Move mv=Choose(p,q,f,active,t,rule,phase,round,profile,player);
+            Move mv=Choose(p,q,f,active,t,rule,phase,round,profile,player,yellow);
             if(res.trace!=null){
                 var dice=new System.Text.StringBuilder();
                 for(int d=0;d<g.n;d++)if((active&(1<<d))!=0){
@@ -81,7 +81,8 @@ public static partial class Lab {
                 }
                 string action=mv.mask==0?"无可选组合":mv.reroll?(active==mv.mask?"连击":"重投"):"结算";
                 string detail=mv.mask==0?"":$" 计分+{mv.value} 直伤{mv.direct} 治疗{mv.heal} 自损{mv.cost} 结算预估{mv.settle}";
-                res.trace.Add($"第{round}回合 阶段{phase+1} {(player?"我方":"对方")} HP{p.hp}/{q.hp} 第{num}掷 {dice}{action}{detail}");
+                string potion=t.elixir==0?"":$"灵药{t.elixir} ";
+                res.trace.Add($"第{round}回合 阶段{phase+1} {(player?"我方":"对方")} HP{p.hp}/{q.hp} {potion}第{num}掷 {dice}{action}{detail}");
             }
             if(mv.mask==0){
                 if(!t.freeBust&&((rule==40111&&round%2==0)||(g.core==8&&phase>=2))){
@@ -145,6 +146,7 @@ public static partial class Lab {
         int rule=j.forceRule<0?j.weather:j.forceRule;
         Gear proto=rule==40117?new Gear(1,1,j.dice,Array.Empty<int>(),j.policy,-1):
                                new Gear(j.core,j.level,j.dice,j.items,j.policy,-1);
+        proto.tune=j.tune;
         Gear[] opp=new Gear[3];
         for(int k=0;k<3;k++){
             opp[k]=Opponent(j,k,0);

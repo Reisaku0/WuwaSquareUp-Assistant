@@ -465,7 +465,7 @@ class BattleSolver:
             f"DP剩{remaining_dice}骰结算更优 (结算{eff_settle} >= 期望{ev_reroll:.0f})",
         )
 
-    def decide(self, state: BattleState) -> BattleDecision:
+    def decide(self, state: BattleState, advise=None) -> BattleDecision:
         if state.phase == BattlePhase.PLAYER_ROLL:
             return BattleDecision(action=ActionType.ROLL, reason="我方回合初始投掷")
 
@@ -489,6 +489,11 @@ class BattleSolver:
         )
         if not choices:
             return BattleDecision(action=ActionType.WAIT, reason="当前无合法得分组合（等待空掷判定）")
+
+        if advise is not None:
+            selected = advise(state, choices)
+            if selected is not None:
+                return selected
 
         ranked_candidates = []
 

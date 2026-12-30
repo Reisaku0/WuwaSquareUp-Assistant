@@ -5,7 +5,7 @@ VIDEO='https://www.bilibili.com/video/BV12WSxzxEE7/'
 # dungeon id -> video chapter, emblem, visible dice, identified items
 SEEN={
  # p=0 denotes the separate BV1XqS7zyEFJ @ 00:00/00:24. Die variants inferred.
- 250020:(0,3,[2,37,37,36,36,33],[6]),
+ 250020:(0,3,[2,37,37,36,36,12],[6]),
  250019:(2,1,[1,1,1,1,37,37],None),
  250028:(3,1,[1,1,1,37,37,36],None),
  250037:(4,1,[1,1,1,1,38,35],None),
@@ -39,7 +39,27 @@ SEEN={
  250236:(32,8,[38,38,10,10,33,33,9,14],[5,17,11]),
 }
 
+# BV1qJUrznEpP: page and second. The two difficulties can have different
+# emblems as well as different dice. Same-icon tiers are conservative estimates.
+EXTRA={
+ 250029:(2,1337,5,[14,37,37,17,17,40],[26]),
+ 250038:(2,1483,6,[19,25,25,24,38,38],[13,21]),
+ 250078:(2,1670,6,[19,25,23,24,36,38],[25,16]),
+ 250099:(3,4387,3,[2,6,7,4,36,38],[8,17,22]),
+ 250106:(3,4970,5,[14,7,18,18,37,37],[26,3,15]),
+ # 5,600 initial and 2,800 revived imply +400 from the third item.
+ 250113:(3,4642,7,[26,30,32,28,37,37],[20,25,28]),
+ 250119:(3,5153,6,[19,25,12,12,23,24],[18,21,13]),
+ 250167:(3,1513,4,[9,10,10,17,17,13],[4,34,29]),
+ 250155:(3,2071,6,[19,22,25,25,24,23],[25,26,45]),
+ 250161:(3,1900,5,[14,17,17,37,37,32],None),
+ 250131:(3,1042,5,[14,17,17,40,18,38],[30,3,29]),
+}
+
 def observed(m):
+    if m['id'] in EXTRA:
+        _,_,core,dice,items=EXTRA[m['id']]
+        return dict(enemyCore=core,enemyDice=dice,**({'enemyItems':items} if items is not None else {}))
     row=SEEN.get(m['id'])
     if not row:return {}
     p,c,d,b=row

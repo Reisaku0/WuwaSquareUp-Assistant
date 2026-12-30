@@ -183,7 +183,7 @@ def run(root, limit, scan):
 
     class LiveTask(BlockDuelTask):
         def info_set(self,key,value):
-            if key in ('进度','对手','追踪','阶段','特殊效果','当前决策','地图识别','开局','打法','配装','推荐') and self.info.get(key)!=value:
+            if key in ('进度','对手','追踪','阶段','特殊效果','当前决策','地图识别','开局','打法','配装','推荐','策略来源') and self.info.get(key)!=value:
                 print(f'  {key}   {value}',flush=True)
             super().info_set(key,value)
 

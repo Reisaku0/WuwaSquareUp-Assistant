@@ -8,18 +8,12 @@ from .rules_loader import RulesRepository
 
 # Default scoring table fallback (matches BinData/DiceGame/dicegamescorelist.json)
 BASE_THREE_KIND = {1: 1000, 2: 200, 3: 300, 4: 400, 5: 500, 6: 600}
-PAIR_SCORE_RESONANCE = {1: 200, 2: 100, 3: 150, 4: 200, 5: 250, 6: 300}
+# In-game score panels, BV12WSxzxEE7 p34 at 00:45 and p35 at 00:43.
+PAIR_SCORE_RESONANCE = {1: 350, 2: 100, 3: 120, 4: 150, 5: 200, 6: 250}
 DANCE_STRAIGHT_SCORES = {
-    (1, 2, 3): 150,
-    (2, 3, 4): 200,
-    (3, 4, 5): 250,
-    (4, 5, 6): 300,
-    (1, 2, 3, 4): 350,
-    (2, 3, 4, 5): 400,
-    (3, 4, 5, 6): 450,
-    (1, 2, 3, 4, 5): 500,
-    (2, 3, 4, 5, 6): 750,
-    (1, 2, 3, 4, 5, 6): 1500,
+    tuple(range(first, first + n)): base
+    for n, base in ((3, 600), (4, 750), (5, 900), (6, 1250))
+    for first in range(1, 8-n)
 }
 
 
@@ -143,7 +137,8 @@ class ScoringEngine:
 
         # 1. Whole-subset special combos (6-straight, 3-pairs)
         if n == 6 and sorted_pips == (1, 2, 3, 4, 5, 6):
-            base = self.score_table.get(sorted_pips, 1500)
+            base = (DANCE_STRAIGHT_SCORES[sorted_pips] if core_badge == CoreBadgeArchetype.DANCE
+                    else self.score_table.get(sorted_pips, 1500))
             dance_st_bonus = 0.20 if (core_badge == CoreBadgeArchetype.DANCE and core_badge_level >= 2) else 0.0
             deep_rock_4_mult = 1.20 if (core_badge == CoreBadgeArchetype.DEEP_ROCK and core_badge_level >= 2) else 1.0
             sc = int(round(base * (1.0 + dance_st_bonus + bmods["straight_mult"]) * deep_rock_4_mult))
@@ -275,7 +270,8 @@ class ScoringEngine:
         if core_badge == CoreBadgeArchetype.RESONANCE and labels:
             pair_count = sum(1 for lbl in labels if lbl.startswith("对子"))
             if core_badge_level >= 2 and pair_count >= 2:
-                total = int(round(total * 1.10))
+                # The emblem and 旧闹钟 each apply to raw pair values additively.
+                total += sum(PAIR_SCORE_RESONANCE[int(x[-1])] for x in labels if x.startswith("对子")) // 10
             if core_badge_level >= 3 and pair_count == len(labels):
                 total += 50
         # 共舞 L3: 同时选取 >=5 颗方块时额外造成 20% 分数伤害（每回合限1次）

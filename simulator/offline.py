@@ -34,6 +34,11 @@ def heading():
     print('方块对决 · 离线推演    只读本地策略库，不连接客户端')
     print(f"每个候选的独立复验为 {PLAN['samples']:,} 局。百分比是模型估计，未计识别、寻路和延迟。")
     print('首胜路线按进度跳过已完成项。困难获胜可以同时取得简单奖励。')
+    relevant=[r for r in ORDER if r['rank']>=4]
+    short=sorted([r for r in relevant if r['auto']['win']<.9],key=lambda r:r['auto']['win'])
+    print(f"若已完成前三场挑战赛，从命运等级 4 起有 {len(relevant)-len(short)}/{len(relevant)} 场首战估计达到 90%。")
+    if short:
+        print('仍低于 90%    '+'    '.join(f"{r['name']} {r['auto']['win']:.2%}" for r in short))
     last=0
     for pos,r in enumerate(ORDER,1):
         if r['rank']!=last:
@@ -48,12 +53,13 @@ def show(r):
     print('打法    '+NOTES[r['weather']])
     for label,key,a,s in [('路线','build','policy','auto'),('单场','special','specialPolicy','tailored')]:
         stats=r[s]
-        if key=='special' and r[key]==r['build'] and r[a]==r['policy']:continue
+        if key=='special' and r[key]==r['build'] and r[a]==r['policy'] and r['specialTune']==r['tune']:continue
         print(f"{label}    {LABELS[r[a]]}   {desc(r[key])}")
-        print(f"        首战胜率 {stats['win']:.1%}    首回合取胜 {stats['killInOne']:.1%}    均值 {stats['turns']:.2f} 回合    三组假设 " +
-              ' / '.join(f"{v:.1%}" for v in stats['byScenario']))
-    print(f"对照    固定初始或深岩方案 {r['reference']['win']:.1%}   选骰风格为均衡")
-    if r['chapter'] is not None:
+        print(f"        首战胜率 {stats['win']:.2%}    首回合取胜 {stats['killInOne']:.1%}    均值 {stats['turns']:.2f} 回合    三组假设 " +
+              ' / '.join(f"{v:.2%}" for v in stats['byScenario']))
+    print(f"对照    原路线在修正后的规则下复测 {r['reference']['win']:.2%}")
+    if r.get('sourceURL'):print('资料    '+r['sourceURL'])
+    elif r['chapter'] is not None:
         print('资料    '+(PLAN['source']+'?p='+str(r['chapter']) if r['chapter'] else 'https://www.bilibili.com/video/BV1XqS7zyEFJ/'))
     else:print('资料    对手装备未从视频完整辨识，按情景估算')
     print()
@@ -75,7 +81,8 @@ def simulate(r,n,seed,trace,special,scenario,custom=None):
     offset=0
     while offset<n:
         size=min(3000,n-offset)
-        jobs.append(job(idx,rank,b,policy,size,seed,scenario,trace=trace,offset=offset))
+        options={} if custom else dict(tune=r['specialTune' if special else 'tune'])
+        jobs.append(job(idx,rank,b,policy,size,seed,scenario,trace=trace,offset=offset,**options))
         offset+=size
     with Machine(6) as m:result=m.run(jobs)
     if trace:
@@ -110,7 +117,7 @@ def main():
         if not cmd:break
         row=lookup(cmd.replace('模拟','').replace('复盘','').replace('单场','').strip())
         if not row:
-            print('未找到对手，可输入“杰西卡困难”或“44 复盘”。')
+            print('未找到对手，可输入“杰西卡困难”或“曼弗雷德 复盘”。')
             continue
         show(row)
         if '模拟' in cmd or '复盘' in cmd:

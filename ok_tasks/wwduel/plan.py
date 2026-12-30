@@ -8,8 +8,9 @@ from pathlib import Path
 from .cube.engine.models import WeatherModifiers
 from .rivals import ROSTER
 
-STYLES=('conservative','balanced','aggressive','fast','chase')
-LABELS=('保守','均衡','激进','速结','追分')
+STYLES=('conservative','balanced','aggressive','fast','chase',
+        'balanced','conservative','aggressive','chase','aggressive')
+LABELS=('保守','均衡','激进','速结','追分','保留连击组合','稳健连击','抢先破段','保命反打','冲刺连击')
 # Terse action cues, keyed by the actual dungeon weather rather than OCR of Roman numerals.
 NOTES={
  0:'有稳定斩杀就收手',
@@ -26,17 +27,17 @@ NOTES={
  40111:'奇数回合防空掷，偶数回合有一次补投',
  40112:'本回合连击后才能击败，收尾前清盘重投',
  40113:'按选中点数回血，残血优先高点数组合',
- 40114:'单次最多扣阶段生命的四分之一，到上限即结算',
+ 40114:'单次最多扣阶段生命的四分之一，达到上限就结算。铅灰配同点组合回血',
  40115:'保留两成以上生命，落后时争取提前斩杀',
  40116:'我方回血也会治疗对手，优先直接伤害',
- 40117:'徽记和收藏品失效，按普通组合计算',
+ 40117:'徽记和收藏品失效，按普通组合计分。保留暗金与双黑曜争取三同点',
  40118:'开场交换一颗非传说方块，依据实际点数决策',
  40201:'空掷另扣500血，剩一两颗尽量止盈',
  40203:'限四回合，最后一回合不够斩杀就追分',
  40204:'重投有三成概率折半，已有高分就收手',
  40205:'尽量避开本回合被削弱的方块',
  40206:'低于500分不能有效结算',
- 40207:'每选一次扣200血，合并选取',
+ 40207:'每选一次扣200血，用大组合减少选取次数，优先利用铅灰回血',
  40208:'每投出一个1扣150血，避免低收益重投',
  40209:'单选扣300血，优先多颗得分',
  40210:'选偶数颗扣444血，优先奇数颗',
@@ -51,10 +52,10 @@ NOTES={
  40401:'首掷有额外5，优先清盘连击',
  40402:'首组对子或同点额外得分，第二阶段争取连击',
  40404:'1、5基础分下调，第二阶段尽量覆盖更多不同点数',
- 40406:'同点组合反伤100，第二阶段偶数组合有加成',
- 40408:'奇数回合减分，第二阶段注意100点反伤',
+ 40406:'优先灵药点直伤，减少同点组合反伤。第二阶段利用偶数加成',
+ 40408:'奇数回合减分，聚响留暗金凑对子。第二阶段预留反伤血量',
  40410:'连击可回血，第二阶段避免双方回血拖长战局',
- 40412:'前三阶段依次叠加前两回合减分、连击回血、第四掷加分',
+ 40412:'首轮连击前尽量把暗金留到最后两三颗。第二阶段缺血时争取安全连击回血，第三阶段能收就收',
 }
 
 @lru_cache(None)
@@ -63,9 +64,11 @@ def bundle():
     records=data['battles']
     full={(r.name,r.normal) for r in ROSTER.values()}|{(r.name,'困难') for r in ROSTER.values() if r.hard}
     index={(r['name'],r['mode']):r for r in records}
-    if (data.get('version')!=1 or set(index)!=full or len(records)!=len(index) or
+    if (data.get('version')!=2 or set(index)!=full or len(records)!=len(index) or
         any(r['index']!=i or r['weather'] not in NOTES or r['page']!=ROSTER[r['name']].page
             or not all(type(r[a]) is int and 0<=r[a]<len(STYLES) for a in ('policy','retry','specialPolicy'))
+            or not all(len(r[a]) in (12,13,30) and all(type(x) in (int,float) and abs(x)<=1500 for x in r[a])
+                       for a in ('tune','retryTune','specialTune'))
             for i,r in enumerate(records))):
         raise ValueError('策略库和地图不匹配')
     itinerary=tuple((records[i]['name'],records[i]['mode']) for i in data['order'])
@@ -83,9 +86,10 @@ def assign(task,name,mode,retry=False,manual=False):
     r=entry(name,mode)
     task.duel_match=r
     use_specific=(manual and task.config.get('指定对手使用专属方案',False))
-    task.duel_policy=r['retry'] if retry else r['specialPolicy'] if use_specific else r['policy']
+    task.duel_policy=r['specialPolicy'] if use_specific else r['retry'] if retry else r['policy']
+    task.duel_tune=r['specialTune'] if use_specific else r['retryTune'] if retry else r['tune']
     selected=r['special'] if use_specific else r['build']
-    # Starter is already equipped. During the route allow only the three staged upgrades.
+    # The starter is already equipped. Other plans require visual confirmation.
     task.duel_build=selected if use_specific or selected['core']!='命运徽记' else None
     task.info_set('打法',f"{LABELS[task.duel_policy]} · {NOTES[r['weather']]}")
     task.info_set('推荐',f"{selected['core']} · {'、'.join(selected['dice'])} · {'、'.join(selected['items'])}")
