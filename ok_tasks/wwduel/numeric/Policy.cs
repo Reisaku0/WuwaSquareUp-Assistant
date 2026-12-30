@@ -111,7 +111,7 @@ public static partial class Lab {
     }
     // Optional finite-horizon tables are loaded only by the offline simulator.
     internal delegate double EndPolicy(Gear g,int rule,int bits,in Turn t,int bank,int hp,int enemy,
-                                       int round,int stage,int heal,int kept,int vials,int cost,out bool roll);
+                                       int round,int stage,int heal,int kept,int vials,int direct,int cost,out bool roll);
     internal static EndPolicy OfflinePolicy {get;set;}
     static Move Choose(in Fighter p,in Fighter q,Span<int> f,int active,in Turn t,
                        int rule,int phase,int round,int profile,bool player,int yellow,int[] legal=null,Move[] export=null){
@@ -314,7 +314,7 @@ public static partial class Lab {
                 utility=RaceChoice(g,active^m,t.hot,next,p.hp,q.hp,n,out roll);
             if(player&&!kill&&canRoll&&g.tune?.Length==50){
                 if(OfflinePolicy==null)throw new InvalidOperationException("missing offline endgame");
-                utility=OfflinePolicy(g,rule,active^m,in t,next,p.hp,q.hp,round,q.stage,heal,n,vials,cost,out roll);
+                utility=OfflinePolicy(g,rule,active^m,in t,next,p.hp,q.hp,round,q.stage,heal,n,vials,direct,cost,out roll);
             }
             if(kill)utility=1000000-n*2-cost+Math.Min(heal,p.cap-p.hp);
             // Only a full refill of >=5 resonance dice is unconditionally safe.

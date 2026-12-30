@@ -29,16 +29,21 @@ def two_greens(folder):
 def sample(machine,i,u):
     b,a,t=u
     market(i,b)
-    jobs=[job(i,ALL[i]['rank'],b,a,3000,SEED,offset=x,tune=t,collect=True)
-          for x in range(0,N,3000)]
+    return measure(machine,i,ALL[i]['rank'],u,SEED,N)
+
+def measure(machine,i,k,u,seed,n):
+    if n<=0 or n%3000:raise ValueError('holdout requires complete batches')
+    b,a,t=u
+    jobs=[job(i,k,b,a,3000,seed,offset=x,tune=t,collect=True)
+          for x in range(0,n,3000)]
     results=list(batched(machine,jobs))
     outcomes=b''.join(base64.b64decode(r['outcomes'],validate=True) for r in results)
     wins=sum(r['wins'] for r in results)
     by=[sum(r['scenarioWins'][s] for r in results) for s in range(3)]
-    if len(outcomes)!=N or sum(by)!=wins or outcomes.count(1)!=wins:
+    if len(outcomes)!=n or sum(by)!=wins or outcomes.count(1)!=wins:
         raise ValueError('bad simulator output')
-    stats=dict(wins=wins,win=wins/N,byScenario=[x/(N//3) for x in by],
-               turns=sum(r['turns'] for r in results)/N,rolls=sum(r['rolls'] for r in results)/N)
+    stats=dict(wins=wins,win=wins/n,byScenario=[x/(n//3) for x in by],
+               turns=sum(r['turns'] for r in results)/n,rolls=sum(r['rolls'] for r in results)/n)
     return stats,outcomes
 
 def compared(trial,ref):
@@ -46,7 +51,8 @@ def compared(trial,ref):
     old=ref[1]
     delta=stats['win']-ref[0]['win']
     discord=sum(a!=b for a,b in zip(new,old,strict=True))
-    margin=1.96*math.sqrt(max(0,discord/N-delta**2)/(N-1))
+    n=len(new)
+    margin=1.96*math.sqrt(max(0,discord/n-delta**2)/(n-1))
     return dict(**stats,delta=delta,margin=margin)
 
 def choose(fit,extra,i):

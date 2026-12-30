@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $base = Join-Path $PSScriptRoot '../ok_tasks/wwduel/numeric'
 $files = @('Duel.cs','Policy.cs','Rollout.cs','Forecast.cs','Race.cs') | ForEach-Object { Join-Path $base $_ }
 $files += Join-Path $PSScriptRoot 'ShopPolicy.cs'
+$files += Join-Path $PSScriptRoot 'GrayPlan.cs'
 $files += Join-Path $PSScriptRoot 'ElixirPlan.cs'
 if ($Train) {
     $files += Join-Path $PSScriptRoot 'Endgame.cs'

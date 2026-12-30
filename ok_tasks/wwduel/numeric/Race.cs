@@ -7,14 +7,14 @@ public static partial class Lab {
     // Tashia, K deck. 26 target bins, 13 health bins, 50-point banking increments.
     // Remaining dice are encoded as a multiset so their order on screen is immaterial.
     internal const int RB=106, RT=27, RH=14, RM=73;
-    static readonly Lazy<ushort[]> play=new Lazy<ushort[]>(LoadRace);
+    static readonly Lazy<ushort[]> play=new Lazy<ushort[]>(()=>LoadRace(raceFile,RH,RT));
     static string raceFile;
     public static void RacePath(string file){raceFile=file;}
-    static ushort[] LoadRace(){
-        using var stream=new GZipStream(File.OpenRead(raceFile),CompressionMode.Decompress);
+    static ushort[] LoadRace(string file,int health,int targets){
+        using var stream=new GZipStream(File.OpenRead(file),CompressionMode.Decompress);
         using var f=new BinaryReader(stream);
         if(f.ReadInt32()!=0x50117)throw new InvalidDataException("unknown table");
-        var t=new ushort[RH*RT*RM*RB];
+        var t=new ushort[health*targets*RM*RB];
         for(int i=0;i<t.Length;i++)t[i]=f.ReadUInt16();
         return t;
     }
@@ -38,12 +38,13 @@ public static partial class Lab {
         for(int m=1;m<64;m++)map[m]=map[m&(m-1)]|map[m&-m];
         g.map=map;
     }
-    static double RaceChoice(Gear g,int bits,int hot,int points,int hp,int enemy,int kept,out bool roll){
-        var z=play.Value;
-        int h=Math.Clamp((hp+250)/500,1,13);
-        int q=Math.Clamp((enemy+100)/200,1,26);
-        int b=Math.Clamp((points+q*200-enemy+25)/50,0,4*q-1);
-        int start=Base(h,q);
+    static double RaceChoice(Gear g,int bits,int hot,int points,int hp,int enemy,int kept,out bool roll,ushort[] fine=null){
+        var z=fine??play.Value;
+        int health=fine==null?500:250,step=fine==null?200:100;
+        int h=Math.Clamp((hp+health/2)/health,1,6500/health);
+        int q=Math.Clamp((enemy+step/2)/step,1,5200/step);
+        int b=Math.Clamp((points+q*step-enemy+25)/50,0,q*step/50-1);
+        int start=fine==null?Base(h,q):((h*53+q)*RM)*RB;
         int m=Pack(bits==0?63:g.map[bits],bits==0?1:hot);
         int a=z[start+b],c=z[start+m*RB+b];
         roll=c>a;

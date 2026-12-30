@@ -11,15 +11,30 @@ public static partial class Lab {
     // Already-paid direct damage survives a bust. A banked surplus never
     // carries into the next stage. HP and points are binned only for planning.
     sealed class ElixirPlan {
-        internal static string Filename;
-        const int H=8,Q=20,V=4,M=73,B=77,S=V*M*B;
-        static readonly int[] Dice={9,10,10,38,38,33};
-        static int Addr(int stage,int h,int ep,int q)=>(((stage*H+h)*4+ep)*Q+q)*S;
+        const int H=8,Q=20,V=4,B=77;
+        readonly int M,S;
+        readonly int[] Dice;
+        internal readonly string Filename;
+        readonly Lazy<ushort[]> play;
+        internal static int Kind(int[] dice)=>Array.IndexOf(dice,3)<0?0:Array.IndexOf(dice,38)>=0?1:2;
+        internal ElixirPlan(string dir,int kind){
+            Dice=kind switch {
+                0=>new[]{9,10,10,38,38,33},
+                1=>new[]{9,10,10,33,38,3},
+                2=>new[]{9,10,10,33,33,3},
+                _=>throw new InvalidDataException("unknown elixir deck")
+            };
+            M=kind==1?97:73;
+            S=V*M*B;
+            Filename=Path.Combine(dir,kind==0?"shop-40406.bin.gz":$"early-40406-{kind}.bin.gz");
+            play=new Lazy<ushort[]>(Load);
+        }
+        int Pack(int m,int hot)=>M==73?Lab.Pack(m,hot):1+(m&1)+2*Count(m&6)+6*(m>>3)+(hot==0?0:48);
+        int Addr(int stage,int h,int ep,int q)=>(((stage*H+h)*4+ep)*Q+q)*S;
         static int Index(int n)=>n==6?3:n-2;
         static int Health(int h)=>h*650+100;
         static int Band(int hp)=>Math.Clamp((hp+225)/650,1,7);
-        static readonly Lazy<ushort[]> play=new Lazy<ushort[]>(Load);
-        static ushort[] Load(){
+        ushort[] Load(){
             using var src=new GZipStream(File.OpenRead(Filename),CompressionMode.Decompress);
             using var data=new BinaryReader(src);
             if(data.ReadInt32()!=0x60406)throw new InvalidDataException("unexpected elixir table");
@@ -27,14 +42,14 @@ public static partial class Lab {
             for(int i=0;i<values.Length;i++)values[i]=data.ReadUInt16();
             return values;
         }
-        internal static double Decide(Gear g,int bits,in Turn t,int points,int hp,int enemy,int stage,int used,int cost,int kept,out bool roll){
+        internal double Decide(Gear g,int bits,in Turn t,int points,int hp,int enemy,int stage,int used,int direct,int cost,int kept,out bool roll){
             if(g.map==null){
                 if(g.core!=3||g.n!=6||g.level!=2||g.items!=((1UL<<21)|(1UL<<28)))throw new InvalidDataException();
                 MapDeck(g,Dice);
                 if(g.map==null)throw new InvalidDataException();
             }
-            int q=Math.Clamp((enemy+100*t.vials+50)/100,1,19);
-            int bank=Math.Clamp((points+q*100-enemy+used*100+12)/25,0,4*q-1);
+            int q=Math.Clamp((enemy+100*(t.vials+used)-direct+50)/100,1,19);
+            int bank=Math.Clamp((points+q*100-enemy+direct+12)/25,0,4*q-1);
             int pos=Addr(stage,Band(hp),Index(t.elixir),q)+bank;
             int m=Pack(bits==0?63:g.map[bits],bits==0?1:t.hot);
             var z=play.Value;
@@ -48,7 +63,7 @@ public static partial class Lab {
             internal int[] index,count,actions;
             internal int total;
         }
-        static Moves Edges(Gear g,int stage,int ep,int spent,int mask,int hot){
+        Moves Edges(Gear g,int stage,int ep,int spent,int mask,int hot){
             var rng=new RandomStream(546812478931UL+(ulong)(1231*mask+571*ep+hot*17));
             var freq=new Dictionary<string,int>();
             var p=new Fighter(g,4250);var q=new Fighter(g,1900);
@@ -56,7 +71,7 @@ public static partial class Lab {
             int n=Count(mask) switch{1=>720,2=>1440,3=>2700,4=>5200,5=>7800,_=>19000};
             int[] f=new int[6];
             Move[] mv=new Move[64];
-            char[] acts=new char[64];
+            char[] acts=new char[128];
             for(int k=0;k<n;k++){
                 int yellow=0,sz=0;
                 Array.Clear(f);Array.Clear(mv);
@@ -65,7 +80,9 @@ public static partial class Lab {
                 for(int m=mask;m!=0;m=(m-1)&mask){
                     if(mv[m].mask==0)continue;
                     int next=Pack(m==mask?63:mask^m,m==mask?1:hot)+(spent+mv[m].elix)*M;
-                    int score=Math.Min(B-1,(mv[m].value+mv[m].direct+30+12)/25);
+                    int score=Math.Min(B-1,(mv[m].value+100*mv[m].elix+30+12)/25);
+                    // Emerald deals its own direct hit without using a vial.
+                    acts[sz++]=(char)(mv[m].direct/100-mv[m].elix);
                     acts[sz++]=(char)(((next*B+score)<<1)+(mv[m].cost>0?1:0));
                 }
                 if(sz==0)continue;
@@ -74,14 +91,15 @@ public static partial class Lab {
             }
             var counts=new List<int>();var actions=new List<int>();var index=new List<int>{0};
             foreach(var kv in freq){
-                counts.Add(kv.Value);foreach(char c in kv.Key)actions.Add(c);
+                counts.Add(kv.Value);
+                for(int z=0;z<kv.Key.Length;z+=2)actions.Add((kv.Key[z]<<16)|kv.Key[z+1]);
                 index.Add(actions.Count);
             }
             return new Moves{total=n,index=index.ToArray(),count=counts.ToArray(),actions=actions.ToArray()};
         }
         // An enemy turn may include self-damage, healing or a stage change.
         // Approximate a nonlethal turn with at least one health bin of progress.
-        static float[] After(Job j,int phase,int h,float[,,] start){
+        float[] After(Job j,int phase,int h,float[,,] start){
             var val=new float[B];
             var me=new Gear(3,2,Dice,new[]{21,28},1,-1);
             var rng=new RandomStream(970652147503UL+(ulong)(131*h+91*phase));
@@ -112,7 +130,7 @@ public static partial class Lab {
         }
         // With v elixirs consumed, 4*v point bins have already been paid.
         // On a bust only the other bins are lost. Every legal move advances b.
-        static void Solve(float[] tab,int offset,int goal,Moves[] bank,float[] tail,float penalty){
+        void Solve(float[] tab,int offset,int goal,Moves[] bank,float[] tail,float penalty){
             for(int b=0;b<goal;b++)tab[offset+b]=tail[goal-b];
             float win=tail[0];
             for(int b=goal-1;b>=0;b--){
@@ -125,9 +143,9 @@ public static partial class Lab {
                         for(int r=0;r<z.count.Length;r++){
                             int n=z.count[r];float best=0;
                             for(int i=z.index[r];i<z.index[r+1];i++){
-                                int item=z.actions[i],a=item>>1;
-                                int next=b+a%B;
-                                float gain=next>=goal?win:Math.Max(tail[goal-next],tab[offset+b+a]);
+                                int item=z.actions[i],a=(item&65535)>>1,extra=item>>16;
+                                int next=b+a%B+4*extra;
+                                float gain=next>=goal?win:Math.Max(tail[goal-next],tab[offset+b+a-S*extra]);
                                 if((item&1)!=0)gain-=penalty;
                                 best=Math.Max(best,gain);
                             }
@@ -138,7 +156,7 @@ public static partial class Lab {
                 }
             }
         }
-        internal static void Train(Job j,string file){
+        internal void Train(Job j){
             var g=new Gear(3,2,Dice,new[]{21,28},1,-1);
             var start=new float[2,H,Q];
             var all=new float[2*H*4*Q*S];
@@ -158,16 +176,17 @@ public static partial class Lab {
                 for(int h=1;h<=7;h++){
                     float[] tail=After(j,stage,h,start);
                     float penalty=.012f*tail[0];
-                    Parallel.For(0,4*19,tasks,k=>{
-                        int e=k%4,q=k/4+1;
-                        Solve(all,Addr(stage,h,e,q),q*4,edges[e],tail,penalty);
+                    // Emerald hits read the previous target bin, so solve q in order.
+                    Parallel.For(0,4,tasks,e=>{
+                        for(int q=1;q<=19;q++)
+                            Solve(all,Addr(stage,h,e,q),q*4,edges[e],tail,penalty);
                     });
                     for(int q=1;q<=19;q++)for(int e=0;e<4;e++)
                         start[stage,h,q]+=all[Addr(stage,h,e,q)+B*Pack(63,0)]/4;
                     Console.WriteLine($"stage {stage} health {h} model {start[stage,h,19]:P2}");
                 }
             }
-            using var output=new GZipStream(File.Create(file),CompressionLevel.Optimal);
+            using var output=new GZipStream(File.Create(Filename),CompressionLevel.Optimal);
             using var writer=new BinaryWriter(output);
             writer.Write(0x60406);
             foreach(var val in all)writer.Write((ushort)Math.Clamp((int)Math.Round(val*65535),0,65535));

@@ -10,17 +10,17 @@ public static partial class Lab {
         readonly int[] dice,items;
         readonly Lazy<ushort[]> play;
         readonly bool drain;
-        internal ShopPlan(int weather,string dir){
+        internal ShopPlan(int weather,string dir,bool twin=false){
             rule=weather;
             drain=weather==40102;
             if(drain){
                 RB=211;RT=27;RH=11;RM=73;tag=0x60102;blocks=2;
                 dice=new[]{9,10,10,33,33,11};items=new[]{21,26,27};
             }else if(rule==40408){
-                RB=101;RT=15;RH=13;RM=97;tag=0x60408;blocks=6;
-                dice=new[]{9,10,10,33,38,39};items=new[]{21,28};
+                RB=101;RT=15;RH=13;RM=twin?73:97;tag=0x60408;blocks=6;
+                dice=twin?new[]{9,10,10,33,33,39}:new[]{9,10,10,33,38,39};items=new[]{21,28};
             }else throw new InvalidDataException("unexpected stage");
-            play=new Lazy<ushort[]>(()=>Load(Path.Combine(dir,$"shop-{rule}.bin.gz")));
+            play=new Lazy<ushort[]>(()=>Load(Path.Combine(dir,twin?"early-40408.bin.gz":$"shop-{rule}.bin.gz")));
         }
         ushort[] Load(string filename){
             using var src=new GZipStream(File.OpenRead(filename),CompressionMode.Decompress);
@@ -32,7 +32,7 @@ public static partial class Lab {
         }
         int Base(int hp,int target,int state=0)=>((hp*RT+target)*RM+state)*RB;
         int Pack(int mask,int hot){
-            if(drain)return Lab.Pack(mask,hot);
+            if(RM==73)return Lab.Pack(mask,hot);
             return 1+(mask&1)+2*Count(mask&6)+6*(mask>>3)+(hot>0?48:0);
         }
         void Bind(Gear g){
@@ -70,11 +70,22 @@ public static partial class Lab {
     public static void ShopPath(string dir){
         var attrition=new ShopPlan(40102,dir);
         var joyce=new ShopPlan(40408,dir);
-        ElixirPlan.Filename=Path.Combine(dir,"shop-40406.bin.gz");
+        var twinJoyce=new ShopPlan(40408,dir,true);
+        var elixir=new[]{new ElixirPlan(dir,0),new ElixirPlan(dir,1),new ElixirPlan(dir,2)};
+        GrayPlan.Filename=Path.Combine(dir,"shop-40207.bin.gz");
+        var fine=new Lazy<ushort[]>(()=>LoadRace(Path.Combine(dir,"early-40117.bin.gz"),27,53));
         OfflinePolicy=(Gear g,int rule,int bits,in Turn t,int bank,int hp,int enemy,int round,int stage,
-                       int heal,int kept,int vials,int cost,out bool roll)=>{
+                       int heal,int kept,int vials,int direct,int cost,out bool roll)=>{
+            if(rule==40117){
+                if(g.map==null)MapRace(g);
+                if(g.map==null)throw new InvalidDataException("unexpected no-emblem deck");
+                return RaceChoice(g,bits,t.hot,bank,hp,enemy,kept,out roll,fine.Value);
+            }
+            if(rule==40207)return GrayPlan.Decide(g,bits,in t,bank,hp,enemy,heal,kept,out roll);
             if(rule==40406)
-                return ElixirPlan.Decide(g,bits,in t,bank,hp,enemy,stage,vials,cost,kept,out roll);
+                return elixir[ElixirPlan.Kind(g.dice)].Decide(g,bits,in t,bank,hp,enemy,stage,vials,direct,cost,kept,out roll);
+            if(rule==40408&&Array.IndexOf(g.dice,38)<0)
+                return twinJoyce.ChooseMove(g,bits,t.hot,bank,hp,enemy,round,stage,heal,kept,out roll);
             var plan=rule==40102?attrition:rule==40408?joyce:throw new InvalidDataException("unknown weather");
             return plan.ChooseMove(g,bits,t.hot,bank,hp,enemy,round,stage,heal,kept,out roll);
         };

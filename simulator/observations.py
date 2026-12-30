@@ -60,6 +60,9 @@ EXTRA={
 }
 
 def observed(m):
+    # BV1ugUSz8EZ1 P23 00:02, 00:35, 00:45, 01:06. Purple die tiers inferred.
+    if m['id']==250148:
+        return dict(enemyCore=3,enemyLevel=2,enemyDice=[2,37,37,17,17,7],enemyItems=[30,5])
     if m['id'] in EXTRA:
         _,_,core,dice,items=EXTRA[m['id']]
         return dict(enemyCore=core,enemyDice=dice,**({'enemyItems':items} if items is not None else {}))

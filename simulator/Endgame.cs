@@ -53,21 +53,21 @@ public static partial class Lab {
         }
         return new Rolls{begin=marks.ToArray(),counts=count.ToArray(),endpoints=keys.ToArray(),draws=draws};
     }
-    static float[] OpponentDamage(Job j,int h,ref RandomStream rng){
-        var hist=new float[RH];
+    static float[] OpponentDamage(Job j,int h,ref RandomStream rng,int health){
+        var hist=new float[6500/health+1];
         var me=new Gear(1,1,j.dice,Array.Empty<int>(),1,-1);
         const int n=30000;
         var res=new Result();
         for(int a=0;a<3;a++){
             var opponent=Opponent(j,a,0);
             for(int z=0;z<n;z++){
-                var p=new Fighter(me,500*h);
+                var p=new Fighter(me,health*h);
                 var q=new Fighter(opponent,5200);
                 Act(ref q,ref p,0,0,1,false,ref rng,res,a);
-                int damage=500*h-p.hp;
+                int damage=health*h-p.hp;
                 if(p.hp<=0)continue;
                 if(damage==0){hist[0]+=1;continue;}
-                int b=Math.Min(h,Math.Max(1,(damage+250)/500));
+                int b=Math.Min(h,Math.Max(1,(damage+health/2)/health));
                 hist[b]+=1;
             }
         }
@@ -76,7 +76,10 @@ public static partial class Lab {
     }
     // Work upwards in player survival and opponent health. Empty turns can
     // self-loop, so iterate their probability contribution until stable.
-    public static void Fit(string file){
+    public static void Fit(string file,bool fine=false){
+        int health=fine?250:500,bins=fine?2:4;
+        int targets=104/bins+1,rows=6500/health+1;
+        int Index(int h,int target,int state=0)=>((h*targets+target)*RM+state)*RB;
         var opts=new JsonSerializerOptions{IncludeFields=true};
         Init(JsonSerializer.Deserialize<Tables>(Console.ReadLine(),opts));
         var job=JsonSerializer.Deserialize<Job>(Console.ReadLine(),opts);
@@ -89,21 +92,21 @@ public static partial class Lab {
             if(patterns[slot]==null)patterns[slot]=Transitions(kit,mask,hot,ref rng);
         }
         float[] val=new float[RB*RM];
-        float[] all=new float[RB*RM*RT*RH];
+        float[] all=new float[RB*RM*targets*rows];
         int full=Pack(63,0);
-        for(int h=1;h<RH;h++){
-            var damage=OpponentDamage(job,h,ref rng);
-            for(int target=1;target<RT;target++){
-                int off=Base(h,target);
-                int goal=target*4;
+        for(int h=1;h<rows;h++){
+            var damage=OpponentDamage(job,h,ref rng,health);
+            for(int target=1;target<targets;target++){
+                int off=Index(h,target);
+                int goal=target*bins;
                 for(int b=0;b<goal;b++){
                     int rem=goal-b;
-                    int upper=(rem+3)/4;
-                    int lower=Math.Max(1,rem/4);
-                    double w=(rem%4)/4.0,win=0;
+                    int upper=(rem+bins-1)/bins;
+                    int lower=Math.Max(1,rem/bins);
+                    double w=(rem%bins)/(double)bins,win=0;
                     for(int d=0;d<h;d++){
-                        float x=all[Base(h-d,lower,full)];
-                        float y=all[Base(h-d,upper,full)];
+                        float x=all[Index(h-d,lower,full)];
+                        float y=all[Index(h-d,upper,full)];
                         win+=damage[d]*(x+(y-x)*w);
                     }
                     val[b]=(float)win;
@@ -140,7 +143,7 @@ public static partial class Lab {
                 }
                 Array.Copy(val,0,all,off,RM*RB);
             }
-            Console.WriteLine($"HP {h*500}  model {all[Base(h,26,full)]:P2}");
+            Console.WriteLine($"HP {h*health}  model {all[Index(h,targets-1,full)]:P2}");
         }
         using var output=new GZipStream(File.Create(file),CompressionLevel.Optimal);
         using var writer=new BinaryWriter(output);

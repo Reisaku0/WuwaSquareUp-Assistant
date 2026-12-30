@@ -10,7 +10,10 @@ public static partial class Lab {
         Init(JsonSerializer.Deserialize<Tables>(Console.ReadLine(),opts));
         var j=JsonSerializer.Deserialize<Job>(Console.ReadLine(),opts);
         string output=Path.Combine(dir,$"shop-{j.weather}.bin.gz");
-        if(j.weather==40406)ElixirPlan.Train(j,output);
+        if(j.weather==40406)new ElixirPlan(dir,ElixirPlan.Kind(j.dice)).Train(j);
+        else if(j.weather==40207)GrayPlan.Train(j,output);
+        else if(j.weather==40408&&Array.IndexOf(j.dice,38)<0)
+            new ShopPlan(j.weather,dir,true).Fit(j,Path.Combine(dir,"early-40408.bin.gz"));
         else new ShopPlan(j.weather,dir).Fit(j,output);
     }
     sealed partial class ShopPlan {
