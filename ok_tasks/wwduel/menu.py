@@ -12,7 +12,8 @@ def button(t, f, area, label):
 
 def open_map(t):
     end = time.monotonic()+33
-    opened = False
+    last_open = 0.
+    opens = 0
     actions = 0
     while time.monotonic()<end and actions<9:
         f = shot(t)
@@ -20,9 +21,10 @@ def open_map(t):
         if view:
             return view, f
         if see.hud(f):
-            if not opened:
+            if opens<3 and time.monotonic()-last_open>3:
                 t.send_key('f1',down_time=.1,after_sleep=1.3)
-                opened = True
+                last_open = time.monotonic()
+                opens += 1
                 continue
             t.sleep(.38)
             continue
@@ -30,7 +32,8 @@ def open_map(t):
         target = None
         if '终端' in label and terminal(t,f):
             t.click(.496,.196,down_time=.09,after_sleep=1.2)
-            opened = True
+            last_open = time.monotonic()
+            opens += 1
             actions += 1
             continue
         if see.title(label):

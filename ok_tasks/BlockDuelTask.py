@@ -45,6 +45,12 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
         }.items():
             self.config_type[k] = {'type':'drop_down','options':opts}
 
+    def next_frame(self):
+        frame = super().next_frame()
+        if frame is not None and sense.session_ended(self,frame):
+            raise Paused('云鸣潮会话已结束或已在别处登录，未确认弹窗')
+        return frame
+
     def validate_config(self, key, value):
         if key=='最多对局' and (not isinstance(value,int) or not 1<=value<=64):
             return '最多对局应为 1 到 64 之间的整数'
@@ -75,6 +81,11 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
                 or difficulty not in ('自动','简单','困难')):
             raise Paused('请检查指定对手、难度和最多对局设置')
         if mode=='识别七页地图':
+            f = shot(self)
+            if sense.dialogue_icons(f) and not sense.hud(f):
+                speaker = match_name(sense.text(self,f,(.30,.706,.70,.808)))
+                if speaker:
+                    converse(self,speaker,after=True)
             menu.scan(self)
             self.info_set('阶段','地图核对结束')
             return

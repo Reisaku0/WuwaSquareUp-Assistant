@@ -73,6 +73,13 @@ def prompt(t,f):
 def _white(f, area):
     return float(np.mean(crop(f,area).min(axis=2)>195))
 
+def session_ended(t,f):
+    if min(f.shape[:2])<360 or _white(f,(.32,.428,.68,.54))<.73:
+        return False
+    message = text(t,f,(.27,.395,.74,.56))
+    return any(w in message for w in ('别处登录','其他设备登录','异地登录','账号已登出','连接已断开','时长不足','时长已用完'))
+
+
 def dialogue_icons(f):
     return all(_white(f,(x-.014,.033,x+.014,.082))>.155 for x in (.836,.886,.936))
 

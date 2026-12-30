@@ -62,12 +62,19 @@ def terminal(t,f):
 def converse(t, name, after=False):
     end=time.monotonic()+(65 if after else 35)
     last_skip=0
+    world_since=None
     known=False
     while time.monotonic()<end:
         f=shot(t)
         if after and (see.hud(f) or terminal(t,f)):
-            t.sleep(.55)
-            return
+            # The HUD may flash once before the NPC's closing dialogue.
+            if world_since is None:
+                world_since=time.monotonic()
+            if time.monotonic()-world_since>=2.25:
+                return
+            t.sleep(.34)
+            continue
+        world_since=None
         if '挑战详情' in see.text(t,f,(.005,.02,.22,.105)):
             return
         if see.dialogue_icons(f):
@@ -100,6 +107,7 @@ def approach(t, name, *, timeout=165):
     progress=time.monotonic()
     last_x=last_y=.5
     edge_count=detours=0
+    sprint_at=0.
     while time.monotonic()<end:
         f=shot(t)
         if not see.hud(f):
@@ -161,6 +169,16 @@ def approach(t, name, *, timeout=165):
             last_distance=distance
         if seen>7 and time.monotonic()-progress>32:
             raise Paused(f'{name} 可能位于不同高度或被障碍物挡住，已松开移动键')
+        # During a climb the camera swings around and repeatedly puts the
+        # target on the bottom edge. A sustained sprint clears overhangs where
+        # an ordinary jump drops back to exactly the same distance.
+        if (last_distance and last_distance>16 and abs(dx)<.205
+                and time.monotonic()-progress>5 and time.monotonic()>sprint_at
+                and (stagnant>=2 or (stagnant and marker.edge and y>.63))):
+            t.info_set('阶段',f'攀越障碍 · {name}')
+            walk(t,('w','lshift'),1.65)
+            sprint_at=time.monotonic()+5.5
+            continue
         if marker.edge:
             edge_count+=1
             if edge_count>11:
@@ -169,7 +187,7 @@ def approach(t, name, *, timeout=165):
             if abs(dx)>.078:
                 yaw=(1 if dx>0 else -1)*(650 if abs(dx)>.20 else 385)
             else:
-                yaw=round(dx*t.width*.86)
+                yaw=round(dx*1920*.86)
             turn(t,round(yaw*t.width/1920),round(pitch*t.height/1080))
             if abs(dx)<.062 and edge_count>=3:
                 f2=shot(t)
