@@ -16,7 +16,7 @@ public sealed class Job {
     public int[] hp, dice, items;
     public int id, health, rank, level, core, policy, weather, maxHot, samples, seed;
     public int scenario=-1, forceRule=-1, offset=0;
-    public bool trace,collect;
+    public bool trace,collect,timing;
     public float[] tune;
     public int[] enemyDice, enemyItems;
     public int enemyCore=0, enemyLevel=0, enemyPolicy=-1;
@@ -24,7 +24,8 @@ public sealed class Job {
 public sealed class Result {
     public int wins, turns, rolls, enemyRolls, selected, busts, hot, oneTurn, draws, lastLives;
     public int[] scenarioWins=new int[3];
-    public byte[] outcomes;
+    public int enemyTurns,settlements;
+    public byte[] outcomes,events;
     public long ticks, winningTicks, losingTicks;
     public System.Collections.Generic.List<string> trace;
 }

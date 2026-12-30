@@ -49,7 +49,7 @@ public static partial class Lab {
     static void Act(ref Fighter p,ref Fighter q,int rule,int phase,int round,bool player,
                     ref RandomStream rng,Result res,int scenario){
         Gear original=p.gear,g=original;
-        if(player)res.turns++;
+        if(player)res.turns++;else res.enemyTurns++;
         var t=new Turn{points=p.bonus+(g.Has(30)?50:0)};
         p.bonus=0;
         if(g.core==3){int pip=rng.Draw(4);t.elixir=pip==3?6:2+pip;}
@@ -117,6 +117,7 @@ public static partial class Lab {
             }
             if(q.hp<=0||p.hp<=0)break;
             if(!mv.reroll){
+                if(player)res.settlements++;
                 Hit(ref p,ref q,mv.settle,rule,phase,locked);
                 if(rule==40306&&t.taken>=3)Recover(ref p,ref q,mv.settle*3/10,rule);
                 break;
@@ -140,6 +141,8 @@ public static partial class Lab {
     static Result Run(Job j){
         Result res=new Result();
         if(j.collect)res.outcomes=new byte[j.samples];
+        // Ten little-endian counters per attempt. No input or timers are used.
+        if(j.timing)res.events=new byte[checked(j.samples*20)];
         if(j.trace){
             if(j.samples!=1)throw new ArgumentException("trace requires one sample");
             res.trace=new System.Collections.Generic.List<string>();
@@ -164,6 +167,7 @@ public static partial class Lab {
             if(rule==40104||rule==40118)Redistribute(ref me,ref enemy,rule,ref rng);
             var p=new Fighter(me,j.health);var q=new Fighter(enemy,j.hp[0]);
             int r0=res.rolls, e0=res.enemyRolls,s0=res.selected,turn0=res.turns;
+            int enemy0=res.enemyTurns,hot0=res.hot,bust0=res.busts,settle0=res.settlements;
             bool win=false;
             int round;
             for(round=1;round<=50;round++){
@@ -202,6 +206,17 @@ public static partial class Lab {
                 res.wins++;res.scenarioWins[sc]++;res.winningTicks+=ticks;
                 if(dt==1)res.oneTurn++;
             }else{res.losingTicks+=ticks;if(round>50)res.draws++;}
+            if(j.timing){
+                int offset=(sample-j.offset)*20;
+                void Record(int x){
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(
+                        res.events.AsSpan(offset,2),checked((ushort)x));
+                    offset+=2;
+                }
+                Record(win?1:0);Record(dt);Record(res.rolls-r0);Record(res.selected-s0);
+                Record(res.enemyTurns-enemy0);Record(res.enemyRolls-e0);Record(res.hot-hot0);
+                Record(res.busts-bust0);Record(res.settlements-settle0);Record(q.stage);
+            }
             res.lastLives+=q.stage;
         }
         return res;

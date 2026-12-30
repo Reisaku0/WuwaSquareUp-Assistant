@@ -3,6 +3,7 @@ from engine import *
 from wwduel.plan import NOTES, LABELS
 from wwduel.rivals import match_name
 import argparse
+from tempo import display as show_elapsed
 
 PLAN=json.loads((HERE.parent/'ok_tasks/wwduel/strategy.json').read_text('utf8'))
 ALL=PLAN['battles']
@@ -33,7 +34,8 @@ def lookup(value,mode=''):
 def heading():
     print('方块对决 · 离线推演    只读本地策略库，不连接客户端')
     print(f"每个候选的独立复验为 {PLAN['samples']:,} 局。百分比是模型估计，未计识别、寻路和延迟。")
-    print('首胜路线按进度跳过已完成项。困难获胜可以同时取得简单奖励。')
+    print('输入“耗时”比较全程，输入“难度”逐人比较。输入“满奖路线”“七套路线”“七套全任务路线”或“计时参数”查看明细。')
+    print('下方为原首胜路线。困难获胜可以同时取得简单奖励。')
     print('输入“前置”比较机械师挑战时机和四场新方案，输入“布兰登 前置 复盘”可逐掷查看。')
     print('输入“商店”对比五场兑换方案，输入“布兰登 商店 模拟”可复测。输入“六场”查看原路线的首战与重试。')
     relevant=[r for r in ORDER if r['rank']>=4]
@@ -245,6 +247,7 @@ def main():
     ap.add_argument('--custom',help='自选配装的本地 JSON')
     ap.add_argument('--list',action='store_true')
     opt=ap.parse_args()
+    if opt.target and show_elapsed(opt.target,PLAN['version'],opt.samples,opt.seed):return
     if opt.variant:opt.early=True
     if sum(map(bool,(opt.shop,opt.early,opt.special,opt.custom)))>1:ap.error('前置、商店、单场和自选配装只能选择一种')
     if opt.target=='前置' or (opt.early and not opt.target):
@@ -277,6 +280,7 @@ def main():
         try:cmd=input('输入序号或姓名查看策略，加「复盘」看逐掷记录，加「模拟」跑3000局，回车退出  ').strip()
         except (KeyboardInterrupt,EOFError):break
         if not cmd:break
+        if show_elapsed(cmd,PLAN['version']):continue
         if cmd=='六场':
             focus_results()
             continue
