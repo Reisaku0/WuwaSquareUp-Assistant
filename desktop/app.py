@@ -1,0 +1,588 @@
+"""Qt desktop shell. Game input stays in a separate, cancellable child process."""
+import ctypes
+import json
+import os
+import platform
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import zipfile
+from collections import deque
+from datetime import datetime
+from queue import Empty,Queue
+from threading import Thread
+
+from PySide6.QtCore import QEvent,QObject,QTimer,QUrl,Qt,Signal,Slot,QSettings
+from PySide6.QtGui import QColor,QDesktopServices,QIcon
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWebEngineCore import QWebEnginePage,QWebEngineSettings
+from PySide6.QtWidgets import QApplication,QFileDialog,QMainWindow,QMenu,QMessageBox,QSystemTrayIcon
+
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parent
+UI=HERE/'ui/index.html'
+PANEL=HERE/'ui/panel.html'
+HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
+LOGDIR=HOME/'logs'
+APP_NAME='掷个大的！'
+VERSION='v1.2.1'
+GOALS={'fast':'快速拿满奖励','clear':'全图首胜','all':'全部任务','table':'只打牌'}
+RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
+          '@retained page':'奖励已领，未确认回到大世界。云游戏窗口已保留。',
+          '@retained stopped':'已交还操作，请自行关闭云游戏。',
+          '@retained failed':'已停止操作，云游戏窗口已保留。'}
+PROBES=['core','policy','vision','browser']
+GAME={'对手','开局','特殊效果','当前决策','战况','首胜进度','地图识别','推荐','打法','配装','策略来源','追踪','带路','复盘','秘藏','胜场','负场','进度','重试','剩余任务','大厅','对话','领奖','路线'}
+REDIRECT={'okww':'https://github.com/ok-oldking/ok-wuthering-waves','okscript':'https://github.com/ok-oldking/ok-script'}
+LINKS={'license':HERE/'notices/THIRD_PARTY_NOTICES.txt','source':ROOT/'source.zip'}
+LOCAL_PY=ROOT/'engine/python/python.exe'
+
+
+def scrub(text):
+    text=re.sub(r'\x1b\[[0-9;]*m','',str(text))
+    text=re.sub(r'https?://\S+|[a-zA-Z]:[\\/].*','[已隐去]',text)
+    text=re.sub(r'(?i)(?:uid|user_id|特征码|cookie|token|手机号|密码|验证码)\s*[:=：]?\s*\S+','[已隐去]',text)
+    return re.sub(r'\d{7,}|[\w.+-]+@[\w.-]+','[已隐去]',text).strip()[:400]
+
+
+class LocalPage(QWebEnginePage):
+    def __init__(self,parent,document=UI):
+        super().__init__(parent)
+        self.document=document
+        self.setBackgroundColor(QColor('#15100e'))
+
+    def acceptNavigationRequest(self,url,kind,main):
+        return main and url.isLocalFile() and Path(url.toLocalFile()).resolve()==self.document
+
+
+class PanelBridge(QObject):
+    """Window controls and one request to hand over navigation."""
+    message=Signal(str)
+    guide=Signal()
+
+    def __init__(self,window):
+        super().__init__(window)
+        self.win=window
+        self.ready=False
+        self.backlog=[]
+
+    def post(self,**values):
+        data=json.dumps(values,ensure_ascii=False)
+        if self.ready:
+            self.message.emit(data)
+        else:
+            self.backlog.append(data)
+
+    @Slot(str)
+    def action(self,name):
+        if name=='ready':
+            self.ready=True
+            for data in self.backlog:
+                self.message.emit(data)
+            self.backlog.clear()
+        elif name=='hide':
+            self.win.collapse()
+        elif name=='guide':
+            self.guide.emit()
+        elif name=='pin':
+            self.win.pinned=not self.win.pinned
+            self.win.setWindowFlag(Qt.WindowStaysOnTopHint,self.win.pinned)
+            self.win.show()
+            self.post(pinned=self.win.pinned)
+        elif name=='move':
+            self.win.windowHandle().startSystemMove()
+        elif name=='resize':
+            self.win.windowHandle().startSystemResize(Qt.RightEdge|Qt.BottomEdge)
+
+
+class LivePanel(QMainWindow):
+    def __init__(self,main,settings):
+        super().__init__()
+        self.settings=settings
+        self.setWindowTitle('实时战报 · '+APP_NAME)
+        self.setWindowIcon(QIcon(str(HERE/'icon.ico')))
+        self.setWindowFlags(Qt.Window|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.pinned=True
+        self.setMinimumSize(328,484)
+        bounds=QApplication.primaryScreen().availableGeometry()
+        self.resize(min(406,max(344,bounds.width()//5)),min(844,bounds.height()-52))
+        self.move(bounds.right()-self.width()-16,bounds.center().y()-self.height()//2)
+        self.view=QWebEngineView(self)
+        self.view.setContextMenuPolicy(Qt.NoContextMenu)
+        self.setCentralWidget(self.view)
+        self.page=LocalPage(self.view,PANEL)
+        self.view.setPage(self.page)
+        self.page.settings().setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls,False)
+        self.channel=QWebChannel(self)
+        self.bridge=PanelBridge(self)
+        self.channel.registerObject('panel',self.bridge)
+        self.page.setWebChannel(self.channel)
+        self.page.load(QUrl.fromLocalFile(str(PANEL)))
+        self.menu=QMenu(self)
+        self.menu.addAction('显示战报',self.restore)
+        self.menu.addAction('打开主窗口',main.bring_up)
+        self.tray=QSystemTrayIcon(self.windowIcon(),self)
+        self.tray.setToolTip(APP_NAME+' · 点一下显示或收起战报')
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self.toggle)
+        self.tray.messageClicked.connect(self.restore)
+
+    def begin(self,goal,started=None):
+        self.bridge.post(reset=True,goal=goal,started=started or int(time.time()*1000),
+                         pinned=self.pinned,mode='running')
+        self.tray.show()
+        self.show()
+
+    def collapse(self):
+        self.hide()
+        # Windows 默认把新图标收进任务栏的小箭头里，第一次告诉玩家去哪找。
+        if not self.settings.value('tray_told',False,bool):
+            self.settings.setValue('tray_told',True)
+            self.alert('战报收在这里了','点一下这个图标就回来，任务照常运行。')
+
+    def restore(self):
+        self.setWindowState(self.windowState()&~Qt.WindowMinimized)
+        self.show()
+        self.raise_()
+
+    def toggle(self,reason):
+        if reason==QSystemTrayIcon.Trigger:
+            self.collapse() if self.isVisible() and not self.isMinimized() else self.restore()
+
+    def alert(self,title,text):
+        if not self.isVisible():
+            self.tray.showMessage(title,text,self.windowIcon(),8000)
+
+
+class Engine(QObject):
+    message=Signal(str)
+
+    def __init__(self,window):
+        super().__init__(window)
+        LOGDIR.mkdir(parents=True,exist_ok=True)
+        self.win=window
+        self.queue=Queue()
+        self.history=deque(maxlen=250)
+        self.pending=[]
+        self.panel=None
+        self.file=LOGDIR/(datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.log')
+        self.settings=QSettings(str(HOME/'desktop.ini'),QSettings.IniFormat)
+        choice=self.settings.value('route','fast')
+        self.state=dict(mode='checking',goal=choice if choice in GOALS else 'fast',
+                        checks={},wins=0,defeats=0,hint='载入任务与识别组件',percent=-1,phase='')
+        self.proc=None
+        self.retained=None
+        self.current=''
+        self.closed=False
+        self.bound=False
+        self.verified=False
+        self.stopping=False
+        self.issue=''
+        self.retry_at=0.
+        self.crashes=self.win_offset=self.defeat_offset=self.game_count=0
+        self.remaining=96
+        self.timer=QTimer(self)
+        self.timer.setInterval(130)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start()
+
+    def send(self,**kwargs):
+        if self.bound:
+            self.message.emit(json.dumps(kwargs,ensure_ascii=False))
+
+    def note(self,tag,text,kind='normal'):
+        row=dict(time=time.strftime('%H:%M:%S'),tag=tag,text=scrub(text),kind=kind)
+        self.pending.append(row)
+        self.history.append(row)
+        try:
+            with self.file.open('a',encoding='utf-8') as fp:
+                fp.write(f"{row['time']}  {tag}  {row['text']}\n")
+        except OSError:
+            self.send(toast='日志目录写入失败，当前记录仅保留在窗口中。')
+
+    def flush(self):
+        self.send(state=self.state,logs=self.pending)
+        if self.panel and self.state['mode'] not in ('checking','ready','broken'):
+            self.panel.bridge.post(mode=self.state['mode'],logs=self.pending,retained=self.state.get('retained'))
+        self.pending=[]
+
+    def export(self):
+        filename=APP_NAME+'-诊断-'+time.strftime('%Y%m%d-%H%M%S')+'.zip'
+        path,_=QFileDialog.getSaveFileName(self.win,'导出诊断包',str(LOGDIR/filename),'ZIP 文件 (*.zip)')
+        if not path:
+            return
+        try:
+            self.report(Path(path))
+            self.send(toast='诊断包已保存到本机。')
+        except (OSError,ValueError):
+            self.send(toast='保存失败，请换一个可写位置。')
+
+    def report(self,target):
+        if target.suffix.lower()!='.zip':
+            raise ValueError('invalid target')
+        meta={'version':VERSION,'os':platform.win32_ver()[1],'python':platform.python_version(),
+              'route':self.state['goal'],'mode':self.state['mode'],'checks':self.state['checks']}
+        with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as report:
+            report.writestr('diagnosis.json',json.dumps(meta,ensure_ascii=False,indent=2))
+            report.writestr('events.log','\n'.join(r['time']+' '+r['tag']+' '+scrub(r['text']) for r in self.history))
+
+    @Slot(str)
+    def command(self,action):
+        if action=='ready':
+            self.bound=True
+            self.send(state=self.state,version=VERSION,logs=list(self.history),maximized=self.win.isMaximized())
+            if not self.current:
+                self.launch('check')
+        elif action.startswith('window.'):
+            self.win.window_action(action[7:])
+        elif action=='export':
+            self.export()
+        elif action=='panel' and self.panel:
+            self.panel.restore()
+        elif action in LINKS:
+            if not LINKS[action].exists() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(LINKS[action]))):
+                self.send(toast='未能打开本地文件，请检查程序目录。')
+        elif action in REDIRECT:
+            QDesktopServices.openUrl(QUrl(REDIRECT[action]))
+        elif action in ('stop','quit'):
+            self.closed=action=='quit'
+            self.stop()
+        elif action=='diagnose' and not self.proc and not self.retry_at:
+            self.launch('diagnose')
+        elif action.startswith(('choose.','start.')) and action.split('.',1)[1] in GOALS and self.current not in GOALS:
+            goal=action.split('.',1)[1]
+            if goal!=self.state['goal'] and self.verified:
+                self.state.update(mode='ready',phase='',hint='',wins=0,defeats=0)
+                self.state.pop('retained',None)
+            self.state['goal']=goal
+            self.settings.setValue('route',goal)
+            if action.startswith('choose.'):
+                self.send(state=self.state)
+            if action.startswith('start.') and not self.proc and self.verified:
+                self.launch(goal)
+
+    # 战报窗口在运行中才接上这个方法。没有 @Slot 时 PySide 会改动已注册对象的信号表，主窗口从此收不到更新。
+    @Slot()
+    def toggle_guide(self):
+        if not self.proc or self.current not in GOALS or self.current=='table' or self.stopping or self.closed:
+            return
+        try:
+            self.proc.stdin.write(b'guide\n')
+            self.proc.stdin.flush()
+        except (OSError,ValueError):
+            self.note('提示','带路请求未送达，请等待战报确认','warn')
+            self.flush()
+
+    def launch(self,mode):
+        if self.proc or self.retry_at:
+            return
+        if mode in GOALS and self.retained:
+            if self.retained.poll() is None:
+                self.send(toast='请先关闭上次的云游戏窗口，再启动新任务。')
+                return
+            self.retained=None
+        self.crashes=self.win_offset=self.defeat_offset=0
+        self.remaining=96
+        self.issue=''
+        self.stopping=False
+        self.current=mode
+        self.state.pop('retained',None)
+        self.state.update(percent=-1,phase='')
+        if mode in GOALS:
+            if self.panel is None:
+                self.panel=LivePanel(self.win,self.settings)
+                self.panel.bridge.guide.connect(self.toggle_guide)
+            self.panel.begin(mode)
+            hint='打开专用浏览器，等待手动开局' if mode=='table' else '打开专用浏览器并核对游戏进度'
+            self.state.update(mode='running',wins=0,defeats=0,phase='正在启动',hint=hint)
+            self.note('路线','开始 · '+GOALS[mode],'game')
+        else:
+            self.verified=False
+            self.state.update(mode='checking',checks={},hint='校验本地依赖和任务数据')
+            self.note('自检','正在检查任务、计算服务、识别和专用浏览器')
+        self.flush()
+        self.spawn_worker(mode)
+
+    def spawn_worker(self,mode):
+        self.game_count=0
+        command=[str(LOCAL_PY),'-I','-B','-u','-X','utf8',str(HERE/'worker.py'),mode]
+        env=dict(os.environ,DUEL_WORKER_PIPE='1',PYTHONUTF8='1',
+                 DUEL_REMAINING_GAMES=str(self.remaining))
+        try:
+            self.proc=subprocess.Popen(command,cwd=HOME,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError:
+            self.issue='内置运行环境不可用，请关闭窗口并重新打开程序以修复。'
+            self.finish(1)
+            return
+        def read(p):
+            retained=False
+            try:
+                with p.stdout:
+                    for raw in p.stdout:
+                        if retained:
+                            continue
+                        line=raw.decode('utf8','replace').strip()
+                        retained=mode in GOALS and line in RETAINED
+                        self.queue.put(line)
+            finally:
+                # The task already finished at handoff. Closing Chrome later
+                # must not finish another worker or trigger crash recovery.
+                code=p.wait()
+                if not retained:
+                    self.queue.put(code)
+        Thread(target=read,args=(self.proc,),daemon=True).start()
+
+    def stop(self):
+        if self.retry_at:
+            self.retry_at=0.
+            self.stopping=True
+            self.finish(1)
+            return
+        if not self.proc:
+            if self.closed:
+                self.win.close()
+            return
+        if self.stopping:
+            return
+        self.stopping=True
+        self.state.update(mode='stopping',hint='正在交还操作' if self.current=='table' else '正在释放按键和关闭专用窗口')
+        self.note('控制','已请求停止')
+        self.flush()
+        try:
+            self.proc.stdin.write(b'stop\n')
+            self.proc.stdin.flush()
+        except (OSError,ValueError):
+            pass
+
+    def parse(self,line):
+        if not line:
+            return
+        if line.startswith('@used '):
+            used=line[6:]
+            if used.isdecimal() and self.game_count<=int(used)<=self.remaining:
+                self.game_count=int(used)
+            else:
+                self.game_count=self.remaining
+                self.note('异常','本次局数记录异常，已关闭崩溃重启','warn')
+            return
+        if line.startswith('@check '):
+            key,value=json.loads(line[7:])
+            if key in PROBES:
+                self.state['checks'][key]=value
+                self.state.update(hint={'core':'正在启动本地计算服务','policy':'正在测试文字识别',
+                    'vision':'正在校验专用 Chrome','browser':'环境检查完成'}[key],percent=-1)
+                self.note('自检',value)
+            return
+        if self.current not in GOALS:
+            match=re.search(r'\|\s*(\d{1,3})% of',line)
+            if match:
+                pct=min(100,int(match[1]))
+                self.state.update(hint=f'正在安装浏览器组件 · {pct}%',percent=pct)
+                return
+        row=re.fullmatch(r'([\u4e00-\u9fff]{2,6})\s{2,}(.+)',line)
+        if not row:
+            return
+        tag,text=row.groups()
+        if tag=='控制':
+            self.stopping=True
+            return
+        if tag not in GAME|{'阶段','提示','异常'}:
+            return
+        if tag in ('胜场','负场') and text.isdigit():
+            text=str((self.win_offset if tag=='胜场' else self.defeat_offset)+int(text))
+            self.crashes=0
+            self.state['wins' if tag=='胜场' else 'defeats']=int(text)
+        text=scrub(text)
+        issue=tag=='异常' or any(w in text for w in ('暂停','超时','未能','无法','失败','错误','损坏','未操作','未确认','不完整'))
+        if issue or tag=='提示':
+            self.issue=text
+        self.note(tag,text,'warn' if issue else 'game' if tag in GAME else 'normal')
+        if self.stopping:
+            return
+        if tag=='带路' and text.startswith('手动 · '):
+            self.state.update(phase='手动带路',hint='请靠近'+text.split(' · ',1)[1]+'，识别到挑战提示后自动继续。按 F9 恢复自动。')
+        elif tag in ('阶段','提示','异常','进度','对手','追踪','开局','配装','复盘','秘藏','重试','地图识别'):
+            self.state['hint']=text
+            if self.current in GOALS:
+                self.state['phase']='等待登录' if '请在专用 Chrome' in text else '运行中 · '+GOALS[self.current]
+                if self.state['phase']=='等待登录':
+                    self.panel.alert('请登录云鸣潮','登录后请自行选择对手并开局。' if self.current=='table' else '在弹出的浏览器里登录，之后全自动。')
+
+    def finish(self,code,retained=None):
+        if retained:
+            self.retained=self.proc
+            self.state['retained']=retained.split()[1]
+            self.stopping=retained=='@retained stopped'
+        if self.proc:
+            self.proc.stdin.close()
+        self.proc=None
+        checking=self.current not in GOALS
+        # A native DLL crash skips the Python recovery loop. Normal exits,
+        # activation failures, cancellation and safety stops never retry here.
+        if (not checking and self.current!='table' and not self.stopping and not self.closed
+                and (code & 0xffffffff) in (0xc0000005,0xc0000374,0xc0000409,0xc00000fd)
+                and self.game_count<self.remaining):
+            self.remaining-=self.game_count
+            self.win_offset=self.state['wins']
+            self.defeat_offset=self.state['defeats']
+            delay=(5,20,60,120)[min(self.crashes,3)]
+            self.crashes+=1
+            self.retry_at=time.monotonic()+delay
+            hint=f'运行进程意外中断，{delay} 秒后重连并核对进度'
+            self.state.update(hint=hint,phase='自动恢复')
+            self.note('重试',hint,'warn')
+            self.flush()
+            return
+        self.current=''
+        s=self.state
+        s['percent']=-1
+        if self.stopping or (not checking and s['goal']=='table' and code==0):
+            s.update(mode='stopped',hint=RETAINED.get(retained,'进度以游戏内记录为准，下次运行时会重新核对。'))
+            self.note('控制','任务已停止')
+        elif checking:
+            self.verified=code==0 and len(s['checks'])==len(PROBES)
+            if self.verified:
+                s.update(mode='ready',hint='专用浏览器已就绪，开始后将自动核对进度。')
+                self.note('自检','所有检查均已通过')
+            else:
+                reason=self.issue or f'检查进程异常结束（{code}），请重新打开程序修复。'
+                s.update(mode='broken',hint=reason)
+                self.note('异常',reason,'warn')
+        elif code==0:
+            s.update(mode='complete',hint=RETAINED.get(retained,'任务和奖励均已核实。'))
+            self.note('任务','已完成 · '+GOALS[s['goal']])
+            self.panel.alert(GOALS[s['goal']]+' · 已完成',s['hint'])
+        else:
+            reason=self.issue or RETAINED.get(retained) or f'任务未完成（{code}），可在「遇到问题」里重新检查。'
+            s.update(mode='failed',hint=reason)
+            self.note('暂停',reason,'warn')
+            self.panel.alert('任务停下来了','点一下看看原因。')
+        self.flush()
+        if self.closed:
+            self.win.close()
+
+    def tick(self):
+        if self.retry_at:
+            if ctypes.windll.user32.GetAsyncKeyState(0x77)&0x8000:
+                self.stop()
+            elif time.monotonic()>=self.retry_at:
+                self.retry_at=0.
+                self.state.update(hint='重新连接专用浏览器')
+                self.flush()
+                self.spawn_worker(self.current)
+            return
+        changed=False
+        for _ in range(60):
+            try:
+                row=self.queue.get_nowait()
+            except Empty:
+                break
+            if isinstance(row,int):
+                self.finish(row)
+                return
+            if self.current in GOALS and row in RETAINED:
+                self.finish(1 if row=='@retained failed' else 0,row)
+                return
+            self.parse(row)
+            changed=True
+        if changed:
+            self.flush()
+
+
+class Window(QMainWindow):
+    EDGES={'n':Qt.TopEdge,'s':Qt.BottomEdge,'w':Qt.LeftEdge,'e':Qt.RightEdge,
+           'nw':Qt.TopEdge|Qt.LeftEdge,'ne':Qt.TopEdge|Qt.RightEdge,
+           'sw':Qt.BottomEdge|Qt.LeftEdge,'se':Qt.BottomEdge|Qt.RightEdge}
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.Window|Qt.FramelessWindowHint|Qt.WindowSystemMenuHint|
+                            Qt.WindowMinMaxButtonsHint|Qt.WindowCloseButtonHint)
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(QIcon(str(HERE/'icon.ico')))
+        screen=QApplication.primaryScreen().availableGeometry()
+        self.setMinimumSize(820,540)
+        self.resize(min(1100,screen.width()-50),min(842,screen.height()-58))
+        self.move(screen.center()-self.rect().center())
+        self.view=QWebEngineView(self)
+        self.setCentralWidget(self.view)
+        self.view.setContextMenuPolicy(Qt.NoContextMenu)
+        self.page=LocalPage(self.view)
+        self.view.setPage(self.page)
+        self.page.settings().setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls,False)
+        self.channel=QWebChannel(self)
+        self.engine=Engine(self)
+        self.channel.registerObject('desktop',self.engine)
+        self.page.setWebChannel(self.channel)
+        self.page.load(QUrl.fromLocalFile(str(UI)))
+
+    def window_action(self,action):
+        if action=='close':
+            self.close()  # Always go through closeEvent, including during a run.
+        elif action=='minimize':
+            self.showMinimized()
+        elif action=='maximize':
+            self.showNormal() if self.isMaximized() else self.showMaximized()
+        elif action=='move':
+            self.windowHandle().startSystemMove()
+        elif action in self.EDGES and not self.isMaximized():
+            self.windowHandle().startSystemResize(self.EDGES[action])
+
+    def changeEvent(self,event):
+        super().changeEvent(event)
+        if event.type()==QEvent.WindowStateChange and hasattr(self,'engine'):
+            self.engine.send(maximized=self.isMaximized())
+
+    def bring_up(self):
+        self.setWindowState(self.windowState()&~Qt.WindowMinimized)
+        self.show()
+        self.activateWindow()
+
+    def closeEvent(self,event):
+        engine=self.engine
+        if engine.proc or engine.retry_at:
+            event.ignore()
+            if engine.current in GOALS:
+                engine.send(close=True)
+            else:
+                engine.closed=True
+                engine.stop()
+        else:
+            if engine.panel:
+                engine.panel.tray.hide()
+                engine.panel.close()
+            event.accept()
+
+
+def main():
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('WuwaBlockDuel.Desktop')
+    app=QApplication(sys.argv)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setWindowIcon(QIcon(str(HERE/'icon.ico')))
+    kernel=ctypes.windll.kernel32
+    kernel.CreateMutexW.restype=ctypes.c_void_p
+    mutex=kernel.CreateMutexW(None,False,'Local\\WuwaBlockDuel.Desktop')
+    if mutex and kernel.GetLastError()==183:
+        # The previous release may still own the shared single-instance mutex.
+        find=ctypes.windll.user32.FindWindowW
+        hwnd=find(None,APP_NAME) or find(None,'方块对决助手')
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(hwnd,9)
+            ctypes.windll.user32.SetForegroundWindow(hwnd)
+        return 0
+    try:
+        window=Window()
+        window.show()
+    except (OSError,RuntimeError) as exc:
+        QMessageBox.critical(None,APP_NAME,'无法准备程序，请检查当前用户目录的可写权限。')
+        return 1
+    return app.exec()
+
+
+if __name__=='__main__':
+    sys.exit(main())

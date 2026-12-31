@@ -14,7 +14,7 @@ const portraits={
   曼弗雷德:'039',
 };
 const badges={命运:1,深岩:2,灵药:3,共舞:4,聚响:5,热焰:6,不夜:7};
-let host,goal='fast',start,mode,rival='',health,distance,canGuide=false,leftover=false;
+let host,goal='fast',start,mode,rival='',health,distance,canGuide=false;
 let events=[],wins=0,defeats=0,badge=0,problem='',renderPending=false;
 function clock(){if(start&&mode==='running')put('elapsed',elapsed(start))}
 // 战果列表：放得下几条就显示几条，不留半截字。
@@ -67,6 +67,8 @@ function opponent(name,level=''){
   node('plate').toggleAttribute('data-long',(name||'').length>8);
 }
 function progress(n){
+  node('progress').closest('.progress').hidden=node('bar').parentElement.hidden=goal==='table';
+  if(goal==='table')return;
   const total=goalSize(goal);
   put('progress',n==null?'核对中':n+' / '+total);
   put('unit',n==null?'':goalUnit(goal));
@@ -124,7 +126,7 @@ function decision(text){
     const bar=node('gauge');
     bar.hidden=false;
     bar.toggleAttribute('data-full',gap<=0);
-    bar.setAttribute('aria-label','本轮伤害 '+damage+'，对手生命 '+health.enemy);
+    bar.setAttribute('aria-label','预计伤害 '+damage+'，对手生命 '+health.enemy);
     bar.firstElementChild.style.width=Math.max(0,Math.min(1,damage/health.enemy))*100+'%';
   }
   put('detail',reroll?(all?'六颗全用上了，再投六颗':gap>0?'还差 '+gap+'\u00a0点':'再投一次'):gap!==null&&gap<=0?'伤害够了，收手':'先收下，防止空掷');
@@ -154,7 +156,6 @@ function record(row){
     if(tag==='胜场')wins=Number(text);else defeats=Number(text);
     renderRecord(wins,defeats);
   }
-  if(text.includes('退出状态'))leftover=true;
   if(tag==='暂停'||tag==='异常')problem=text.replace(/^已暂停 · /,'');
   if(tag==='战况'){
     const hp=text.match(/^我方 (\d+) · 对手 (\d+)$/);
@@ -171,7 +172,8 @@ function record(row){
     health=null;
     board(step.action,step.detail,{view:'result',tone:step.won?'win':'lose'});
     image('emblem',badge?'badge'+badge:'stash');
-    note(time,(step.won?'击败':step.lost?'输给':'打完')+step.name,step.seconds,step.won?'win':'lose');
+    const title=step.name==='本局'?(step.won?'本局获胜':'本局落败'):(step.won?'击败':step.lost?'输给':'打完')+step.name;
+    note(time,title,step.seconds,step.won?'win':'lose');
   }else board(step.action,step.detail,{tone:step.kind==='need'?'need':''});
   if(tag==='重试'&&/重连/.test(step.action))note(time,'云端断开，自动重连','','warn');
   if(tag==='领奖')note(time,text.includes('秘藏')?'领到秘藏奖励':'领到任务点数','','win');
@@ -180,7 +182,7 @@ function receive(json){
   const event=JSON.parse(json);
   if(event.reset){
     start=event.started;goal=event.goal;mode='running';
-    events=[];problem='';wins=defeats=badge=0;canGuide=leftover=false;
+    events=[];problem='';wins=defeats=badge=0;canGuide=false;
     document.body.dataset.mode=mode;put('status',modes[mode]);
     renderRecord();opponent('');progress();redraw();clock();
     board('正在打开云鸣潮');
@@ -192,13 +194,20 @@ function receive(json){
   mode=event.mode;
   document.body.dataset.mode=mode;
   put('status',modes[mode]);
+  node('stopKey').hidden=mode!=='running';
+  put('footerHint',mode==='running'?'停止任务':event.retained?'请自行关闭云游戏':'');
   if(mode!=='running')canGuide=false;
   if(mode==='stopping')board('正在停止','马上就好');
-  if(mode==='stopped')board('已停止','下次开始会接着打');
-  if(mode==='failed')board(...advise(problem,'主窗口的「继续」'),{tone:'bad'});
+  if(mode==='stopped')board('已停止',goal==='table'?'已交还操作':'下次开始会接着打');
+  if(mode==='failed'){
+    if(event.retained==='failed')board('已停止操作','请查看主窗口的运行记录',{tone:'bad'});
+    else board(...advise(problem,goal==='table'?'主窗口的「开始」':'主窗口的「继续」'),{tone:'bad'});
+  }
   if(mode==='complete'){
     opponent('');progress(goalSize(goal));
-    board('已完成',leftover?'云游戏可能没退出，请看一眼':'奖励都领好了',{view:'result',tone:'win'});
+    const world=event.retained==='world',page=event.retained==='page';
+    board(world||page?'奖励已领':'已完成',
+      world?'已回到大世界':page?'未确认返回大世界':'奖励都领好了',{view:'result',tone:'win'});
     image('emblem','stash');
   }
 }

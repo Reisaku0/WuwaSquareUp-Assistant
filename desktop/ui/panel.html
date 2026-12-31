@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; script-src 'self' qrc:; base-uri 'none'; form-action 'none'">
-  <title>实时战报 · 方块对决助手</title>
+  <title>实时战报 · 掷个大的！</title>
+  <link rel="icon" href="mark.png" type="image/png">
   <link rel="stylesheet" href="panel.css">
   <script src="record.js" defer></script>
   <script src="panel.js" defer></script>
 </head>
 <body data-mode="running">
   <header id="drag">
-    <strong class="brand"><img src="mark.svg" alt="" draggable="false">方块对决助手</strong>
+    <strong class="brand"><img src="mark.png" alt="" draggable="false">掷个大的！</strong>
     <span class="state"><i aria-hidden="true"></i><span id="status" role="status">连接中</span></span>
     <button id="pin" aria-label="窗口置顶" aria-pressed="true" title="窗口置顶">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6m-5 0-1 8-3 3v1h12v-1l-3-3-1-8M12 15v6"/></svg>
@@ -34,7 +35,7 @@
       <div id="hand" hidden></div>
       <div id="numbers" hidden>
         <div>我方生命<strong id="player"></strong></div>
-        <div>本轮伤害<strong id="score"></strong></div>
+        <div>预计伤害<strong id="score"></strong></div>
         <div>对手生命<strong id="enemy"></strong></div>
       </div>
       <div id="gauge" hidden role="img"><div></div></div>
@@ -43,18 +44,18 @@
     </section>
     <section class="stats" aria-label="战绩和进度">
       <div class="metrics">
-        <div>本次战绩<span class="value"><b id="wins">0</b>胜<b id="defeats">0</b>负</span></div>
+        <div><span id="total">本次 0&nbsp;场</span><span class="value"><b id="wins">0</b>胜<b id="defeats">0</b>负</span></div>
         <div>胜率<span class="value"><b id="rate">—</b></span></div>
         <div>用时<span class="value"><b id="elapsed">00:00</b></span></div>
       </div>
-      <div class="progress"><span>总进度</span><span><b id="progress">—</b><span id="unit"></span></span></div>
+      <div class="progress"><span id="progressLabel">已击败</span><span><b id="progress">—</b><span id="unit"></span></span></div>
       <div class="track" aria-hidden="true"><div id="bar"></div></div>
     </section>
     <section id="feed" aria-label="最近战果"></section>
   </main>
   <footer>
     <span>基于 OK-WW 二次开发</span>
-    <span class="shortcut"><kbd>F8</kbd>停止任务</span>
+    <span class="shortcut"><kbd id="stopKey">F8</kbd><span id="footerHint">停止任务</span></span>
     <button id="resize" aria-label="调整窗口大小" title="调整窗口大小">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20 20 6m-7 14 7-7m-1 7 1-1"/></svg>
     </button>

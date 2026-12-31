@@ -1,8 +1,10 @@
 'use strict';
 // 两个窗口共用：战绩、总进度，以及把任务日志翻成一句玩家看得懂的话。
-const goals={fast:'快速拿满奖励',clear:'全图首胜',all:'全部任务'};
+const goals={fast:'快速拿满奖励',clear:'全图首胜',all:'全部任务',table:'只打牌'};
 function renderRecord(wins=0,defeats=0){
   const total=wins+defeats;
+  document.getElementById('total').textContent='本次 '+total+'\u00a0场';
+  document.getElementById('progressLabel').textContent=goal==='fast'?'已击败':'已通关';
   document.getElementById('wins').textContent=wins;
   document.getElementById('defeats').textContent=defeats;
   document.getElementById('rate').textContent=total?Math.round(1000*wins/total)/10+'%':'—';
@@ -14,6 +16,7 @@ function elapsed(since){
 const goalSize=goal=>goal==='fast'?43:64;
 const goalUnit=goal=>goal==='fast'?'位对手':'个难度';
 function readProgress({tag,text},goal){
+  if(goal==='table')return null;
   const m=/^(首胜进度|地图识别)$/.test(tag)&&text.match(/(\d+)\s*\/\s*43.*?(\d+)\s*\/\s*64/);
   return m?Number(m[goal==='fast'?1:2]):null;
 }
@@ -27,6 +30,7 @@ const troubles=[
   [/已离开|Chrome 已关闭/,'浏览器被关掉了','点「继续」会重新打开，接着打。'],
   [/对局预算/,'这次先打到这里','已经打满 96 局，点「继续」接着打。'],
   [/下载未完成|安装不完整|组件(大小|校验)|文件校验失败|PyPI/,'浏览器没下载好','检查网络和磁盘空间，再点「继续」。'],
+  [/专用云游戏窗口仍在运行/,'云游戏窗口还开着','请先关闭上次的云游戏窗口，再点「继续」。'],
   [/重复启动|已在运行/,'好像已经开了一个','关掉其他助手和它打开的浏览器，再点「继续」。'],
   [/任务记录/,'存不了打到哪了','检查磁盘空间，再点「继续」。'],
   [/缺少|损坏|不完整|组件|版本|依赖|目录|内置|检查未通过|解码检查|异常结束|PowerShell|热键/,'程序文件有缺损','关掉助手再重新打开，会自动修好。'],
@@ -77,17 +81,25 @@ function explain({tag,text}){
       const m=text.match(/^(.+?) · (\d+) 轮 .*?对局 (\d+) 秒 · (.+)$/);
       return m&&{kind:'result',won:m[4]==='胜',lost:m[4]==='负',name:m[1],
         action:m[4]==='胜'?'胜利':m[4]==='负'?'落败':'打完了',seconds:m[3]+'\u00a0秒',
-        detail:m[4]==='胜'?m[2]+' 轮，用时 '+m[3]+' 秒':m[4]==='负'?'会自动再打':'正在核对输赢'};
+        detail:m[4]==='胜'||goal==='table'?m[2]+' 轮，用时 '+m[3]+' 秒':m[4]==='负'?'会自动再打':'正在核对输赢'};
     }
-    case '领奖': return work('正在领奖励','',{who:''});
+    case '领奖': return work(text.includes('秘藏')?'已领取秘藏奖励':'已领取任务点数','正在核对领取结果',{who:''});
     case '重试':
       return /断|重连|连接|重启|校准/.test(text)?work('正在重连','进度不会丢，连上后接着打'):/组合无效/.test(text)?null:work('正在重试','不用管，会自己恢复');
     case '阶段':
       if(/^已暂停|退出/.test(text))return null;
+      if(name==='只打牌')return level==='请接手本局'
+        ?{kind:'need',action:'请接手本局',detail:'下一局会重新识别',who:''}
+        :work('等待你开局','请自行跑图、配装并开始挑战',{who:''});
+      if(goal==='table'&&/登录或验证/.test(text))return {kind:'need',action:'请登录云鸣潮',detail:'登录后请自行开局'};
       if(/登录或验证/.test(text))return {kind:'need',action:'请登录云鸣潮',detail:'在弹出的浏览器里登录，之后全自动'};
       if(/下载|安装/.test(text))return work('正在下载浏览器','只有第一次需要');
-      if(/已核实完成/.test(text))return work('奖励都领好了','正在退出云游戏',{who:''});
-      if(text.startsWith('对局中'))return {kind:'battle',who:level,fresh:true};
+      if(/已核实完成/.test(text))return work('奖励已领取','准备返回大世界',{who:''});
+      if(name==='核对秘藏奖励')return work('核对秘藏奖励',level||'',{who:''});
+      if(/复核秘藏|任务进度/.test(text))return work('核对秘藏进度','检查已完成的挑战和奖励',{who:''});
+      if(name==='已返回大世界')return work('已回到大世界','云游戏窗口已保留',{who:''});
+      if(/返回大世界/.test(text))return work('正在返回大世界','奖励已领取',{who:''});
+      if(text.startsWith('对局中'))return {kind:'battle',who:level==='本局'?'':level,fresh:true};
       if(/月相/.test(text))return work('正在领登录奖励');
       if(/领奖|领取|秘藏|任务进度/.test(text))return work('正在领奖励','',{who:''});
       if(/遇敌|识别队伍|敌情|锁敌|自动战斗/.test(text))return work('正在清理敌人','打完继续赶路');

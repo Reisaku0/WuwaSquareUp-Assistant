@@ -3,7 +3,7 @@
 
 :root {
   color-scheme: dark;
-  --text-hero: 40px;    /* 一眼要看到的那一个：当前动作、距离、胜负 */
+  --text-hero: var(--text-display);
   --felt: #15100e;      /* 桌面 */
   --tray: #211a17;      /* 托盘 */
   --tray-high: #31271f; /* 托盘上的按钮、悬停 */

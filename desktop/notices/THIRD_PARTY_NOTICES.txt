@@ -1,0 +1,114 @@
+掷个大的！ · 桌面版
+开源组件、来源与许可
+
+本程序基于 OK-WW 二次开发，使用 ok-script 自动化框架。
+OK-WW      https://github.com/ok-oldking/ok-wuthering-waves
+ok-script  https://ok-script.com/
+           https://github.com/ok-oldking/ok-script
+
+这是独立开发的工具。名称仅用于说明适用的游戏、服务和代码来源。
+本项目与库洛游戏、OK-WW 及所列第三方项目没有官方隶属关系。
+请仅在获准操作的设备和账号上使用，并遵守游戏及云端服务的条款。
+各组件的许可及免责条款分别适用，许可原文随本文件或相应组件提供。
+
+一、项目与上游
+
+本项目以 GNU Affero General Public License 第 3 版发布。
+许可原文见 AGPL-3.0.txt。你可以在该许可证允许的范围内运行、
+研究、修改和再分发受其覆盖的代码。本项目按现状提供，不保证
+适销性、特定用途适用性或自动化操作的结果。
+
+2026-12-31 桌面版修改说明
+本版本整合了独立桌面界面、任务调度、运行日志、诊断、专用云游戏
+浏览器、地图和对局识别、配装、路线决策、寻路恢复与奖励核对。
+与上游相比，本包仅选用相关任务和运行组件，保留上游项目的署名。
+本程序的许可不替代框架、运行库、字体和其他第三方材料的独立许可。
+
+OK-WW v4.0.3 · ok-oldking 与贡献者
+采用上游的任务接口、云端输入处理、对话与战斗辅助、图像匹配等。
+上游以 AGPL 第 3 版发布，README 同时载有作者关于免费、个人
+学习交流和避免商业用途的声明。上游代码及说明见以下链接。
+https://github.com/ok-oldking/ok-wuthering-waves/tree/v4.0.3
+https://github.com/ok-oldking/ok-wuthering-waves/blob/v4.0.3/LICENSE.txt
+https://github.com/ok-oldking/ok-wuthering-waves/blob/v4.0.3/README.md
+
+ok-script 3.0.37 · Copyright (c) 2026 ok-oldking
+本版本使用其 Python 框架子集，浏览器适配改用页面会话的加载事件。
+上游采用附 Commons Clause 和额外条款的 Apache License 2.0。
+请一并阅读 ok-script-3.0.37.txt 和 Apache-2.0.txt。上游条款涉及
+销售、竞争产品、授权用途和保留可见署名与链接等内容。
+https://pypi.org/project/ok-script/3.0.37/
+https://github.com/ok-oldking/ok-script/blob/master/LICENSE.txt
+
+方块对决任务 · KZHIWEI
+装备与方案操作逻辑参考并改编自 OK-WW 第 1977 号贡献。
+https://github.com/ok-oldking/ok-wuthering-waves/pull/1977
+
+ok-cube-duel · Copyright (c) 2026 Ryshcyn
+计分、决策、识别模型及模板由本项目改编。原组件采用 MIT 许可。
+完整声明见 ok-cube-duel-MIT.txt。
+https://github.com/Ryshcyn/ok-cube-duel
+
+二、桌面界面与运行组件
+
+Qt、Qt for Python / PySide6、Shiboken 6.12.0
+Qt WebEngine 6.140.0，PySide6_WebEngine 6.12.0.140
+© The Qt Company Ltd. 及各项目贡献者
+本包选用这些组件的 LGPL 第 3 版许可选项，以动态库形式使用。
+许可原文见 LGPL-3.0-only.txt 和 GPL-3.0-only.txt。使用者可以
+按许可修改、替换相应库和调试此类修改。替换前请关闭程序，
+使用与原库相同架构和接口的构建，保留其插件、资源与目录结构。
+源代码和构建资料
+https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.0-src/
+https://download.qt.io/official_releases/qtwebengine/6.140/6.140.0/src/
+https://doc.qt.io/qtforpython-6/building_from_source/index.html
+
+Qt WebEngine 内含 Chromium 140.0.7339.225。
+Chromium 主许可见 Chromium-140-LICENSE.txt。内嵌的第三方组件
+各自采用独立许可。补充文本见 QtWebEngine-ThirdPartyNotices.txt
+和 LGPL-2.1-only.txt。补充文本取自同一系列的 Qt WebEngine
+6.140.1 文档，具体组件以 6.140.0 的源码和实际构建为准。
+https://github.com/chromium/chromium/tree/140.0.7339.225
+https://doc.qt.io/qtwebengine/qtwebengine-licensing.html
+
+.NET Runtime 10.0.14 · .NET Foundation and Contributors
+决策服务随附自包含的 Windows x64 运行组件。
+见 dotnet-MIT.txt 和 dotnet-ThirdPartyNotices.txt。
+https://github.com/dotnet/runtime/tree/v10.0.14
+
+Playwright 1.65.2 · Microsoft Corporation
+控制专用浏览器。见 Apache-2.0.txt、Playwright-NOTICE.txt、
+Playwright-ThirdPartyNotices.txt 和随附的 Node-LICENSE.txt。
+https://github.com/microsoft/playwright-python
+https://github.com/microsoft/playwright
+
+Chrome for Testing · Google
+专用浏览器由 Playwright 按需下载。浏览器及其服务适用各自条款。
+桌面界面内嵌的 Qt WebEngine 与云游戏使用的浏览器是不同的组件。
+https://developer.chrome.com/docs/automation-and-testing/chrome-for-testing
+https://playwright.dev/python/docs/browsers
+
+Python 3.12.10 及其他运行依赖
+本包使用 CPython、OnnxOCR、OpenVINO、OpenCV、NumPy 等组件。
+各运行包的版本参见 engine/versions.json，许可见 Python 自带的
+LICENSE.txt 及各组件附带的许可证、声明与发行元数据。
+pywin32 311 的许可另见 pywin32-311-LICENSE.txt。
+https://github.com/mhammond/pywin32/blob/b311/win32/License.txt
+https://www.python.org/downloads/release/python-31210/
+https://github.com/ok-oldking/OnnxOCR
+https://github.com/openvinotoolkit/openvino
+https://github.com/opencv/opencv
+https://github.com/numpy/numpy
+
+三、字体与游戏资源
+
+Inter、Noto Sans SC、Paper Mono 的上游作者与 SIL Open Font
+License 1.1 全文分别见 Inter-OFL.txt、Noto-Sans-SC-OFL.txt、
+Paper-Mono-OFL.txt。
+
+鸣潮、云鸣潮、游戏内名称、图标、画面及其他游戏素材的权利
+归各自权利人。desktop/ui/game 内的图片裁切自《鸣潮》4.0 版的
+活动界面，仅供本机自用，代码许可不授予这些素材的任何权利。
+对外分发前须取得授权或替换。desktop/ui/art 内的路线插图由图像
+模型参照活动主视觉生成，其中的角色形象同样归原权利人。

@@ -20,25 +20,75 @@ button { display: inline-flex; align-items: center; justify-content: center; gap
 p { color: var(--dim) }
 h1, h2 { margin: 0 }
 
-header, main, footer { padding-inline: max(var(--side), calc((100vw - 1180px) / 2)) }
-header {
+main, footer { padding-inline: max(var(--side), calc((100vw - 1180px) / 2)) }
+#titlebar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  height: clamp(50px, 8vh, 68px);
-  background: #0e0a09b3;
+  height: 44px;
+  background: #100d0bf2;
   border-bottom: 1px solid var(--line);
+  touch-action: none;
 }
-.brand { display: flex; align-items: center; gap: 11px; font-weight: var(--medium); white-space: nowrap }
-.brand img { width: 32px; height: 32px }
-nav { display: flex; align-self: stretch; gap: 8px }
+.brand { display: flex; align-items: center; gap: 10px; padding-left: 14px; font-weight: var(--medium); white-space: nowrap }
+.brand img { width: 29px; height: 29px }
+#titlebar button:focus-visible { outline-offset: -3px }
+.caption { display: flex; justify-self: end; align-self: stretch }
+.caption button { width: 46px; color: var(--ink); cursor: default }
+.caption svg { width: 16px; height: 16px; stroke-width: 1; stroke-linecap: square; stroke-linejoin: miter }
+.caption button:hover { background: #ffffff18 }
+.caption button:active { background: #ffffff26 }
+.caption [data-act="window.close"]:hover { background: #c42b1c; color: white }
+.caption [data-act="window.close"]:active { background: #a52215 }
+body:not(.maximized) .restore, .maximized .caption rect, .maximized .grip { display: none }
+.grip { position: fixed; inset: 0; touch-action: none; z-index: 2 }
+.grip[data-edge*="n"] { bottom: auto; height: 5px }
+.grip[data-edge*="s"] { top: auto; height: 5px }
+.grip[data-edge*="w"] { right: auto; width: 5px }
+.grip[data-edge*="e"] { left: auto; width: 5px }
+.grip.corner { width: 10px; height: 10px }
+.grip:is([data-edge="n"],[data-edge="s"]) { cursor: ns-resize }
+.grip:is([data-edge="w"],[data-edge="e"]) { cursor: ew-resize }
+.grip:is([data-edge="nw"],[data-edge="se"]) { cursor: nwse-resize }
+.grip:is([data-edge="ne"],[data-edge="sw"]) { cursor: nesw-resize }
+nav { display: flex; align-self: stretch; gap: 8px; white-space: nowrap }
 nav button { padding-inline: 15px; font-weight: var(--regular); color: var(--dim); border-block: 2px solid transparent }
-nav button:hover { color: var(--ink) }
+nav button:not(:disabled):hover { color: var(--ink) }
+nav button:disabled { opacity: .5 }
 nav .on { font-weight: var(--medium); color: var(--ink); border-bottom-color: var(--gold) }
 
 main { display: grid; min-height: 0 }
 section { min-height: 0; display: flex; flex-direction: column; padding-block: var(--gap) clamp(6px, 1.4vh, 14px) }
 #home .intro p { margin-top: var(--title-below) }
+
+#tableCard {
+  flex: 1 1 470px;
+  min-height: 0;
+  margin-bottom: var(--gap);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-inline: clamp(24px, 4vw, 56px);
+  border: 2px solid var(--brass);
+  border-radius: 14px;
+  corner-shape: bevel;
+  background: linear-gradient(90deg, #130e0afc, #1d130ef2 31%, #1d130ebd 53%, transparent 79%),
+              url('./game/key.webp') center / cover;
+}
+#tableCard dl { display: grid; gap: clamp(8px, 2.8vh, 24px); margin: clamp(14px, 4vh, 36px) 0 0 }
+#tableCard dl div { display: flex; gap: 20px; align-items: baseline }
+#tableCard dt { color: var(--gold); font-weight: var(--medium) }
+#tableCard dd { margin: 0 }
+#tableCard p { display: none }
+.live #tableCard {
+  margin: 0;
+  padding: 0 12px 26px;
+  text-align: center;
+  justify-content: flex-end;
+  background: linear-gradient(0deg, #130e0afa 16%, transparent 65%), url('./game/key.webp') 35% center / cover;
+}
+.live #tableCard p { display: block; margin-top: var(--title-below); color: var(--ink) }
+.live #tableCard dl { display: none }
 
 /* 路线：名字写在难度条上，选中是红条，和游戏里选难度一样。卡片里的字全部居中。 */
 #routes {
@@ -177,7 +227,7 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .logView { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 7px }
 .tools { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px; border-bottom: 1px solid var(--line) }
 .tools button { height: 32px; padding-inline: 16px; font-weight: var(--regular); color: var(--dim); border: 1px solid var(--line); border-radius: 999px }
-.tools button:hover { color: var(--ink) }
+.tools button:not([aria-pressed=true]):hover { color: var(--ink) }
 .tools [aria-pressed=true] { font-weight: var(--medium); color: var(--sepia); background: var(--bone) }
 #entries { flex: 1; min-height: 0; overflow: auto; user-select: text; padding: 4px 18px; scrollbar-color: var(--brass) transparent }
 #entries:focus-visible { outline-offset: -2px }

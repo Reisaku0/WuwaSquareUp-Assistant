@@ -223,7 +223,7 @@ footer {
   #sign { width: 46px; height: 46px }
 }
 @media (max-height: 600px) {
-  :root { --hero: 82px; --plate: 42px; --stage: 204px; --die: 30px; --gap: 6px; --text-hero: 28px }
+  :root { --hero: 82px; --plate: 42px; --stage: 204px; --die: 30px; --gap: 6px }
   #name { font-size: var(--text-title) }
   #route { top: 5px }
   .vs { display: none }
