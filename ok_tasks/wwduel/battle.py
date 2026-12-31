@@ -4,6 +4,7 @@ Adapted from Ryshcyn/ok-cube-duel v1.2.5 (MIT). See cube/LICENSE and cube/__init
 """
 from collections import Counter
 from dataclasses import replace
+from typing import Literal
 import re
 import time
 
@@ -68,6 +69,9 @@ class DuelBattleBase(BaseTask):
 
     def _reset_battle_session_state(self) -> None:
         self._duel_phase = self._duel_hot = 0
+        self._final_settlement = False
+        self._observed_caps = {}
+        self._roll_enemy_hp = None
         self._weather = plan.weather(getattr(self, 'duel_match', None))
         self._weather_inspected = False
         self._hud_inspected = False
@@ -87,6 +91,7 @@ class DuelBattleBase(BaseTask):
         self._pending_enemy_hp = None
         self._prev_turn_enemy_hp = None
         self._pending_board_sig = None
+        self._pending_die_ids = ()
         self._turn_elixir_pip = None
         self._turn_banked_score = 0
         self._joined_mid_turn = False
@@ -185,6 +190,8 @@ class DuelBattleBase(BaseTask):
 
     def _battle_reset(self):
         self._calibration_board = False
+        self._rejected_roll=None
+        self._rejected_picks=set()
         self._reset_battle_session_state()
         self._detected_core_badge = CoreBadgeArchetype.FATE
         self._detected_badge_ids = ()
@@ -278,9 +285,13 @@ class DuelBattleBase(BaseTask):
         if won and not self._battle_started and "下一个对手" not in _ocr_text(self, BattleRegions.RESULT_NEXT_BTN):
             return BattlePhase.OUT_OF_BATTLE
         self._battle_result_action = confirm
+        if won and getattr(self,'duel_follow','') and self._battle_stats_seen:
+            nxt=button(BattleRegions.RESULT_NEXT_BTN,'下一个对手')
+            if nxt is not None:
+                self._battle_result_action=nxt
         return BattlePhase.DEFEAT if failed else BattlePhase.VICTORY
 
-    def _battle_phase(self):
+    def _battle_phase(self, *, joining=False):
         """Never use generic UI words such as '确定' or '继续' as a battle marker."""
         r = BattleRegions
         view = "查看方块" in _ocr_text(self, (.83, .323, .97, .40))
@@ -302,15 +313,15 @@ class DuelBattleBase(BaseTask):
         # known challenge start, and only on a positively identified screen.
         if "开始挑战" in _ocr_text(self, r.CHALLENGE_START_BTN):
             return BattlePhase.OUT_OF_BATTLE
-        if self._battle_started:
+        if self._battle_started or joining:
             hint = _ocr_text(self, r.POPUP_CONTINUE_HINT)
             if "继续" in hint and "特殊效果" in _ocr_text(self, (.36, .015, .64, .11)):
                 return BattlePhase.POPUP_CLICK_CONTINUE
-            if "最后一页" in hint or "确认" in hint or "确定" in hint:
+            if self._battle_started and ("最后一页" in hint or "确认" in hint or "确定" in hint):
                 panel = _ocr_text(self, r.TUTORIAL_LEFT_PANEL)
                 if any(label in panel for label in ("方块", "基本操作", "计分", "连击与空掷", "徽记", "特殊效果", "挑战赛选手", "生命阶段")):
                     return BattlePhase.POPUP_TUTORIAL
-        return self._result_phase()
+        return BattlePhase.OUT_OF_BATTLE if joining else self._result_phase()
 
     def battle_tick(self, frame=None) -> str:
         """Drive a verified duel. The supplied frame must still be OK-WW's latest frame."""
@@ -332,6 +343,24 @@ class DuelBattleBase(BaseTask):
         if phase == BattlePhase.OUT_OF_BATTLE:
             if not self._battle_started:
                 return "outside"
+            # A cleared Manfred rematch goes straight from the victory stats
+            # to the overworld, with no first-clear reward page. Require the
+            # two-frame stats result plus a stable return to the world. The
+            # interaction key may vanish when the camera turns away from him.
+            if (self._battle_stats_seen and getattr(self,'duel_rematch',False)
+                    and self._weather.code==40412 and self._duel_phase==2):
+                from . import sense, hall
+                def returned(f):
+                    return (f is not None and sense.hud(f) and not sense.confirm(self,f)
+                            and (self._final_settlement or
+                                 (sense.prompt(self,f) and hall.at_table(self,f,'曼弗雷德'))))
+                if returned(frame):
+                    self.sleep(.25)
+                    again=self.next_frame()
+                    if returned(again):
+                        self.info_set('阶段','已核对胜利统计和返回画面 · 曼弗雷德')
+                        self._battle_reset()
+                        return "victory"
             if now - self._battle_last_seen >= (35 if self._in_battle else 60):
                 raise BattleTimeout("未能确认对局或结算画面，已停止操作")
             return "playing"
@@ -355,11 +384,15 @@ class DuelBattleBase(BaseTask):
             if self.next_frame() is None or phase != self._result_phase():
                 return "playing"
             box = self._battle_result_action
+            if getattr(box,'name','').replace(' ','')=='下一个对手':
+                self.info_set('阶段',f'下一个对手 · 继续核对{self.duel_follow}')
             self.executor.check_enabled()
             if not self.click(*box.center(), after_sleep=.95, down_time=.07):
                 raise BattleTimeout("结算按钮点击未送达")
             if phase == BattlePhase.VICTORY_NEXT:
                 self._battle_stats_seen = True
+                if getattr(self,'duel_rematch',False):
+                    self.info_set('阶段','已核对复战得分统计和下一步')
                 return "playing"
             result = "victory" if phase == BattlePhase.VICTORY else "defeat"
             self._battle_reset()
@@ -410,6 +443,9 @@ class DuelBattleBase(BaseTask):
                 self._anim_wait_since = 0.0
             # Track 热焰徽记 energy from enemy turn (~2 rolls -> +1 energy) and bust detection
             if phase == BattlePhase.ENEMY_TURN and self._last_phase != BattlePhase.ENEMY_TURN:
+                review=getattr(self,'duel_review',None)
+                if review and review.handover():
+                    self._turn_trackers.prev_turn_busted = True
                 if self._detected_core_badge == CoreBadgeArchetype.FLAME:
                     heat_cap = 7 if self._detected_core_badge_level >= 3 else 8
                     if self._last_phase == BattlePhase.PLAYER_SELECT:
@@ -469,7 +505,10 @@ class DuelBattleBase(BaseTask):
                 self._detected_core_badge_level = click_lv if click_cb is not None else self._detected_core_badge_level
                 self._hud_core_badge_confirmed = True
             hud_badges = click_badges or self._recognizer.detect_hud_collectibles(self.frame)
-            if hud_badges:
+            # Some tooltip transitions expose only one of three equipped
+            # curios. Keep the verified card when the HUD confirms a subset.
+            if hud_badges and not (getattr(self,'_verified_build',None)
+                    and Counter(hud_badges) < Counter(self._detected_badge_ids)):
                 self._detected_badge_ids = hud_badges
             if not self._hud_inspected or hud_cb is not None or self._hud_click_attempts >= 2:
                 self._hud_inspected = True
@@ -487,6 +526,7 @@ class DuelBattleBase(BaseTask):
             return True
 
         # Active player states: PLAYER_ROLL or PLAYER_SELECT
+        self._final_settlement=False
         core_badge = CoreBadgeArchetype.FATE if self._weather.disable_badges else self._get_core_badge()
         active_badge_ids = () if self._weather.disable_badges else self._detected_badge_ids
         full_pool = self._session_dice_pool or self._equipped_dice_pool
@@ -531,6 +571,27 @@ class DuelBattleBase(BaseTask):
             phase=phase,
             read_settle_mod=need_read_settle_mod,
         )
+        # Reuse the already required stable-row frame for obscured dice.
+        # Only infer an identity when the remaining multiset is unambiguous.
+        verified=getattr(self,'_verified_build',None)
+        board_sig=(state.turn_score,tuple((d.pip,d.selected) for d in state.active_dice))
+        if (verified and state.active_dice and phase==BattlePhase.PLAYER_SELECT
+                and self._weather.code not in (40104,40118,40305)
+                and len(state.active_dice)==len(match_pool)
+                and len(full_pool)==6 and all(i in self._rules.dice for i in full_pool)
+                and sorted(self._rules.dice[i].name for i in full_pool)==sorted(verified.dice)
+                and not (Counter(match_pool)-Counter(full_pool))):
+            ids=tuple(d.dice_id for d in state.active_dice)
+            if None in ids:
+                prev=self._pending_die_ids if board_sig==self._pending_board_sig else ()
+                if len(prev)==len(ids) and all(not a or not b or a==b for a,b in zip(ids,prev)):
+                    ids=tuple(a or b for a,b in zip(ids,prev))
+                known=Counter(i for i in ids if i is not None)
+                unassigned=Counter(match_pool)-known
+                if not (known-Counter(match_pool)) and len(unassigned)<=1:
+                    for j,die in enumerate(state.active_dice):
+                        if die.dice_id is None:
+                            state.active_dice[j]=replace(die,dice_id=ids[j] or next(iter(unassigned)))
         if phase == BattlePhase.PLAYER_SELECT:
             if need_read_settle_mod:
                 self._cached_settle_mod_key = settle_mod_key
@@ -539,6 +600,16 @@ class DuelBattleBase(BaseTask):
                 state.settle_mod_pct = self._cached_settle_mod_pct
         # R9-a: Guard enemy_hp against single-frame 3<->5 OCR jumps within the same turn
         if state.enemy_hp is not None:
+            # Some opponents carry +400 HP. Require the opening roll and
+            # an independent selection frame to agree before using that cap.
+            match=getattr(self,'duel_match',None)
+            if match and self._duel_phase < len(match['hp']):
+                stage=self._duel_phase
+                if phase==BattlePhase.PLAYER_ROLL:
+                    self._roll_enemy_hp=(stage,state.enemy_hp)
+                elif (phase==BattlePhase.PLAYER_SELECT and self._roll_enemy_hp==(stage,state.enemy_hp)
+                      and state.enemy_hp==match['hp'][stage]+400):
+                    self._observed_caps[stage]=state.enemy_hp
             state.enemy_hp = self._sanitize_enemy_hp(state.enemy_hp, phase)
 
         # Auto-infer & persist Elixir pip from 桂冠方块 (80893002) for the entire turn when HUD emblem wasn't matched!
@@ -556,8 +627,8 @@ class DuelBattleBase(BaseTask):
 
         # R5: 2-frame debounce on real frames during PLAYER_SELECT so roll-animation tail frames never trigger clicks
         if phase == BattlePhase.PLAYER_SELECT and getattr(self, "frame", None) is not None and state.active_dice:
-            board_sig = (state.turn_score, tuple((d.pip, d.selected) for d in state.active_dice))
             if board_sig != self._pending_board_sig:
+                self._pending_die_ids = tuple(d.dice_id for d in state.active_dice)
                 self._pending_board_sig = board_sig
                 self._last_phase = phase
                 return True
@@ -675,7 +746,22 @@ class DuelBattleBase(BaseTask):
             nonlocal suggestion
             suggestion = advisor.advise(self, view, choices)
             return suggestion
-        decision = solver.decide(state, advise=choose if advisor else None)
+        # A red selection overrides the theoretical scoring model. Replan a
+        # different subset on this roll, never retry the same rejected mask.
+        roll_key=(state.turn_number,tuple(d.pip for d in state.active_dice))
+        if roll_key!=getattr(self,'_rejected_roll',None):
+            self._rejected_roll=roll_key
+            self._rejected_picks=set()
+        picked=frozenset(d.index for d in state.active_dice if d.selected)
+        if (picked and state.phase==BattlePhase.PLAYER_SELECT
+                and self._recognizer.has_red_invalid_selection(self.frame,state.active_dice)):
+            self._rejected_picks.add(picked)
+        if state.elixir_pip and any(any(state.active_dice[i].pip==state.elixir_pip
+                for i in rejected) for rejected in self._rejected_picks):
+            # A misread elixir overlay can invent a scoring single. Keep
+            # ordinary pairs/triples and recompute using only proved faces.
+            state=replace(state,elixir_pip=None)
+        decision = solver.decide(state, advise=choose if advisor else None,rejected=self._rejected_picks)
         # If the exact planned selection contains a pip-1 die labeled as 星痕方块 (80893014) and the game marks it red
         # (e.g. wildcard already spent or mislabeled normal 1), re-solve treating those dice as ordinary 1s.
         selected_stars = {d.index for d in state.active_dice if d.selected and d.pip == 1 and d.dice_id == 80893014}
@@ -689,9 +775,14 @@ class DuelBattleBase(BaseTask):
             if alternative.select_indices and set(alternative.select_indices) != set(decision.select_indices):
                 self.log_info("星痕组合显示红框，本次按普通 1 点重新选骰")
                 decision = alternative
+        if state.player_hp is not None and state.enemy_hp is not None:
+            self.info_set("战况", f"我方 {state.player_hp} · 对手 {state.enemy_hp}")
         self.info_set("当前决策", decision.reason)
 
         if decision.action == ActionType.ROLL:
+            review=getattr(self,'duel_review',None)
+            if review and review.handover():
+                self._turn_trackers.prev_turn_busted=True
             self._no_combo_since = 0.0
             self._hot_dice_triggered = False
             self._turn_banked_score = 0
@@ -751,16 +842,19 @@ class DuelBattleBase(BaseTask):
             if decision.alternatives_summary:
                 self.log_info(f"[方案对比] {decision.alternatives_summary}")
             recording = getattr(self, 'duel_trace', None) is not None
-            if recording and not self._calibration_board:
+            if recording and (not self._calibration_board or any(d.dice_id is None for d in state.active_dice)):
                 trace(self, 'frame', scene='board', image=self.frame)
                 self._calibration_board = True
-            applied = self._execute_select_and_act(state, decision, raw_ui_turn_score=raw_ui_turn_score,
-                                                    numeric=(suggestion is decision))
+            executed = self._execute_select_and_act(state, decision, raw_ui_turn_score=raw_ui_turn_score,
+                                                     numeric=(suggestion is decision))
+            if executed:
+                self._rejected_picks.clear()
             if recording:
                 trace(self, 'decision', pips=[int(d.pip) for d in state.active_dice],
-                      chosen=[int(i) for i in decision.select_indices], action=decision.action.name,
+                      chosen=[int(i) for i in decision.select_indices], action=(executed or decision.action).name,
+                      proposed=decision.action.name,
                       expected=int(decision.expected_turn_score or 0), numeric=suggestion is decision,
-                      hp=[int(state.player_hp or 0), int(state.enemy_hp or 0)], applied=bool(applied),
+                      hp=[int(state.player_hp or 0), int(state.enemy_hp or 0)], applied=bool(executed),
                       turn=int(state.turn_number or 0))
             self._pending_board_sig = None
             self._last_phase = phase
@@ -825,9 +919,9 @@ class DuelBattleBase(BaseTask):
             return True
         return False
 
-    def _execute_select_and_act(self, state, decision, raw_ui_turn_score: int = None, *, numeric=False) -> bool:
+    def _execute_select_and_act(self, state, decision, raw_ui_turn_score: int = None, *, numeric=False) -> ActionType | Literal[False]:
         """Click only the delta dice needed to match `decision.select_indices`, then verify & act.
-        Returns True if a valid REROLL/SETTLE action was executed, False if rejected/invalid.
+        Return the action actually taken after live score checks, or False if rejected.
         """
         target_set = set(decision.select_indices)
         current_selected = {d.index for d in state.active_dice if d.selected}
@@ -860,7 +954,7 @@ class DuelBattleBase(BaseTask):
             centers = [state.active_dice[i].center for i in click_indices if i < len(state.active_dice)]
             is_pm = self._actuator.is_post_message(self)
             self._actuator.select_dice(self, centers)
-            self.sleep(0.24 if is_pm else 0.16)
+            self.sleep(0.24 if is_pm else 0.19)
             self._actuator.refresh_frame(self)
 
             # Closed-loop selection verification on real frames (fast highlight-only pass, skipping DiceNet 3D CNN!):
@@ -1082,7 +1176,12 @@ class DuelBattleBase(BaseTask):
                 msg = (
                     f"选骰无效 (live={live_score}, hint={no_combo_hint or '无'}, 连续失败={self._consecutive_select_failures})，跳过本次操作等待下一帧重试"
                 )
-            if self._consecutive_select_failures >= 3:
+            if has_red_invalid:
+                if frozenset(target_set) not in self._rejected_picks:
+                    self._actuator.reset_watchdog()
+                self._rejected_picks.add(frozenset(target_set))
+                self.info_set('重试','游戏判定组合无效，重新选择计分方块')
+            if self._consecutive_select_failures >= (6 if has_red_invalid else 3):
                 raise BattleTimeout(msg)
             self.log_info(msg)
             return False
@@ -1141,6 +1240,8 @@ class DuelBattleBase(BaseTask):
         if action == ActionType.SETTLE:
             self.log_info(f"执行结算: {decision.reason} (UI得分={live_score})")
             self._actuator.click_settle(self)
+            self._final_settlement=bool(clears_bar and self._duel_phase==2
+                                      and self._weather.code==40412)
             if clears_bar and getattr(self, 'duel_match', None):
                 self._duel_phase = min(self._duel_phase + 1, len(self.duel_match['hp']) - 1)
             self._hot_dice_triggered = False
@@ -1171,4 +1272,6 @@ class DuelBattleBase(BaseTask):
             self._actuator.click_reroll(self)
             # Wait briefly for reroll animation to begin so next tick does not double-click reroll
             self.sleep(0.55)
-        return True
+        if getattr(self,'duel_review',None):
+            self.duel_review.play(state,replace(decision,action=action))
+        return action

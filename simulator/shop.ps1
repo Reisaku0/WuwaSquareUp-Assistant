@@ -17,5 +17,6 @@ if ($Train) {
 } else {
     [DuelLab.Lab]::RacePath((Join-Path $base 'race.bin.gz'))
     [DuelLab.Lab]::ShopPath($PSScriptRoot)
+    [DuelLab.Lab]::LoadDecision((Join-Path $base 'decision.json.gz'))
     [DuelLab.Lab]::Serve()
 }

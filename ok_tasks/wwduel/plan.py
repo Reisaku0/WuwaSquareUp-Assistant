@@ -22,7 +22,7 @@ NOTES={
  40106:'至少选两颗，避免只剩一颗重投',
  40107:'5变6，优先1或多颗同点',
  40108:'每次至多选四颗，留可计分的1或5',
- 40109:'前三回合击败可复活，预留后续输出',
+ 40109:'第三轮优先压低血量，避开半血复活，第四轮起争取斩杀',
  40110:'无连击时结算打六折，优先连击',
  40111:'奇数回合防空掷，偶数回合有一次补投',
  40112:'本回合连击后才能击败，收尾前清盘重投',
@@ -82,7 +82,7 @@ def entry(name,mode):
 def route():
     return bundle()[1]
 
-def assign(task,name,mode,retry=False,manual=False):
+def assign(task,name,mode,retry=False,manual=False,*,observe_only=False):
     r=entry(name,mode)
     task.duel_match=r
     use_specific=(manual and task.config.get('指定对手使用专属方案',False))
@@ -90,8 +90,10 @@ def assign(task,name,mode,retry=False,manual=False):
     task.duel_tune=r['specialTune'] if use_specific else r['retryTune'] if retry else r['tune']
     selected=r['special'] if use_specific else r['build']
     # The starter is already equipped. Other plans require visual confirmation.
-    task.duel_build=selected if use_specific or selected['core']!='命运徽记' else None
+    task.duel_build=selected if not observe_only and (use_specific or selected['core']!='命运徽记') else None
     task.info_set('打法',f"{LABELS[task.duel_policy]} · {NOTES[r['weather']]}")
+    if observe_only:
+        return
     task.info_set('推荐',f"{selected['core']} · {'、'.join(selected['dice'])} · {'、'.join(selected['items'])}")
 
 def verified_pool(raw,confirmed,rules):

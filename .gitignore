@@ -9,3 +9,4 @@ config/
 *.blob
 .env
 *.local
+.scratch/

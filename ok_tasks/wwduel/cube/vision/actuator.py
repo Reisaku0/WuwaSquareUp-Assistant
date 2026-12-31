@@ -61,7 +61,7 @@ class UiActuator:
         down_time: Optional[float] = None,
     ) -> None:
         is_pm = self.is_post_message(task)
-        delay = (0.18 if is_pm else 0.14) if click_delay is None else click_delay
+        delay = (0.18 if is_pm else 0.085) if click_delay is None else click_delay
         dt = down_time or 0.055
         # A cloud session may disappear mid-batch. Re-check the same row
         # before every subsequent click to avoid acting on a changed scene.

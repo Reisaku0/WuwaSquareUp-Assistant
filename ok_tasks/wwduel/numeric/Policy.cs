@@ -1,5 +1,8 @@
 using System;
 using System.Numerics;
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
 namespace DuelLab {
 public static partial class Lab {
     static readonly double[] Risk={0.92,1.0,1.07,0.98,1.14,1.025,.98,1.105,1.015,1.15};
@@ -79,6 +82,14 @@ public static partial class Lab {
         return lift;
     }
     static int Count(int bits)=>BitOperations.PopCount((uint)bits);
+    // Before a hot roll the gold die copies one of the two weighted dice.
+    // Keep this bonus local to the Deep Rock final where it was evaluated.
+    static bool GoldAndColours(Gear g,int bits){
+        int seen=0;
+        for(;bits!=0;bits&=bits-1)
+            seen|=g.dice[First(bits)] switch {9=>1,33=>2,38=>4,_=>0};
+        return seen==7;
+    }
     static int First(int bits)=>BitOperations.TrailingZeroCount((uint)bits);
     static int Parity(int faces)=>((faces&21)!=0?1:0)+((faces&42)!=0?2:0);
     static int Reflect(int rule,int phase)=>rule==40308?200:rule==40408&&phase>=1?100:0;
@@ -94,6 +105,10 @@ public static partial class Lab {
         if(rule==40110)extra+=bank/5;
         return extra;
     }
+    // The live bank already contains earlier boosts. Only points earned
+    // while blazing receive the level-three bonus, never the whole turn.
+    static int Credit(Gear g,in Turn t,int points) =>
+        g.core==6 && g.level==3 && t.blazing ? points+points/5 : points;
     static int ShopPoints(Gear g,int bank) =>
         bank<900 && g.Has(25) ? 150 : bank>1200 && g.Has(26) ? bank/10 : 0;
     static int End(Gear g,in Turn t,int rule,int phase,int bank,int faces,int left,int marks){
@@ -113,8 +128,69 @@ public static partial class Lab {
     internal delegate double EndPolicy(Gear g,int rule,int bits,in Turn t,int bank,int hp,int enemy,
                                        int round,int stage,int heal,int kept,int vials,int direct,int cost,out bool roll);
     internal static EndPolicy OfflinePolicy {get;set;}
+    // Fitted on paired continuations from the same board. A positive margin
+    // estimates how many seconds rerolling saves, including time lost to defeats.
+    public sealed class DecisionModel {
+        public double init;
+        public double[][][] trees;
+        public double Advantage(ReadOnlySpan<int> features){
+            double value=init;
+            foreach(var tree in trees){
+                var node=tree[0];
+                while(node[0]>=0){
+                    // Training stores signed feature values as biased unsigned counters.
+                    int x=Math.Clamp(features[(int)node[0]],-30000,30000)+30000;
+                    node=tree[(int)node[x<=node[1]?2:3]];
+                }
+                value+=node[1];
+            }
+            return value;
+        }
+    }
+    static DecisionModel decision;
+    public static void LoadDecision(string file){
+        using var stream=new GZipStream(File.OpenRead(file),CompressionMode.Decompress);
+        decision=JsonSerializer.Deserialize<DecisionModel>(stream,new JsonSerializerOptions{IncludeFields=true});
+        if(decision?.trees==null || decision.trees.Length==0)throw new InvalidDataException("invalid decision model");
+    }
+    static Move Adapt(in Fighter p,in Fighter q,in Turn t,int rule,int round,int active,Span<int> f,
+                      int yellow,Move best,Move bank,Move risk,double cut,int bars){
+        // Preserve lethal moves, forced rolls, damage ceilings and last-round rules.
+        if(best.mask==0 || risk.mask==0 || bank.mask==0 || best.direct+best.settle>=q.hp ||
+           bank.direct+bank.settle>=q.hp || (rule==40112 && t.hot==0) ||
+           (rule==40206 && bank.value+t.points<500) || (rule==40114 && bank.settle>=q.cap/4) ||
+           (rule==40203 && round==4) || (rule==40106 && Count(active^risk.mask)==1))return best;
+        if(best.reroll)risk=best;else bank=best;
+        bool hot=active==risk.mask;
+        int next=hot?(1<<p.gear.n)-1:active^risk.mask;
+        int dark=0,obs=0,sticky=0,colour=0,extra=0;
+        for(int m=next;m!=0;m&=m-1){
+            int i=First(m),d=p.gear.dice[i];
+            if(d==9 && !hot && t.hot==0)dark++;
+            if(d==10)obs++;
+            if(d==35 && (yellow&(1<<i))==0 && i<f.Length)sticky=f[i];
+            if(d==33 || d==38)colour++;
+            if(d==2 && !hot && t.hot==0)extra++;
+        }
+        int damage=bank.direct+bank.settle, foe=q.hp-damage, remain=bars-1-q.stage;
+        int gain=(int)Math.Clamp(Math.Round(risk.util-bank.util),-8000,8000);
+        int hits=p.gear.core==3 && t.vials+risk.elix<(p.gear.level==3?4:3)?1:0;
+        ReadOnlySpan<int> features=stackalloc int[40]{
+            p.hp,p.cap,q.hp,q.cap,foe,remain,q.stage,round,
+            damage,risk.settle,risk.direct,bank.direct,risk.cost,bank.cost,risk.heal,bank.heal,
+            Count(next),hot?1:0,t.hot,t.taken,t.points,Count(active),p.gear.core,
+            dark,obs,sticky,colour,extra,gain,best.reroll?1:0,hits,rule%1000,
+            foe+remain*q.cap,p.hp-foe-remain*q.cap,q.hp-risk.settle-risk.direct,
+            risk.settle+risk.direct-damage,Count(risk.mask)-Count(bank.mask),risk.energy,p.heat2,p.marks
+        };
+        double advantage=decision.Advantage(features);
+        if(!best.reroll && advantage>cut)return risk;
+        if(best.reroll && advantage< -cut)return bank;
+        return best;
+    }
     static Move Choose(in Fighter p,in Fighter q,Span<int> f,int active,in Turn t,
-                       int rule,int phase,int round,int profile,bool player,int yellow,int[] legal=null,Move[] export=null){
+                       int rule,int phase,int round,int profile,bool player,int yellow,int[] legal=null,Move[] export=null,
+                       double? cut=null,int bars=0){
         Gear g=p.gear;
         int all=Count(active), star=0, twos=0;
         for(int i=0;i<g.n;i++)if((active&(1<<i))!=0){
@@ -130,12 +206,15 @@ public static partial class Lab {
         if(g.policy==8)risk=p.hp<=1450?1.16:1.0;
         int cap=rule==40114?Math.Max(1,q.cap/4):int.MaxValue;
         int gainPercent=100+(g.Has(27)&&round<=2?10:0)+(g.Has(29)?5:0)+
-            (g.Has(16)&&p.hp*q.cap<q.hp*p.cap?10:0)+(t.blazing&&g.level==3?20:0);
+            (g.Has(16)&&p.hp*q.cap<q.hp*p.cap?10:0);
         if(rule==40103&&round>=5)gainPercent+=30;
         if(rule==40402&&phase>=1&&t.hot>0)gainPercent+=15;
         if(rule==40408&&round%2==1)gainPercent-=15;
         if(rule==40412&&round<=2)gainPercent-=30;
         Move best=new Move{util=double.NegativeInfinity};
+        Move bank=best,push=best,hold=best;
+        bool lastRevive=player && rule==40109 && round==3;
+        bool adaptive=player && cut is >=0 and <=1500 && q.stage>=0 && q.stage<bars && bars<=8;
         Span<int> codes=stackalloc int[256]; codes[0]=0;
         var table=Hands[profile];
         int m=0;
@@ -174,7 +253,8 @@ public static partial class Lab {
             if(g.Has(1))score+=h.ones*25;
             if(g.Has(2))score+=h.fives*25;
             if(run&&g.Has(3))add+=h.straightbase/10;
-            if(group&&g.Has(4))add+=(h.pairs>0?h.pairbase:score)/10;
+            // The clock boosts the elixir group only, excluding loose ones and fives.
+            if(group&&g.Has(4))add+=(g.core==3?h.score-1-100*h.ones-50*h.fives:h.pairs>0?h.pairbase:score)/10;
             if(g.Has(5)&&n>=4&&(used&1)==0){add+=100;used|=1;}
             if(g.Has(6)&&n<=2&&(used&2)==0){add+=100;used|=2;}
             if(g.Has(10)&&kind&&(used&4)==0){add+=120;used|=4;}
@@ -244,7 +324,7 @@ public static partial class Lab {
                 break;
             }
             if(rule==40105){direct+=heal;heal=0;}
-            int gain=free?0:score*mult/100+add;
+            int gain=free?0:Credit(g,t,score*mult/100+add);
             if(g.core==5&&g.level==3&&n>=5&&(used&128)==0){direct+=gain/5;used|=128;}
             int next=t.points+gain,combined=t.faces|faces;
             int banked=End(g,t,rule,phase,next,combined,left,p.marks);
@@ -257,11 +337,12 @@ public static partial class Lab {
             bool locked=rule==40112&&t.hot==0;
             if(locked)settle=Math.Min(settle,Math.Max(0,q.hp-direct-1));
             bool kill=!locked&&direct+settle>=q.hp;
-            int hot=left==0?Hot(g,rule,next,t.hot):0;
+            int hot=left==0?Credit(g,t,Hot(g,rule,next,t.hot)):0;
             int rest=left==0?g.n:left;
             bool canRoll=(left>0||g.maxHot<0||t.hot<g.maxHot)&&t.taken<31;
             double utility=settle;
             bool roll=false;
+            double planned=double.NegativeInfinity;
             if(!kill&&canRoll){
                 double future=Ev(profile,rest,next+hot)*risk-stopCost;
                 if(rule==40204)future-=next*0.15;
@@ -287,7 +368,6 @@ public static partial class Lab {
                     if(g.policy==7&&q.hp-settle<=450&&left<=2&&left>0)future-=110;
                     if(g.policy==8&&p.hp<=1450&&!kill&&left>=2)future+=120;
                     if(rule==40412&&phase>=1&&left==0)future+=Math.Min(500,p.cap-p.hp)*.4;
-                    if(rule==40109&&round<=3&&q.hp<=settle)future-=80;
                     if(g.policy==6&&left>0&&left<=2&&next>=400)future-=75;
                     if(g.policy==9&&left>=3)future+=135;
                 }
@@ -298,9 +378,14 @@ public static partial class Lab {
                 if(player&&g.book!=null)
                     future=Project(g,active^m,in t,next+hot,direct,vials,settle,q.hp,p.hp,p.cap,
                                    cap,gainPercent,future,phase,n);
+                if(player && rule==40412 && g.core==2 && g.tune?.Length==30 &&
+                   t.hot==0 && left==3 && GoldAndColours(g,active^m))
+                    future+=270;
+                planned=future;
                 if(future>utility&&settle<cap){roll=true;utility=future;}
             }
-            utility+=direct+.7*Math.Min(heal,p.cap-p.hp)-cost-.5*(direct>0?reflection:0)-n*.25;
+            double side=direct+.7*Math.Min(heal,p.cap-p.hp)-cost-.5*(direct>0?reflection:0)-n*.25;
+            utility+=side;
             if(player&&g.tune!=null&&g.tune.Length>=30){
                 utility+=g.tune[28]*Math.Min(heal,p.cap-p.hp)+g.tune[29]*direct;
             }
@@ -328,12 +413,28 @@ public static partial class Lab {
                 if(kill&&assured&&canRoll){roll=true;utility=1010000+Math.Min(heal,p.cap-p.hp)+(left==0?500:0);}
                 if(roll&&assured&&!kill)utility+=g.tune[12]*Math.Min(500,p.cap-p.hp);
             }
-            if(p.hp+heal<=cost+(direct>0?reflection:0)&&!kill)utility-=2000000;
-            if(utility>best.util)best=new Move{mask=m,kept=n,value=gain,settle=settle,direct=direct,
+            bool fatal=p.hp+heal<=cost+(direct>0?reflection:0);
+            if(fatal&&!kill)utility-=2000000;
+            // Retain the best legal action of each kind on this same roll.
+            bool consider=adaptive && !kill && !fatal;
+            bool keep=consider && (rule!=40206 || next>=500) && settle+side>bank.util;
+            bool retry=consider && canRoll && (rule!=40106 || left!=1) && planned+side>push.util;
+            // On the last revival turn, a smaller hit can leave less HP
+            // than a knockout. Include direct damage from the selected dice.
+            bool spare=lastRevive && !kill && !fatal && q.hp-direct-settle<=q.cap/2-150
+                       && settle+side>hold.util;
+            if(utility<=best.util && !keep && !retry && !spare)continue;
+            var candidate=new Move{mask=m,kept=n,value=gain,settle=settle,direct=direct,
                 heal=heal,cost=cost,energy=heat,elix=vials,parity=combined,traits=vials+extra,
                 spent=used,reroll=roll,wild=wild,util=utility};
+            if(utility>best.util)best=candidate;
+            if(spare){hold=candidate;hold.reroll=false;hold.util=settle+side;}
+            if(keep){bank=candidate;bank.reroll=false;bank.util=settle+side;}
+            if(retry){push=candidate;push.reroll=true;push.util=planned+side;}
         }
-        return best;
+        if(hold.mask!=0 && (best.direct+best.settle>=q.hp || q.hp-hold.direct-hold.settle<=600))
+            return hold;
+        return adaptive?Adapt(p,q,t,rule,round,active,f,yellow,best,bank,push,cut.Value,bars):best;
     }
 }
 }

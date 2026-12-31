@@ -107,16 +107,21 @@ class BattleRecognizer:
         scores: Dict[int, float] = {}
         for pip_val, tmpl in self._elixir_templates.items():
             best_for_pip = -1.0
-            for mult in (0.28, 0.34, 0.40, 0.46, 0.52):
+            # On the cloud HUD the group of stars occupies ~30 px at 1080p.
+            # A 20 px pair also matches the first two of three stars, which
+            # made the game reject otherwise attractive selections.
+            for mult in (.37,.39,.40,.42,.44,.46):
                 tw = max(10, int(round(tmpl.shape[1] * scale * mult)))
                 th = max(10, int(round(tmpl.shape[0] * scale * mult)))
                 if th >= roi_g.shape[0] or tw >= roi_g.shape[1]:
                     continue
-                ys = np.linspace(0, tmpl.shape[0] - 1, th).astype(np.int32)
-                xs = np.linspace(0, tmpl.shape[1] - 1, tw).astype(np.int32)
-                t_sub = tmpl[np.ix_(ys, xs)]
-                res = _ncc_match(roi_g, t_sub)
-                sc = float(res.max())
+                import cv2
+                t_sub = cv2.resize(tmpl,(tw,th),interpolation=cv2.INTER_AREA)
+                res = cv2.matchTemplate(roi_g.astype(np.float32), t_sub.astype(np.float32),cv2.TM_CCOEFF_NORMED)
+                x = round(.1016 * frame.shape[1]) - round(.080 * frame.shape[1]) - tw//2
+                y = round(.823 * frame.shape[0]) - round(.785 * frame.shape[0]) - th//2
+                r = max(3,round(4*scale))
+                sc = float(res[max(0,y-r):y+r+1,max(0,x-r):x+r+1].max())
                 if sc > best_for_pip:
                     best_for_pip = sc
             scores[pip_val] = best_for_pip
@@ -482,10 +487,21 @@ class BattleRecognizer:
                 matched_ids = self._icon_matcher.match_battle_3d_dice_pool(frame, centers, tuple(equipped_dice_pool))
             else:
                 matched_ids = self._icon_matcher.identify_board_dice_open_set(frame, centers)
-            # Always run direct Dark Gold visual detector (black body + bright gold cracks) so 暗金方块 is never missed!
-            dg_idx = self._detect_dark_gold_die_index(frame, centers)
+            # Highlighted obsidian can look like dark gold. Never reintroduce
+            # a spent die or duplicate a unique die after the global assignment.
+            def prefer(index, identity):
+                if matched_ids[index] == identity:
+                    return
+                if not equipped_dice_pool or matched_ids.count(identity) < equipped_dice_pool.count(identity):
+                    matched_ids[index] = identity
+                elif matched_ids.count(identity) == 1:
+                    old = matched_ids.index(identity)
+                    matched_ids[old], matched_ids[index] = matched_ids[index], identity
+
+            dg_idx = (self._detect_dark_gold_die_index(frame, centers)
+                      if not equipped_dice_pool or 80893009 in equipped_dice_pool else None)
             if dg_idx is not None:
-                matched_ids[dg_idx] = 80893009
+                prefer(dg_idx, 80893009)
             # Direct visual detector for 变彩方块 (80893020): unique simultaneous vivid red + cyan-blue swirl marbling
             # (prevents red-dominant top face of 变彩方块 from being misclassified as 橙红方块!)
             if not equipped_dice_pool or any(did in (80893020, 80893023) for did in equipped_dice_pool):
@@ -496,7 +512,7 @@ class BattleRecognizer:
                         and matched_ids[idx] not in (80893009, 80893014, 80893020, 80893023)
                         and self._is_iridescent_die(frame, centers[idx])
                     ):
-                        matched_ids[idx] = preferred_iri
+                        prefer(idx, preferred_iri)
 
         dice: List[RolledDie] = [
             RolledDie(

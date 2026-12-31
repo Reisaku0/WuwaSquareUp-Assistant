@@ -27,7 +27,13 @@ def _validate(board,answer):
             'level':3,'policy':len(plan.STYLES)-1,'round':1000,'phase':20,
             'weather':49999,'spent':255,'points':1000000,'taken':1000,'vials':1000,
             'faces':63,'hot':1000,'elixir':6,'marks':10000,'curse':255}
-    _check(set(board)==set(ranges)|{'dice','pips','legal','items','tune','blazing','busted'})
+    keys=set(ranges)|{'dice','pips','legal','items','tune','blazing','busted'}
+    if 'cut' in board:
+        keys.update(('cut','bars','heat2'))
+        _check(type(board['cut']) in (int,float) and 0<=board['cut']<=1500)
+        _check(_int(board.get('bars'),1,8) and _int(board.get('phase'),0,board['bars']-1))
+        _check(_int(board.get('heat2'),0,16))
+    _check(set(board)==keys)
     for k,hi in ranges.items():
         _check(_int(board[k],0,hi))
     _check(0<board['hp']<=board['cap'] and 0<board['enemy']<=board['enemyCap'])
@@ -104,13 +110,27 @@ def replay(path):
                 _check(_vector(row['pips'],range(1,9),1,6))
                 _check(_vector(row['chosen'],range(1,9),0,len(row['pips'])-1))
                 _check(row['action'] in ('REROLL','SETTLE'))
+                _check(row.get('proposed',row['action']) in ('REROLL','SETTLE'))
                 counts['applied']+=int(row['applied'] is True)
+            elif event=='grid':
+                for k in ('visible','active'):
+                    _check(isinstance(row[k],list) and len(row[k])<=24
+                           and all(isinstance(n,str) and 1<=len(n)<=48 for n in row[k]))
+                _check(not (Counter(row['active'])-Counter(row['visible'])))
+            elif event=='claim':
+                _check(row['page'] in ('tasks','prizes') and row['button'] in
+                       ('一键领取','全部领取','领取全部','一键领取奖励','领取','领取奖励'))
+            elif event=='reward_check':
+                ids=row['tiers']
+                _check(_vector(ids,range(31),1,30) and ids==sorted(set(ids)))
+                _check(row['direction'] in (-3,3) and _int(row['retry'],0,2))
+                counts['recovered_scrolls']+=int(row['retry']>0)
             elif event=='checkpoint':
                 counts['confirmed']+=int(row['phase']=='已核实领取')
             elif event=='stash':
                 counts['claimed']+=int(row['paid'] is True)
             elif event=='frame':
-                _check(row['scene'] in ('map','detail','board','tasks','rewards'))
+                _check(row['scene'] in ('map','detail','board','tasks','rewards','gear','prompt'))
             else:
                 _check(event in ('start','paused'))
     finally:
@@ -121,6 +141,8 @@ def replay(path):
         print(f"已覆盖 {maps[0]} → {maps[-1]} 档")
     print(f"胜 {counts['victory']}，负 {counts['defeat']}，待复核 {counts['rescan']}，决策执行 {counts['applied']}/{counts['decision']}")
     print(f"本地重算 {counts['advice']} 个数值建议，差异 {len(drift)} 个")
+    if counts['reward_check']:
+        print(f"奖励栏核对 {counts['reward_check']} 次，其中原页补滚 {counts['recovered_scrolls']} 次")
     print('记录中已核实领取' if counts['confirmed'] else '记录中无领取完成结论')
     if drift:
         raise ValueError('重算不一致，前十个记录行号 '+','.join(map(str,drift[:10])))

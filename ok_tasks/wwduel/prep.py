@@ -7,8 +7,8 @@ from dataclasses import dataclass
 import re
 
 from .rivals import BOSSES, match_name
-from .wardrobe import Gear, MAIN, RISK, SetupError, has_dialog
-from .wardrobe.cards import read_emblem, slot_rows
+from .wardrobe import Gear, MAIN, RISK, SetupError, has_dialog, slot_requirements
+from .wardrobe.cards import has_curios, read_emblem, slot_rows
 from .wardrobe.loadout import InvalidPlan, Plan
 
 TITLE = (.008, .02, .17, .10)
@@ -53,7 +53,8 @@ def leave_list_if_confirmed(task) -> bool:
         frame = task.next_frame()
         if frame is None or abs(frame.shape[1] / frame.shape[0] - 16 / 9) > .015:
             return False
-        if '装备调整' not in _text(task, frame, TITLE) or not _button(task, frame, MAIN, '编辑'):
+        if '装备调整' not in _text(task, frame, TITLE) or not (
+                _button(task, frame, MAIN, '编辑') or _button(task, frame, MAIN, '新建方案')):
             return False
         if (has_dialog(frame) or _button(task, frame, (.56, .56, .80, .71), '确定')
                 or RISK.search(_text(task, frame, (.23, .37, .77, .57)))):
@@ -97,10 +98,32 @@ class _Page:
     start: tuple[int, int]
     build: tuple[int, int]
     emblem: str = ''
+    slots_ok: bool = True
 
 
-def _inspect(task, difficulty, expected):
-    frame = task.next_frame()
+def _cleared_final(task, frame, name, expected):
+    # After the first clear the boss banner disappears. Both reward cards
+    # instead carry white ticks. Never use this layout to identify a new NPC.
+    if (name != BOSSES[-1] or name != expected
+            or not (getattr(task, 'require_emblem', False) or task.config.get('运行模式')=='只打牌')
+            or '首胜奖励' not in _text(task, frame, REWARDS)):
+        return False
+    h, w = frame.shape[:2]
+    def bright(x, y):
+        area = frame[round(h*(y-.006)):round(h*(y+.006)),
+                     round(w*(x-.003)):round(w*(x+.003)), :3]
+        return (area.min(axis=2)>207).mean()
+    for x in (.4705, .5295):
+        if (min(bright(x+dx,y) for dx,y in
+                ((-.011,.789),(-.006,.8),(.0065,.788),(.014,.774))) < .21
+                or bright(x-.008,.772) > .25):
+            return False
+    return True
+
+
+def _inspect(task, difficulty, expected, *, frame=None):
+    if frame is None:
+        frame = task.next_frame()
     name = _rival(task, frame)
     if not name or (expected and expected != name):
         raise SetupError('对手姓名不清楚或已切换')
@@ -114,7 +137,9 @@ def _inspect(task, difficulty, expected):
         if label:
             labels.append((label.group(), box.center()[0] / frame.shape[1]))
     if difficulty == '挑战赛':
-        if name not in BOSSES or labels or '挑战赛' not in _text(task, frame, RANKED):
+        if (name not in BOSSES or labels or
+                ('挑战赛' not in _text(task, frame, RANKED) and
+                 not _cleared_final(task, frame, name, expected))):
             raise SetupError('未确认挑战赛标志及守关对手')
         selected, target = difficulty, 0.
     else:
@@ -133,7 +158,13 @@ def _inspect(task, difficulty, expected):
         raise SetupError('检测到押注或消耗提示')
     if has_dialog(frame) or _button(task, frame, (.56, .56, .80, .71), '确定'):
         raise SetupError('挑战详情存在未处理的确认框')
-    return _Page(name, selected, target, start.center(), build.center(), read_emblem(frame))
+    count, unlocked = slot_requirements(task)
+    slots_ok = not count or has_curios(frame, count, unlocked)
+    if count and count == unlocked and slots_ok:
+        # The red diamond is also shown for newly unlocked equipment.
+        hint = _text(task, frame, (.182, .618, .402, .66))
+        slots_ok = '槽位' not in hint and '空的收藏品' not in hint
+    return _Page(name, selected, target, start.center(), build.center(), read_emblem(frame), slots_ok)
 
 
 def _choose(task, difficulty, expected):
@@ -166,6 +197,11 @@ def _choose(task, difficulty, expected):
 def _enter(task, difficulty, page, profile):
     task.executor.check_enabled()
     strict = getattr(task, 'require_emblem', False)
+    wanted = task._verified_build.core if task._verified_build else ''
+    count, unlocked = slot_requirements(task)
+    if not page.slots_ok:
+        task.duel_build_blocked = True
+        raise SetupError(f'未核实已携带 {count} 件收藏品，保留在挑战详情')
     if strict:
         try:
             wanted = Plan.read(task.duel_build).core
@@ -174,13 +210,30 @@ def _enter(task, difficulty, page, profile):
         # Fail closed even when automatic equipment is disabled. No stored
         # slot, OCR prediction or opponent emblem can authorize a challenge.
         page = _inspect(task, difficulty, page.name)
+        for _ in range(3):
+            if page.emblem or page.selected!=difficulty or not page.slots_ok:
+                break
+            task.sleep(.22)
+            page=_inspect(task,difficulty,page.name)
         if page.selected != difficulty:
             raise SetupError('开局前难度发生变化')
-    if task._verified_build and page.emblem != task._verified_build.core:
+    if task._verified_build and page.emblem and page.emblem != task._verified_build.core:
         task._verified_build = task._duel_active = None
     task.arm_battle()
     # A new screenshot is mandatory after the dice scan; never reuse its old button.
     latest = _inspect(task, difficulty, page.name)
+    if (wanted and page.emblem in ('',wanted) and latest.emblem in ('',wanted)
+            and not (latest.emblem==page.emblem==wanted)):
+        # A moving highlight can obscure an icon for a frame. Reacquire two
+        # consecutive reads, never accept a different badge or difficulty.
+        task.info_set('配装','徽记图标暂时不清晰，重新核对')
+        for _ in range(5):
+            if (latest.selected!=difficulty or not latest.slots_ok
+                    or latest.emblem not in ('',wanted)
+                    or latest.emblem==page.emblem==wanted):
+                break
+            task.sleep(.22)
+            page,latest=latest,_inspect(task,difficulty,page.name)
     if latest.selected != difficulty:
         raise SetupError('开局前难度发生变化')
     if profile != getattr(task, 'duel_profile', ''):
@@ -189,6 +242,9 @@ def _enter(task, difficulty, page, profile):
         from .records import trace
         trace(task, 'frame', scene='detail', image=task.frame)
     task.duel_emblem = latest.emblem if latest.emblem == page.emblem else ''
+    if not page.slots_ok or not latest.slots_ok:
+        task.duel_build_blocked = True
+        raise SetupError(f'开局复核未见 {count} 件收藏品，保留在挑战详情')
     if strict and (not wanted or task.duel_emblem != wanted):
         task.duel_build_blocked = True
         raise SetupError(f'未能连续核实{wanted or "目标徽记"}，保留在挑战详情')
@@ -208,6 +264,22 @@ def _enter(task, difficulty, page, profile):
             if button:
                 if confirmed or '槽位' not in message or '开始挑战' not in message:
                     raise SetupError('出现未识别的确认框')
+                if count and count == unlocked:
+                    # A full plan cannot legitimately produce this warning.
+                    # Do not suppress it. Only tell the route to move on after
+                    # confirming we have returned to the same challenge page.
+                    task.executor.check_enabled()
+                    task.send_key('esc', down_time=.08, after_sleep=.8)
+                    _choose(task, difficulty, page.name)
+                    task.duel_build_blocked = True
+                    raise SetupError('游戏提示有未装备的收藏品槽位，已取消挑战')
+                from .sense import once
+                if once(task,frame):
+                    frame=task.next_frame()
+                    message=_text(task,frame,(.28,.415,.72,.54))
+                    button=_button(task,frame,(.56,.56,.80,.71),'确定')
+                    if not button or RISK.search(message) or '槽位' not in message or '开始挑战' not in message:
+                        raise SetupError('勾选后空位提示已变化，未确认')
                 task.executor.check_enabled()
                 task.click(*button.center(), down_time=.08, after_sleep=1)
                 confirmed = True
@@ -247,9 +319,18 @@ class SetupMixin:
             if profile != getattr(self, 'duel_profile', ''):
                 raise SetupError('选择对手时角色发生变化')
             if auto_equip and profile and self.duel_build is not None:
-                gear = Gear(self)
-                if gear.prepare(page):
-                    page = _choose(self, difficulty, page.name)
+                # A freshly saved row may still be scrolling when first read.
+                # Re-enter once to resolve the save journal and activate it.
+                for attempt in range(2):
+                    gear = Gear(self)
+                    self.duel_retry_gear=False
+                    if gear.prepare(page):
+                        page = _choose(self, difficulty, page.name)
+                    if self.duel_retry_gear and not attempt:
+                        self.info_set('配装','调整未生效 · 留在当前对手重试一次')
+                        continue
+                    if page.slots_ok and not (gear.required and gear.pending):
+                        break
             self.info_set('开局', f'{page.name} · {difficulty}')
             _enter(self, difficulty, page, profile)
             return True

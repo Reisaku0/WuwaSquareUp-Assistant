@@ -33,7 +33,7 @@ _ENTRY = ('收集者秘藏', '收集者的秘藏', '秘藏')
 _BATCH = ('一键领取', '全部领取', '领取全部', '一键领取奖励')
 _BLOCK = re.compile(r'购买|充值|支付|兑换|消耗|花费|押注|下注|补购|开通|续费|付费|订阅|解锁高级|使用瓶盖|需[要用]?\d+瓶盖|退出游戏|取消|是否|确定要|确认要')
 _OK = ('已全部领取', '奖励已全部领取', '全部奖励已领取', '所有奖励已领取', '全部已领取')
-_NOTICE = ('获得奖励', '获得物品', '领取成功', '奖励领取成功', '恭喜获得')
+_NOTICE = ('获得奖励', '获得物品', '领取成功', '奖励领取成功', '恭喜获得', '获得')
 _CLOSE = ('点击空白处关闭', '点击空白处继续', '点击任意位置继续', '点击空白区域关闭', '点击任意位置关闭')
 # The three columns on the tasks page may change order. Read the exact objective.
 _GOALS = (
@@ -123,7 +123,8 @@ def _row_data(words):
         end = min(w.y + .078, rows[j+1][0].y - .018 if j+1 < len(rows) else .89)
         row = [v for v in words if w.y-.022 <= v.y <= end and .14 < v.x < .938]
         ratios = {(int(d), int(n)) for v in row for n,d in re.findall(
-            r'(?<!\d)(\d{1,3})/(\d{1,3})(?!\d)', v.text) if int(n) <= int(d)}
+            r'(?<!\d)(\d{1,3})/(\d{1,3})(?!\d)', v.text)
+            if int(n) <= int(d) or (kind=='wins' and int(d)==3 and int(n)<=60)}
         fractions = dict(ratios)
         if len(fractions) < len(ratios):
             continue
@@ -138,10 +139,13 @@ def _row_data(words):
                 facts['wins'] = (fractions[60], True)
             elif 20 in fractions:
                 sets = fractions[20]
-                # An unclaimed 3/3 can overlap the last group. Use only a lower bound.
+                # The numerator can be 21/3 before collection. A claim converts
+                # every pending group into the completed counter (8 -> 15).
                 rem = fractions.get(3)
-                exact = sets < 20 and rem in (0, 1, 2)
-                facts['wins'] = (3 * sets + (rem if exact else 0), exact)
+                if rem is not None and sets<20 and 3*sets+rem>60:
+                    continue
+                exact = sets==20 or rem is not None
+                facts['wins'] = (min(60,3*sets+(rem or 0)),exact)
             elif 3 in fractions:
                 facts['wins'] = (fractions[3], False)
         elif kind == 'badge':
@@ -280,22 +284,62 @@ def _sidebar(task, view, target):
     if {target, view.page} != {'tasks', 'prizes'}:
         raise Paused('不在秘藏内页，未切换标签')
     label = ('任务','秘藏任务') if target == 'tasks' else ('奖励','秘藏奖励')
-    tab = _one(view.words, label, (.045,.08,.16,.37))
-    if not tab:
+    for attempt in range(3):
+        tab = _one(view.words, label, (.045,.08,.16,.37))
+        if tab:
+            break
         center = _icons(view.frame)
         before = _icons(view.previous) if view.previous is not None else None
-        if center is None or before is None or abs(center-before) > .006:
-            raise Paused('秘藏侧栏标记不明，未切换标签')
-        tab = _Word('', center, .285 if target == 'tasks' else .16)
+        if center is not None and before is not None and abs(center-before) <= .006:
+            tab = _Word('', center, .285 if target == 'tasks' else .16)
+            break
+        if attempt<2:
+            # Canvas streams can still be sliding the rail in after the title
+            # has stabilised. Reobserve without pressing or leaving the page.
+            task.sleep(.38)
+            view=_steady(task,(view.page,))
+    else:
+        raise Paused('秘藏侧栏标记不明，未切换标签')
     _tap(task, tab)
     return _steady(task, (target,))
 
 
-def _scroll(task, page, count):
+def _scroll(task, page, count, *, retry=0):
     task.executor.check_enabled()
-    task.executor.interaction.scroll(int(task.width*.54),
-                                     int(task.height*(.56 if page=='tasks' else .69)), count)
-    task.sleep(.56)
+    # The cloud canvas applies one raw wheel event as ~17 prize columns,
+    # independent of delta. Drag the level numbers or the task text instead.
+    if getattr(task.executor,'renderer',None)=='canvas':
+        if page=='prizes':
+            y=.55
+            length=.28 if not retry else .16
+            x=.42 if count>0 else .68
+            if retry:
+                x=.34 if count>0 else .75
+            dx,dy=(length if count>0 else -length),0.
+        else:
+            x,y=.56,(.32 if count>0 else .72)
+            dx,dy=0.,(.39 if count>0 else -.31)
+        task.executor.interaction.drag(round(x*task.width),round(y*task.height),
+                                      round((x+dx)*task.width),round((y+dy)*task.height))
+        task.sleep(.56)
+        return _steady(task,(page,))
+    # In the cloud client one wheel event moves the task list by only
+    # ~2.4% of screen height, even with a large delta. Keep adjacent reads
+    # overlapping by more than one complete row.
+    # A prize wheel burst of 23 ticks advances about three cards, leaving
+    # neighbouring checked cards on screen even across wider reward tiers.
+    ticks=(18 if count>0 else 13) if page=='tasks' else 23
+    x,y=.54,(.56 if page=='tasks' else .69)
+    if page=='prizes' and retry:
+        # A cloud wheel burst can leave the cards completely stationary.
+        # Move onto a different card and keep the new page overlapping.
+        x,y,ticks=(.36 if retry==1 else .68),.63,14
+    for _ in range(ticks):
+        task.executor.check_enabled()
+        task.executor.interaction.scroll(int(task.width*x),int(task.height*y),count)
+        if ticks>1:
+            task.sleep(.077)
+    task.sleep(.65)
     return _steady(task, (page,))
 
 
@@ -303,6 +347,15 @@ def _claim_button(view):
     word = _one(view.words, _BATCH, (.15,.76,.985,.975))
     if word:
         return word
+    if view.page in ('tasks','prizes') and view.previous is not None:
+        # The white horizontal stroke in 一键领取 often merges into the
+        # gold border. Verify the teal free-claim control on both frames.
+        partial=_one(view.words, ('键领取',), (.80,.887,.888,.929))
+        def active(f):
+            b,g,r=cv2.split(sense.crop(f,(.869,.895,.893,.919)).astype('int16'))
+            return ((g>145)&(g-r>65)&(b-r>45)).mean()>.38
+        if partial and active(view.frame) and active(view.previous):
+            return _Word('一键领取',partial.x,partial.y,partial.confidence)
     if view.page == 'tasks':
         for v in view.words:
             if (v.name in ('领取', '领取奖励') and v.confidence >= .82 and .74 < v.x < .95
@@ -312,42 +365,80 @@ def _claim_button(view):
     return None
 
 
-def _claim(task, view, clicked):
+def _claim(task, view, clicked, *, batch_only=False):
     """Never replay the same free button on an unchanged set of objectives."""
     receipt = False
     for _ in range(6):
         button = _claim_button(view)
-        if not button:
+        if not button or (batch_only and (view.page!='tasks' or button.name not in _BATCH)):
             break
-        signature = (view.page, button.name, round(button.y,2),
-                     tuple((w.name, round(w.y,2)) for w in view.words if _goal(w.name)))
+        signature = ((view.page,'batch') if button.name in _BATCH else
+                     (view.page, button.name, round(button.y,2),
+                      tuple((w.name, round(w.y,2)) for w in view.words if _goal(w.name))))
         if signature in clicked:
             break
         clicked.add(signature)
+        from .records import trace
+        trace(task,'claim',page=view.page,button=button.name)
         _tap(task, button)
         nxt = _steady(task, (view.page, 'receipt'), after_claim=True)
         if nxt.page == 'receipt':
+            task.info_set('领奖','已收到'+('秘藏奖励' if view.page=='prizes' else '任务点数')+'领取回执')
             nxt = _close_receipt(task, nxt)
             receipt = button.name in _BATCH
         if nxt.page != view.page:
             raise Paused('领取后页面发生变化，需要重新核对')
         view = nxt
+        if batch_only:
+            break
     return view, receipt
 
 
-def _tasks(task, view, claim):
+def _task_edge(view, *, top):
+    """A visible cyan scroll thumb at either end makes a blind scroll unnecessary."""
+    y=.232 if top else .836
+    def visible(frame):
+        if frame is None:
+            return False
+        b,g,r=cv2.split(sense.crop(frame,(.925,y-.008,.935,y+.008)).astype('int16'))
+        return np.mean(((g-r>45)&(b-r>45)).any(axis=1))>.70
+    return visible(view.frame) and visible(view.previous)
+
+
+def _tab_read(tab,facts):
+    if tab=='命运历程':
+        wins,exact=facts.get('wins',(0,False))
+        return exact and (wins<60 or (('rank',7) in facts and ('opponents',25) in facts))
+    if tab=='命运收集':
+        return ('dice',45) in facts and ('curios',30) in facts
+    return all(('badge',n) in facts for n in _CORES.values())
+
+
+def _tasks(task, view, claim, *, rematch=None):
     from .records import trace
-    facts, clicked, conflict = _row_data(view.words), set(), set()
+    clicked,conflict=set(),set()
+    if claim and (batch:=_claim_button(view)) and batch.name in _BATCH:
+        view,_=_claim(task,view,clicked)
+    facts=_row_data(view.words)
     if claim:
         facts.pop('wins', None)
     fallback = _progress(view.words)
     for tab in _TABS:
-        target = _one(view.words, (tab,), (.13, .07, .97, .19))
-        if not target:
+        if rematch and tab=='命运收集':
+            # Repeating the same cleared table cannot give a new first-clear drop.
+            facts['dice',45]=rematch.dice
+            facts['curios',30]=rematch.curios
             continue
-        _tap(task, target)
-        view = _steady(task, ('tasks',))
-        view = _scroll(task, 'tasks', 12)
+        current=_row_data(view.words)
+        if not (tab=='命运历程' and 'wins' in current):
+            target = _one(view.words, (tab,), (.13, .07, .97, .19))
+            if not target:
+                continue
+            _tap(task, target)
+            view = _steady(task, ('tasks',))
+            current=_row_data(view.words)
+        if not _tab_read(tab,current) and not _task_edge(view,top=True):
+            view = _scroll(task, 'tasks', 12)
         previous = None
         for step in range(5):
             if claim:
@@ -359,18 +450,25 @@ def _tasks(task, view, claim):
                     conflict.add(key)
                 facts[key] = value
             signature = tuple((_goal(w.name),round(w.y,2)) for w in view.words if _goal(w.name))
+            if signature == previous and step==1 and _task_edge(view,top=True) and not _tab_read(tab,facts):
+                # A wheel burst can be lost during a tab animation. Retry down
+                # once only when the thumb is demonstrably still at the top.
+                view = _scroll(task, 'tasks', -3)
+                continue
             if signature == previous or step == 4:
                 break
             previous = signature
             trace(task,'frame',scene='tasks',image=view.frame)
+            if _tab_read(tab,facts) or _task_edge(view,top=False):
+                break
             view = _scroll(task, 'tasks', -3)
     for key in conflict:
         facts.pop(key, None)
     return view, _summary(facts), fallback
 
 
-def _ticks(frame):
-    """Paired bright check marks over the two reward tracks, excluding the pinned tier."""
+def _track_marks(frame):
+    """Detect white check marks separately. A tier can contain several items."""
     h,w = frame.shape[:2]
     def positions(lo, hi):
         band = sense.crop(frame, (.185, lo, .975, hi))
@@ -389,10 +487,84 @@ def _ticks(frame):
                 cols.append(.185 + (x+dx/2)/w)
         return sorted(cols)
     a,b = positions(.564,.694), positions(.698,.836)
+    return a,b
+
+
+def _tiles(frame):
+    """Return checked moving columns only. The fixed preview at the right never counts."""
+    h,w=frame.shape[:2]
+    top,bottom=_track_marks(frame)
+    p=cv2.cvtColor(frame[:,:,:3],cv2.COLOR_BGR2GRAY)
+    # A dark rule extends down the whole card, even across its bright gaps.
+    divider=p[round(.57*h):round(.846*h)].mean(axis=0)
+    idx=np.flatnonzero(divider<117)
+    parts=np.split(idx,np.flatnonzero(np.diff(idx)>1)+1)
+    edges=[.198]+[float(b.mean()/w) for b in parts if b.size and b.size<.007*w
+                  and .203<b.mean()/w<.848]
+    if edges[-1]<.842:
+        edges.append(.85)
+    # The last visible divider may be hidden behind the pinned preview.
+    cols=[]
+    for a,b in zip(edges,edges[1:]):
+        if .085<b-a<.094:
+            groups=1
+        elif .145<b-a<.16:
+            groups=2
+        elif .208<b-a<.229:
+            groups=3
+        else:
+            continue
+        centre=(a+b)/2
+        def checked(row):
+            checks=[x for x in row if a+.012<x<b-.012]
+            return (any(abs(x-centre)<.006 for x in checks) if len(checks)==1 else
+                    len(checks)<=groups and all(any(abs(x-(centre+.066*(i-(len(checks)-1)/2)))<.007
+                    for x in checks) for i in range(len(checks))) and len(checks)>1)
+        if checked(top) and checked(bottom):
+            cols.append((centre,b-a))
+    return cols
+
+
+def _ticks(frame):
+    a,b=_track_marks(frame)
     return [x for x in a if any(abs(x-y)<.009 for y in b)]
 
 
 def _checked_tiers(task, frame):
+    # Wide cards contain two or three icons. Pair each confirmed double-row
+    # card with its own number, just inside the right edge. Exclude the pinned
+    # preview altogether. Require neighbouring labels to agree on their order.
+    tiles=_tiles(frame)
+    if tiles:
+        # Whole-line OCR can join every level into one word. Read the number
+        # inside each checked card, excluding the colon and the pinned preview.
+        reader=getattr(task.executor,'reader',None)
+        words=() if reader else _words(task,frame,(.195,.49,.975,.596))
+        pairs=[]
+        for x,width in tiles:
+            edge=x+width/2
+            if reader:
+                # One-digit labels sit beside a horizontal rule. A narrower
+                # crop excludes it. The adjacent tier must still corroborate.
+                for dx,top,right,bottom in ((.048,.522,.011,.575),(.039,.514,.010,.580)):
+                    part=sense.crop(frame,(edge-dx,top,edge-right,bottom))
+                    result=reader.ocr(part,det=False,cls=False)
+                    ids=[int(label) for label,prob in (result[0] if result and result[0] else ())
+                         if prob>=.90 and re.fullmatch(r'[1-9]|[12]\d|30',label)]
+                    if ids:
+                        break
+            else:
+                ids=[int(m[1]) for w in words if w.confidence>=.72
+                     and abs(w.x-(edge-.024))<.013
+                     and (m:=re.fullmatch(r'(\d{1,2})[:：.]?',w.text)) and 1<=int(m[1])<=30]
+            if len(ids)==1:
+                pairs.append((x,width,ids[0]))
+        confirmed=set()
+        for (a,w,i),(b,z,j) in zip(pairs,pairs[1:]):
+            if abs(b-a-(w+z)/2)<.006 and j==i+1:
+                confirmed.update((i,j))
+        if confirmed:
+            return confirmed
     cols = _ticks(frame)
     if len(cols) < 5 or not all(.078 < b-a < .108 for a,b in zip(cols,cols[1:])):
         return set()
@@ -430,21 +602,38 @@ def _reward_status(task, view, level):
     last = False
     for direction in (3, -3):
         prior = None
-        for _ in range(12):
+        retries = 0
+        for _ in range(16):
             if _claim_button(view):
                 return False, False
             trace(task,'frame',scene='rewards',image=view.frame)
             ids = _checked_tiers(task, view.frame)
-            if not ids or view.previous is None or ids != _checked_tiers(task, view.previous):
-                return None, last
-            if ids == prior:
-                break
-            last |= set(range(24,31)) <= ids
+            if view.previous is None:
+                return None,last
+            ids &= _checked_tiers(task,view.previous)
+            trace(task,'reward_check',tiers=sorted(ids),direction=direction,retry=retries)
+            if not ids or ids == prior:
+                # Only an observed endpoint warrants a change of direction.
+                # Preserve the double-checked tiers while recovering in place.
+                if retries >= 2:
+                    return None, last
+                retries += 1
+                view = _scroll(task, 'prizes', direction, retry=retries)
+                continue
+            retries = 0
+            before = len(tiers)
             tiers.update(ids)
+            if len(tiers)>before:
+                task.info_set('阶段', f'核对秘藏奖励 · 双排已确认 {len(tiers)}/30 级')
+            last |= set(range(24,31)) <= tiers
             if len(tiers) == 30:
                 return True, last
+            if (direction>0 and 1 in ids) or (direction<0 and 30 in ids):
+                break
             prior = ids
             view = _scroll(task, 'prizes', direction)
+        else:
+            return None, last
     return None, last
 
 
@@ -494,6 +683,24 @@ def _open(task, frame):
 def _prize_progress(task,view):
     words = view.words + _words(task,view.frame,(.18,.34,.65,.52))
     reading = _progress(words)
+    if reading[0] is None and view.page=='prizes':
+        # In the cloud font OCR can join the italic Lv.30 with 命运点数.
+        # Read only the number, with the full progress bar as independent
+        # evidence. inspect() requires the same result in two stable views.
+        reader=getattr(getattr(task,'executor',None),'reader',None)
+        meters={w.text for w in words if re.fullmatch(r'\d{1,4}/1000',w.text)
+                and w.confidence>=.90 and .43<w.x<.61 and .40<w.y<.50}
+        if reader and len(meters)==1 and any(w.name=='命运点数' and .28<w.x<.40 and .40<w.y<.50 for w in words):
+            full='1000/1000' in meters
+            digits=sense.crop(view.frame,(.235,.410,.290,.489) if full else (.216,.414,.290,.492))
+            result=reader.ocr(digits,det=False,cls=False)
+            if result and result[0] and len(result[0])==1 and result[0][0][1]>=(.95 if full else .90):
+                label=result[0][0][0]
+                if full and label=='30':
+                    return 30,30000
+                # For partial progress require the visible Lv prefix too.
+                if not full and re.fullmatch(r'Lv\.?([1-9]|[12]\d)命?',label,re.I):
+                    reading=_progress(words+(_Word(label,.25,.45),))
     if reading[0] is None:
         # At 720p the stylized Lv. and 30 may be split by the wider crop.
         # Re-OCR the level card. A bare number or 1000/1000 is insufficient.
@@ -501,8 +708,16 @@ def _prize_progress(task,view):
     return reading
 
 
-def inspect(task, *, claim=False):
-    """Read credited progress and return to the event home. Only claim=True can collect."""
+def _needs_normalization(view, fields):
+    if (view.page!='tasks' or view.previous is None or
+            (fields['wins_exact'] and all(fields[k] is not None for k in ('badges','dice','curios')))):
+        return False
+    button=_claim_button(view)
+    return bool(button and button.name in _BATCH and not any(_BLOCK.search(w.name) for w in view.words))
+
+
+def inspect(task, *, claim=False, rematch=None, normalize_tasks=False):
+    """Only the final visit can claim prizes. Never claim in audit mode."""
     from . import menu
     from .records import trace
     view = _open(task, shot(task))
@@ -510,7 +725,12 @@ def inspect(task, *, claim=False):
         return Snapshot()
     view = _sidebar(task,view,'tasks')
     trace(task,'frame',scene='tasks',image=view.frame)
-    view, fields, (level,points) = _tasks(task,view,claim)
+    view, fields, (level,points) = _tasks(task,view,claim,rematch=rematch)
+    if normalize_tasks and not claim and rematch is None and _needs_normalization(view,fields):
+        task.info_set('阶段','初始任务计数不完整 · 合并领取任务点数后重读')
+        view,_=_claim(task,view,set(),batch_only=True)
+        task.sleep(.65)
+        view,fields,(level,points)=_tasks(task,_steady(task,('tasks',)),False)
     view = _sidebar(task,view,'prizes')
     trace(task,'frame',scene='rewards',image=view.frame)
     receipt = False
@@ -519,6 +739,10 @@ def inspect(task, *, claim=False):
     # Reading the level in a tight crop avoids confusing the stylized digits
     # with the reward cards and illustrations below them.
     confirm = _steady(task, ('prizes',))
+    trace(task,'frame',scene='rewards',image=confirm.frame)
+    if claim and not receipt and _claim_button(confirm) and not _claim_button(view):
+        confirm,receipt=_claim(task,confirm,set())
+        trace(task,'frame',scene='rewards',image=confirm.frame)
     first = _prize_progress(task,view)
     second = _prize_progress(task,confirm)
     if first == second and first[0] is not None:
@@ -529,7 +753,20 @@ def inspect(task, *, claim=False):
             if first[1] is not None:
                 points = first[1]
     paid, last = _reward_status(task,confirm,level)
-    task.send_key('esc',after_sleep=.83)
+    for attempt in range(3):
+        if (attempt and sense.close_icon(confirm.frame) and sense.close_icon(confirm.previous)
+                and not any(_BLOCK.search(w.name) for w in confirm.words)):
+            task.executor.check_enabled()
+            task.click(.942,.06,down_time=.10,after_sleep=1.15)
+        else:
+            task.send_key('esc',down_time=.15,after_sleep=1.)
+        returned=shot(task)
+        if _page(_words(task,returned))!='prizes':
+            break
+        if attempt==2:
+            raise Paused('领取后仍停留在秘藏页，请复核游戏输入')
+        confirm=_steady(task,('prizes',),frame=returned)
+        task.info_set('阶段','已核实仍在秘藏页 · 重试返回活动')
     menu.open_event(task)
     return Snapshot(level=level, points=points, paid=paid, last_page_clear=last,
                     claim_receipt=receipt, **fields)

@@ -126,7 +126,7 @@ def simulate(machine,row,n,seed):
     from engine import job
     i=row['i']
     trials=[job(i,row['k'],row['kit'],row['policy'],min(n-start,3000),seed,
-                tune=row['tune'],offset=start,timing=True) for start in range(0,n,3000)]
+                tune=row['tune'],offset=start,timing=True,cut=row.get('cut')) for start in range(0,n,3000)]
     out=[]
     for r in machine.run(trials):
         z=np.frombuffer(base64.b64decode(r['events'],validate=True),dtype='<u2').reshape(-1,10)
@@ -169,20 +169,20 @@ def trajectories(rows,events,count,seed,t=MID):
                 runs=float(attempts.mean()),over64=float((attempts>64).mean()),
                 blocked=float((stops>0).mean()))
 
-def rewards(rows,acquired):
+def rewards(rows,acquired,initial_dice=0):
     from search import covered,inventory
     done=covered({r['i'] for r in rows})
     unclaimed=sorted(set(range(len(MATCHES)))-done)
-    dice=sum(name in DICE.values() for i in done for name in MATCHES[i]['rewards'])
+    dice=initial_dice+sum(name in DICE.values() for i in done for name in MATCHES[i]['rewards'])
     count=len(set(inventory(done)[1])|set(acquired))
-    # Count only dropped dice, excluding the tutorial dice from the 45 threshold.
+    # Legacy tables excluded the starter dice. Live task snapshots count them.
     missing=int(dice<45)+int(count<30)
     if dice<35 or count<15:raise ValueError('insufficient collection for lower milestones')
     stars=sum(MATCHES[i]['star'] for i in done)
     score=points(len(rows),sum(r['i']==63 for r in rows),missing)
     return score,stars,dice,count,unclaimed
 
-def check_route(rows):
+def check_route(rows,initial_dice=0):
     from search import covered,inventory
     from engine import job
     done=frozenset()
@@ -208,7 +208,7 @@ def check_route(rows):
             raise ValueError(f"unavailable equipment before {i}")
         job(i,rank,r['kit'],r['policy'],1,0,tune=r['tune'])
         done=covered(done|{i})
-    score,stars,_,_,_=rewards(rows,acquired)
+    score,stars,_,_,_=rewards(rows,acquired,initial_dice)
     if stars!=500 or score<30000:
         raise ValueError('incomplete rewards')
     return badges,acquired
@@ -247,7 +247,7 @@ def route(data,name):
 def comparison(data):
     print(f"从1级自由挑战至全图首胜及秘藏满档，2倍速，每条路线抽样 {data['repeats']:,} 次。单位为分钟。")
     print('满奖含43人首胜星声和常驻、限时秘藏满档。全清另含全部困难掉落。分打仅计双难度对手。')
-    print('预设不含初始装备，现有任务最多登记七套。未清栏仅统计跳过的困难档。')
+    print('以下为旧版路线的离线对照，预设不含初始装备。未清栏仅统计跳过的困难档。')
     print('路线  | 预设 分打 未清 末战徽记 目标胜场 期望局数 积分  平均  中位  90%用时  超64局  两连败  瓶盖')
     for name,label in NAMES.items():
         rows=route(data,name)
@@ -350,10 +350,13 @@ def detail(data,name,samples,seed):
         print('六徽记补足未完成的收集任务积分。')
 
 def display(command,version,samples=0,seed=None):
+    if command in ('快速拿满奖励','全图首胜','全部任务完成','耗时'):
+        from progression import show
+        show(command,samples,seed)
+        if command!='耗时':return True
     aliases={label+'路线':key for key,label in NAMES.items()}
     aliases['完整路线']='lean'
     aliases['全清路线']='lean'
-    aliases.update({'快速拿满奖励':'starscompact630','全图首胜':'compact6','全部任务完成':'compactall'})
     if command not in ('耗时','难度','计时参数') and command not in aliases:return False
     data=json.loads((HERE/'timing.json').read_text('utf8'))
     if data['version']!=version:raise ValueError('路线数据与策略库版本不一致')
@@ -367,7 +370,5 @@ def display(command,version,samples=0,seed=None):
             print(title,' / '.join(f'{getattr(c,k):g}' for c in CLOCKS))
         print('新配装每多或少一件收藏品增减0.75秒。估计人为离开额外耗时，用期望恢复次数乘每次离开秒数。')
     else:
-        if command=='全图首胜':
-            print('下表按六徽记估计。若五徽记已领满且全图首胜已核实，自动提前结束。')
         detail(data,aliases[command],samples,seed)
     return True

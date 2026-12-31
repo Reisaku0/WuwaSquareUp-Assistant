@@ -706,6 +706,18 @@ class IconMatcher:
                 return ()
             _, icon_name, rep_id, _ = ranked[0]
             chosen.append(self._resolve_pair_rarity(icon_name, patch, rep_id))
+        # Identical artwork can represent two tiers. When every copy of
+        # both tiers is present the inventory limits fix the multiset even
+        # if glare hides the rarity strips. No physical die order is inferred.
+        for icon_name in {ranked[0][1] for ranked in per_slot}:
+            variants=self._icon_to_dice_ids.get(icon_name,())
+            if len(variants)<2:
+                continue
+            positions=[i for i,ranked in enumerate(per_slot) if ranked[0][1]==icon_name]
+            if len(positions)==sum(self.rules.dice[d].max_count for d in variants):
+                pool=[d for d in sorted(variants) for _ in range(self.rules.dice[d].max_count)]
+                for i,d in zip(positions,pool):
+                    chosen[i]=d
         return tuple(chosen) if self.valid_pool(chosen) else ()
 
     def valid_pool(self, ids):

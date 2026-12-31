@@ -1,6 +1,6 @@
 """Pure task planning. A route orders possible actions; it is never proof of completion."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 import math
@@ -8,13 +8,16 @@ from pathlib import Path
 
 from . import plan
 from .rivals import ROSTER, BOSSES
-from .wardrobe.loadout import Plan, LIMITS, CURIOS
+from .wardrobe import BUILD_LIMIT
+from .wardrobe.loadout import Plan, LIMITS, CURIOS, choose_dice
 
 FAST, CLEAR, ALL = '快速拿满奖励', '全图首胜', '全部任务完成'
-# Use the same seven presets across all three goals. The five-emblem
-# alternative remains available for a role already using that loadout.
-GOALS = {FAST:'starscompact630', CLEAR:'compact6', ALL:'compactall'}
-FIVE = {FAST:'starslean40', CLEAR:'lean', ALL:'compactall'}
+GOALS = {FAST:'fast', CLEAR:'clear', ALL:'all'}
+FIVE = {**GOALS, FAST:'five'}
+# These three wins only bridge the 51-win milestone. The other steps
+# either give a first clear, unlock equipment, or earn a missing emblem.
+EXTRA_ORDER = (('热心的机械师','简单'), ('塞维尼','困难'), ('米米','困难'))
+EXTRA = frozenset(EXTRA_ORDER)
 FINAL = BOSSES[-1]
 WIN_LIMIT = 96
 MAP_KEYS = frozenset((r.name, mode) for r in ROSTER.values()
@@ -33,6 +36,8 @@ class Step:
     lower: float
     seconds: float
     emblem: int = 0
+    cut: float | None = None
+    owned_items: int | None = None
 
     @property
     def target(self):
@@ -50,12 +55,17 @@ class Step:
         if rank < self.rank or rank > 8:
             raise ValueError('当前等级与路线不符')
         stats = library().ranks[rank-1]
+        slots = stats['slots']
+        needed = slots if self.owned_items is None else min(slots,self.owned_items)
+        if needed < 1 or len(self.build.items) != needed:
+            raise ValueError('开局前须按当前等级更新收藏品')
         build = dict(core=self.build.core, dice=list(self.build.dice),
                      items=list(self.build.items), level=stats['cap'])
         task.duel_match = dict(plan.entry(*self.target), rank=rank, health=stats['hp'],
-                               build=build, policy=self.policy, tune=list(self.tune))
+                               build=build, policy=self.policy, tune=list(self.tune),
+                               slots=needed, unlocked_slots=slots, cut=self.cut)
         task.duel_policy, task.duel_tune = self.policy, list(self.tune)
-        task.duel_build = None if self.build.core == '命运徽记' else build
+        task.duel_build = build
         task.require_emblem = bool(self.emblem)
         task.info_set('对手', f'{self.name} · {self.mode} · {self.build.core}')
         task.info_set('打法', plan.LABELS[self.policy]+' · '+plan.NOTES[task.duel_match['weather']])
@@ -92,16 +102,16 @@ def library():
     doc = json.loads(Path(__file__).with_name('routes.json').read_text('utf-8'))
     targets = doc['targets']
     keys = [(m['name'],m['mode']) for m in targets]
-    if doc['version'] != 3 or len(keys) != 64 or set(keys) != MAP_KEYS:
+    if doc['version'] != 4 or len(keys) != 64 or set(keys) != MAP_KEYS:
         raise ValueError('自动路线与活动地图不一致')
     for i, m in enumerate(targets):
         base = plan.entry(*keys[i])
         if base['id'] != m['id'] or base['index'] != i:
             raise ValueError('自动路线对手编号不符')
     ranks = tuple(doc['ranks'])
-    if [(r['level'],r['hp'],r['cap']) for r in ranks] != [
-            (j+1,hp,min(3,1+int(j>=3)+int(j>=5))) for j,hp in enumerate(
-                (1800,2500,3500,4250,5000,5750,6500,6500))]:
+    hp = (1800,2500,3500,4250,5000,5750,6500,6500)
+    slots = (1,1,1,2,2,3,3,3)
+    if [(r['level'],r['hp'],r['cap'],r['slots']) for r in ranks] != list(zip(range(1,9),hp,slots,slots)):
         raise ValueError('命运等级数据不符')
     emblems = {name:int(num) for num,name in doc['emblems'].items()}
     steps = {}
@@ -109,7 +119,10 @@ def library():
         name,mode = keys[raw['i']]
         b = Plan.read(raw['build'])
         k,policy,tune = raw['level'],raw['policy'],tuple(raw['tune'])
+        cut = raw.get('cut')
         if (not 1<=k<=7 or raw['build']['level'] != ranks[k-1]['cap']
+                or len(b.items)!=ranks[k-1]['slots']
+                or (cut is not None and (type(cut) not in (int,float) or not 0<=cut<=1500))
                 or not 0 < raw['lower'] <= 1 or not 0 < raw['seconds'] < 3600
                 or type(policy) is not int or not 0<=policy<len(plan.STYLES)
                 or len(tune) not in (12,13,30,48,49,50)
@@ -117,7 +130,7 @@ def library():
                 or not all(type(x) in (int,float) and abs(x)<=1500 for x in tune)):
             raise ValueError('自动路线参数错误 '+code)
         emblem = emblems[b.core] if name==FINAL else 0
-        steps[int(code)] = Step(name,mode,k,b,policy,tune,raw['lower'],raw['seconds'],emblem)
+        steps[int(code)] = Step(name,mode,k,b,policy,tune,raw['lower'],raw['seconds'],emblem,cut)
     paths = {key:tuple(steps[i] for i in ids) for key,ids in doc['plans'].items()}
     return Library(paths,dict(zip(keys,(x['rewards'] for x in targets))),ranks,
                    {k:steps[v] for k,v in doc['fills'].items()})
@@ -128,8 +141,7 @@ def verify():
     """Check all task payloads without loading any game or session."""
     lib = library()
     result = {}
-    for name, length in (('starslean40',51),('lean',51),('compactall',60),
-                         ('starscompact630',51),('compact6',53)):
+    for name, length in (('fast',51),('five',51),('clear',53),('all',60)):
         steps = lib.plans[name]
         done, medals, builds = set(),set(),set()
         for step in steps:
@@ -146,18 +158,18 @@ def verify():
             cover(done,step.target)
             if step.build.core!='命运徽记':
                 builds.add(step.build)
-        earned = Counter(v for key in done for v in lib.loot[key])
+        earned = inventory(done,lib.loot)
         dice = sum(earned[x] for x in LIMITS)
         items = len(set(earned).intersection(CURIOS)|{'机兵模型'})
         points = 17500+300*min(20,length//3)+1500*(len(medals)-(dice<45)-(items<30))
-        if (len(steps)!=length or not FIRSTS<=done or len(builds)>7 or dice<35 or items<15
-                or points<30000 or (not name.startswith('stars') and done!=MAP_KEYS)
-                or (name=='compactall' and points!=32500)):
+        if (len(steps)!=length or not FIRSTS<=done or len(builds)>BUILD_LIMIT or dice<35 or items<15
+                or points<30000 or (name in ('clear','all') and done!=MAP_KEYS)
+                or (name=='all' and points!=32500)):
             raise ValueError('自动路线不满足目标 '+name)
         result[name] = (len(steps), len(done), len(medals), len(builds), points)
-    shared={s.build for k in GOALS.values() for s in lib.plans[k] if s.build.core!='命运徽记'}
-    if len(shared)>7 or lib.fills['two'].build not in shared:
-        raise ValueError('跨路线切换将用尽预设')
+    shared={s.build for path in lib.plans.values() for s in path if s.build.core!='命运徽记'}
+    if len(shared)>BUILD_LIMIT or lib.fills['full'].build not in shared:
+        raise ValueError('跨路线配装种类超过预算或缺少通用配装')
     for step in lib.fills.values():
         if step.mode!='简单' or step.name!='怀亚特' or not can_wear(step,inventory(MAP_KEYS,lib.loot)):
             raise ValueError('补胜路线错误')
@@ -191,8 +203,8 @@ class Map:
         return cls(level,frozenset(done),opened)
 
     def won(self,step):
-        # Short-lived optimistic state only. Refresh at rank changes, before
-        # any repeat, and before accepting a completed route.
+        # Refresh at rank changes and before accepting a completed route.
+        # A confirmed final-table win may lead straight to a different badge.
         done=set(self.done)
         cover(done,step.target)
         return Map(self.level,frozenset(done),self.opened-done)
@@ -219,11 +231,61 @@ def scenario(goal,six=True):
     return (GOALS if six else FIVE)[goal]
 
 
+def _at_rank(step, level, bag, path):
+    """Resolve out-of-order saves against the current inventory, never future drops."""
+    slots=library().ranks[level-1]['slots']
+    owned=set(bag).intersection(CURIOS)
+    count=min(slots,len(owned))
+    if len(step.build.items)==slots and can_wear(step,bag):
+        return step
+    # Prefer a proven full build at this rank, including the common endgame
+    # elixir deck when finishing an earlier page. Never substitute a boss emblem.
+    usable=(s for s in path if s.rank<=level and not s.emblem
+            and len(s.build.items)==count and can_wear(s,bag))
+    best=max(usable,key=lambda s:s.rank,default=None)
+    if best:
+        build=best.build
+    else:
+        # A returning player can have beaten only gatekeepers and have no
+        # second curio yet. Collect the next missing item before any other work.
+        core=next(c for c in ('灵药徽记','聚响徽记','深岩徽记','命运徽记') if bag[c])
+        # A temporary build must not consume one preset per incidental drop.
+        # Keep the starter and rank rewards stable until a planned deck fits.
+        pool=('暗金方块','暗绿方块','翠蓝方块','苍白方块')
+        dice=choose_dice([n for n in pool for _ in range(bag[n])])
+        order=('机兵模型','气泡陷阱','晶体阵列','虹色糖果','旧闹钟',*CURIOS)
+        items=[n for n in dict.fromkeys(order) if n in owned][:count]
+        build=Plan.read(dict(core=core,dice=dice,items=items,level=slots))
+    return replace(step,build=build,owned_items=len(owned),cut=None,tune=step.tune[:30])
+
+
+def _need_extra(view,stash,target):
+    if maxed(stash):
+        return False
+    if stash is None or stash.wins is None:
+        return True
+    # Count each required future first win only once. The mechanic's hard
+    # fight is still needed for the second turquoise after an easy win.
+    pending=len(FIRSTS-view.done-{(FINAL,'挑战赛')})
+    if ('热心的机械师','简单') in view.done and ('热心的机械师','困难') not in view.done:
+        pending+=1
+    known=stash.badges
+    if known is None and (FINAL,'挑战赛') in view.done:
+        return True
+    shortfall=51-(stash.wins+pending+6-len(known or ()))
+    # Prefer the mechanic's easy win at the same table, then the faster
+    # of the two optional hard rematches. Never revisit a completed tier.
+    available=[key for key in EXTRA_ORDER if key in view.opened]
+    return target in available[:max(0,shortfall)]
+
+
 def ordinary(goal,view,stash,*,six=True):
     """Return only visible eligible opponents with already attainable rewards."""
     lib=library()
     bag=inventory(view.done,lib.loot)
     path=lib.plans[scenario(goal,six)]
+    short=len(set(bag).intersection(CURIOS))<lib.ranks[view.level-1]['slots']
+    deferred=[]
     for step in path:
         if step.emblem or step.target not in view.opened or step.rank>view.level:
             continue
@@ -231,8 +293,18 @@ def ordinary(goal,view,stash,*,six=True):
             continue
         if goal==FAST and maxed(stash) and (step.name,'简单') in view.done:
             continue
-        if can_wear(step,bag):
-            yield step
+        if goal==FAST and six and step.target in EXTRA and not _need_extra(view,stash,step.target):
+            continue
+        if short and not any(n in CURIOS and not bag[n] for n in lib.loot[step.target]):
+            continue
+        if not can_wear(step,bag) and step.rank==view.level and not short:
+            deferred.append(step)
+            continue
+        yield _at_rank(step,view.level,bag,path)
+    # If a supply encounter is locked or has already exhausted retries, play
+    # another visible match with owned gear instead of guessing what dropped.
+    for step in deferred:
+        yield _at_rank(step,view.level,bag,path)
 
 
 def remaining(goal,view,stash,*,six=True):
@@ -259,20 +331,18 @@ def remaining(goal,view,stash,*,six=True):
         return []
     planned = [s for s in path if s.emblem and s.emblem not in known]
     if not planned and len(known)<6:
-        planned = [s for s in lib.plans['compactall'] if s.emblem and s.emblem not in known]
+        planned = [s for s in lib.plans['all'] if s.emblem and s.emblem not in known]
     planned = [s for s in planned if can_wear(s,bag)]
     if goal==ALL and planned:
         return planned
     if goal==FAST and stash.dice is not None and 35<=stash.dice<45:
         # Favor remaining hard drops before choosing a slower, sixth emblem.
-        candidates=[s for s in lib.plans['lean'] if s.mode=='困难' and s.target in view.opened
+        candidates=[s for s in lib.plans['clear'] if s.mode=='困难' and s.target in view.opened
                     and any(x in LIMITS for x in lib.loot[s.target]) and can_wear(s,bag)]
         if candidates:
             return candidates
     # A hard-first player may need a few additional wins despite a green map.
-    filler=lib.fills['two' if six or goal==ALL else 'three']
-    if not can_wear(filler,bag):
-        filler=lib.fills['two']
+    filler=lib.fills['full']
     can_fill=(stash.wins is not None and 0<=stash.wins<60
               and filler.target in view.done and can_wear(filler,bag))
     if can_fill and goal!=ALL and stash.points is not None and 0<stash.points<30000:
@@ -284,7 +354,7 @@ def remaining(goal,view,stash,*,six=True):
         # replaced by finishing the collectible milestone from free drops.
         held=set(bag)&set(CURIOS)
         extras=[]
-        for s in lib.plans['compact6']:
+        for s in lib.plans['clear']:
             if s.mode!='困难' or s.target not in view.opened or not can_wear(s,bag):
                 continue
             gain=(set(lib.loot[s.target])&set(CURIOS))-held
@@ -295,6 +365,6 @@ def remaining(goal,view,stash,*,six=True):
             planned.extend(extras)
     if planned:
         return planned
-    if can_fill and goal==ALL:
+    if can_fill and (goal==ALL or len(known)==6):
         return [filler]
     return []

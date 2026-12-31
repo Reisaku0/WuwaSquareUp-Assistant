@@ -17,20 +17,67 @@ def identify(task,frame):
     if now<getattr(task,'_next_profile_check',0):
         return
     task._next_profile_check=now+1.0
-    raw=sense.text(task,frame,(.77,.933,1.,1.),target_height=1440)
-    match=re.search(r'UID([0-9]{7,12})(?![0-9])', raw, re.I)
-    if not match:
+    def read(area,height):
+        raw=sense.text(task,frame,area,target_height=height)
+        match=re.search(r'(?:UID|特征码)([0-9]{7,12})(?![0-9])', raw, re.I)
+        if match:
+            return hashlib.sha256(('wwduel/4/cn/'+match[1]).encode('ascii')).hexdigest()[:24]
+    # A wider crop includes the key labels and sometimes adds a trailing
+    # digit. Sample the isolated nameplate and corroborate any change.
+    code=read((.8,.953,1.,1.),1440)
+    if code and (code!=task.duel_profile):
+        checks=[read((.86,.97,.979,1.),2160),read((.854,.965,.982,1.),1600)]
+        if task.duel_profile and task.duel_profile in checks:
+            code=task.duel_profile
+        elif code not in checks:
+            code=checks[0] if checks[0]==checks[1] else None
+        if code and task.duel_profile and code!=task.duel_profile:
+            raise Paused('角色标识已变更，已停止，未复用其他角色数据')
+    if not code:
         task._candidate_profile=''
         return
-    code=hashlib.sha256(('wwduel/4/cn/'+match[1]).encode('ascii')).hexdigest()[:24]
-    if task.duel_profile and task.duel_profile!=code:
-        raise Paused('角色标识已变更，已停止，未复用其他角色数据')
     if getattr(task,'_candidate_profile','')==code:
         task.duel_profile=code
         task._next_profile_check=now+20
     else:
         task._candidate_profile=code
         task._next_profile_check=now+.10
+
+
+class Review:
+    """One match. A reroll followed by a turn change is a probable bust."""
+    def __init__(self):
+        self.started=time.monotonic()
+        self.turns=0
+        self.banked=0
+        self.lost=[]
+        self.pending=None
+        self.rerolls=0
+
+    def play(self,state,decision):
+        self.turns=max(self.turns,int(state.turn_number or 0))
+        if decision.action.name=='REROLL':
+            self.rerolls+=1
+            self.pending=[self.turns,int(decision.expected_turn_score or 0),
+                          int(state.player_hp or 0),int(state.enemy_hp or 0)]
+        else:
+            self.pending=None
+            self.banked+=1
+
+    def handover(self):
+        if self.pending is not None:
+            self.lost.append(self.pending)
+            self.pending=None
+            return True
+        return False
+
+    def finish(self,t,key,result):
+        seconds=round(time.monotonic()-self.started,1)
+        trace(t,'result',key=key,result=result,seconds=seconds,turns=self.turns,
+              rerolls=self.rerolls,settlements=self.banked,possible_busts=self.lost)
+        t.info_set('复盘',f"{key.split('/')[0]} · {self.turns} 轮 · {self.rerolls} 次重投 · "
+                   f"疑似空掷 {len(self.lost)} 次 · 对局 {seconds:.0f} 秒 · "
+                   +('胜' if result=='victory' else '负' if result=='defeat' else '待核实'))
 
 
 def restore(task,goal):
@@ -60,9 +107,11 @@ def checkpoint(task,run,view,phase,step):
 # The frames are black outside the necessary, named regions. No raw OCR dumps,
 # desktop, world/HUD, browser chrome, account details or input-field captures.
 REGIONS={
+    'prompt':((.218,.29,.78,.714),),
+    'gear':((.005,.02,.49,.94),(.69,.56,.99,.95)),
     'map':((.005,.015,.285,.89),(.68,.13,.97,.215)),
     'detail':((.005,.02,.21,.104),(.028,.415,.90,.72),(.24,.72,.87,.96)),
-    'board':((.14,.035,.85,.87),(.63,.85,.97,.942)),
+    'board':((.057,.74,.141,.919),(.14,.035,.85,.87),(.63,.85,.97,.942)),
     'tasks':((.005,.015,.988,.963),),
     'rewards':((.005,.015,.988,.963),),
 }
@@ -93,7 +142,7 @@ class Trace:
         if scene not in REGIONS or image is None or self.frames>=160 or sense.hud(image):
             return
         # Avoid exhausting the capture budget on repeated scans of the same menu.
-        ceiling={'map':28,'board':42,'detail':42,'tasks':24,'rewards':24}
+        ceiling={'prompt':10,'gear':16,'map':28,'board':42,'detail':42,'tasks':24,'rewards':24}
         if self.saved.get(scene,0)>=ceiling[scene]:
             return
         h,w=image.shape[:2]

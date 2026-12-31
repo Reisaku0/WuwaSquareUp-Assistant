@@ -1,5 +1,6 @@
 """Pass only numeric observations to the local policy kernel, with the UI acting as final gate."""
 import gzip
+from collections import Counter
 from dataclasses import replace
 from itertools import combinations
 import json
@@ -10,10 +11,11 @@ from queue import Queue,Empty
 import subprocess
 from threading import Thread
 
-from .cube.engine.models import ActionType, BattleDecision, ARCHETYPE_BY_CORE_BADGE_ID
+from .cube.engine.models import ActionType, BattleDecision, ARCHETYPE_BY_CORE_BADGE_ID, ARCHETYPE_BY_NAME
 from .plan import LABELS
 
 ROOT=Path(__file__).with_name("numeric")
+POLICY_EXE=ROOT/'policy'/'DuelPolicy.exe'
 CORE={v:k%1000 for k,v in ARCHETYPE_BY_CORE_BADGE_ID.items() if k<=80894007}
 RACE_DICE=[9,10,10,33,33,38]
 
@@ -86,6 +88,67 @@ def payload(state,record,policy,controls,phase,allowed,hot):
         hot=max(int(bool(state.hot_dice_triggered)),hot),blazing=bool(state.blazing_state),busted=bool(tr.prev_turn_busted),
         curse=sum(1<<int(d.index) for d in active if d.debuffed),legal=sorted(allowed))
 
+
+def _add_decision_inputs(task,state,match,req):
+    """Enable the fitted policy only on the verified build and a complete observation."""
+    cut=match.get('cut')
+    verified=getattr(task,'_verified_build',None)
+    rules=getattr(task,'_rules',None)
+    enemy_cap=getattr(task,'_observed_caps',{}).get(req['phase'],match['hp'][req['phase']])
+    req['enemyCap']=max(req['enemy'],enemy_cap)
+    if (type(cut) not in (int,float) or not 0<=cut<=1500 or not rules
+            or getattr(task,'_joined_mid_turn',False) or req['round']<1
+            or req['weather']!=match['weather'] or task._duel_phase!=req['phase']
+            or state.enemy_hp>enemy_cap or len(req['tune'])!=len(task.duel_tune)):
+        return
+    build=match['build']
+    if not verified:
+        # A recovered preset has no trusted card fingerprint. Use the detail
+        # screen and a full in-game roll as independent proof for this turn.
+        # Never turn this into a saved binding or fill an unseen die.
+        detail=getattr(task,'_equipped_dice_pool',())
+        seen=getattr(task,'_session_dice_pool',())
+        if (req['weather']!=40412 or getattr(task,'duel_emblem','')!=build['core']
+                or len(detail)!=6 or Counter(detail)!=Counter(seen)
+                or any(i not in rules.dice for i in detail)
+                or sorted(rules.dice[i].name for i in detail)!=sorted(build['dice'])):
+            return
+        from .wardrobe.loadout import Plan
+        verified=Plan.read(build)
+    if (verified.core!=build['core'] or sorted(verified.items)!=sorted(build['items'])
+            or sorted(verified.dice)!=sorted(build['dice']) or len(verified.items)!=build['level']):
+        return
+    if req['weather']==40117:
+        if req['core']!=1 or req['level']!=1 or state.equipped_badge_ids:return
+    elif (ARCHETYPE_BY_NAME.get(verified.core)!=state.core_badge
+          or state.core_badge_level!=build['level']
+          or any(i not in rules.badges for i in state.equipped_badge_ids)
+          or sorted(rules.badges[i].name for i in state.equipped_badge_ids)!=sorted(verified.items)):
+        return
+    # A full roll can establish the pool. For partial rolls restore only
+    # previously seen dice, including inactive dice needed on the next refill.
+    expected=list(verified.dice)
+    if req['weather']==40305:expected.append('苍白方块')
+    active=[d.dice_id for d in state.active_dice]
+    remaining=getattr(state,'remaining_dice_pool',())
+    if remaining and len(remaining)==len(active) and Counter(remaining)!=Counter(active):
+        return
+    pool=active.copy() if len(active)==len(expected) else list(state.equipped_dice_pool)
+    if (len(pool)!=len(expected) or (not req['taken'] and len(active)!=len(pool))
+            or any(i not in rules.dice for i in pool)
+            or sorted(rules.dice[i].name for i in pool)!=sorted(expected)):
+        return
+    for i in active:
+        if i not in pool:return
+        pool.remove(i)
+    dice=[int(i)-80893000 for i in active+pool]
+    cap=match['health']+400*(28 in req['items'])
+    if 40 in req['items'] and all(i==1 for i in dice):cap=cap*13//10
+    heat=state.turn_trackers.heat_energy*2 if req['core']==6 else 0
+    if state.player_hp>cap or not 0<=heat<=16:return
+    req.update(cut=cut,bars=len(match['hp']),heat2=round(heat),dice=dice,cap=cap)
+
+
 class Advisor:
     """Use one child for the whole task. No network, screenshots, window handles or game commands."""
     def __init__(self):
@@ -100,7 +163,9 @@ class Advisor:
             try:p.stdin.close()
             except OSError:pass
     def start(self):
-        p=self.proc=subprocess.Popen(['pwsh','-NoProfile','-NonInteractive','-File',str(ROOT/'run.ps1')],
+        command=([str(POLICY_EXE)] if POLICY_EXE.is_file() else
+                 ['pwsh','-NoProfile','-NonInteractive','-File',str(ROOT/'run.ps1')])
+        p=self.proc=subprocess.Popen(command,
           cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
           env=dict(os.environ,POWERSHELL_TELEMETRY_OPTOUT='1',POWERSHELL_UPDATECHECK='Off'))
@@ -124,11 +189,14 @@ class Advisor:
         controls=getattr(task,'duel_tune',None)
         if not controls:return None
         allowed=masks(choices,state.active_dice)
+        for rejected in getattr(task,'_rejected_picks',()):
+            allowed.pop(sum(1<<i for i in rejected),None)
         req=payload(state,match,task.duel_policy,controls,task._duel_phase,allowed,task._duel_hot)
         def fallback(reason):
             task.info_set('策略来源',reason+'，改用常规重投计算')
             return None
         if req is None:return fallback('当前画面不足以核实对手策略')
+        _add_decision_inputs(task,state,match,req)
         try:
             if not self.proc:self.start()
             key=(req['weather'],req['core'],req['level'],tuple(sorted(req['dice'])),tuple(sorted(req['items'])))
@@ -148,6 +216,7 @@ class Advisor:
             if state.weather.require_hot_dice_to_kill and not state.hot_dice_triggered and not reroll and settle>=state.enemy_hp-1:
                 return fallback('需要先触发连击')
             source=('牌组未核实，使用基础参数' if len(req['tune'])!=len(controls) else
+                    '动态血量决策' if 'cut' in req else
                     '塔希娅高精度表' if len(controls)==50 else '离线选优')
             task.info_set('策略来源',source+' · 已核对可选组合')
             if getattr(task,'duel_trace',None) is not None:

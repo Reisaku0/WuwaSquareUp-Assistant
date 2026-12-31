@@ -48,7 +48,13 @@ def _chevron(gray, x, y):
     # The icon is clamped to an ellipse. The arrow sits another 23 px
     # radially outward, so rotating this small crop makes its shape invariant.
     dx, dy = x - 640, y - 360
-    if abs((dx / 370) ** 2 + (dy / 204) ** 2 - 1) > .105:
+    # Fit from cloud captures: the HUD's clamp is centred above the
+    # reticle. The small arrow itself points away from the reticle.
+    # At the tower the on-foot HUD pushes the die farther out horizontally.
+    # Keep a narrow extra ellipse and still require its outward arrow.
+    wide=abs((dx/445)**2 + ((y-328)/236)**2 - 1)<.044
+    if not wide and min(abs((dx/370)**2 + (dy/204)**2 - 1),
+                        abs((dx/389)**2 + ((y-328)/236)**2 - 1)) > .108:
         return 0.
     theta = atan2(dy, dx)
     cx, cy = x + 23 * cos(theta), y + 23 * sin(theta)

@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import ctypes
 import time
 
-from wwduel import menu, sense, plan, routes, records
+from wwduel import menu, sense, plan, routes, records, stash
 from wwduel.journey import Journey, Unfinished
 from wwduel.live import ScreenPort
 from wwduel.advisor import Advisor
@@ -14,18 +14,18 @@ from wwduel.travel import Paused, converse, shot
 
 
 @contextmanager
-def exclusive_session():
-    """The live shortcut and native task must never both control a match."""
+def exclusive_session(name=r'Local\OKWW_WuwaBlockDuel',busy='方块对决任务已在运行'):
+    """Protect a Windows session. By default only one task can control a match."""
     api = ctypes.WinDLL('kernel32', use_last_error=True)
     api.CreateMutexW.argtypes = (ctypes.c_void_p,ctypes.c_int,ctypes.c_wchar_p)
     api.CreateMutexW.restype = ctypes.c_void_p
     api.CloseHandle.argtypes = (ctypes.c_void_p,)
-    handle = api.CreateMutexW(None,False,r'Local\OKWW_WuwaBlockDuel')
+    handle = api.CreateMutexW(None,False,name)
     if not handle:
         raise Paused('无法检查正在运行的任务')
     try:
         if ctypes.get_last_error()==183:
-            raise Paused('方块对决任务已在运行')
+            raise Paused(busy)
         yield
     finally:
         api.CloseHandle(handle)
@@ -36,7 +36,7 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
         super().__init__(*args, **kwargs)
         self.init_setup()
         self.name = '方块对决·命运博弈'
-        self.description = '云鸣潮简中 16:9。选目标后自动核对进度、挑战和免费奖励。指定对手仅一局，不兑换、不押注。'
+        self.description = '云鸣潮简中 16:9。自动推进会核对进度、挑战和免费奖励。只打牌由玩家跑图和开局，助手连续接管对局。不兑换、不押注。'
         self.default_config.update({
             '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
             '目标路线':routes.FAST, '最多对局':routes.WIN_LIMIT, '新建推荐配装':True,
@@ -44,7 +44,7 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             '指定对手使用专属方案':True,
         })
         for k, opts in {
-            '运行模式':['自动推进','只到挑战详情','仅当前对局','识别七页地图','只核对进度'],
+            '运行模式':['自动推进','只打牌','只到挑战详情','仅当前对局','识别七页地图','只核对进度'],
             '目标路线':list(routes.GOALS),
             '指定对手':['自动',*ROSTER],
             '指定难度':['自动','简单','困难'],
@@ -65,6 +65,11 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
 
     def run(self):
         self.duel_match = None
+        self.duel_follow = ''
+        self._vehicle_slot = 3
+        self._wheel_origin = None
+        self._walk_attempts = {}
+        self._local_target = None
         self.duel_policy = self.duel_tune = None
         self.duel_trace = None
         self.require_emblem = False
@@ -77,13 +82,14 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
         self._duel_active = None
         self._battle_reset()
         self.wins = 0
+        self.duel_defeats = 0
         self.stopped_reason = ''
         try:
             if not self.is_browser():
                 raise Paused('请在 OK-WW 中选择云鸣潮浏览器设备')
             with exclusive_session():
                 if getattr(self,'duel_calibrate',False):
-                    self.duel_trace=records.Trace()
+                    self.duel_trace=records.Trace(getattr(self,'duel_trace_root',None))
                     self.info_set('诊断',str(self.duel_trace.folder))
                 self._run_route()
         except (Paused, BattleTimeout, Unfinished) as error:
@@ -99,6 +105,11 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
 
     def _run_route(self):
         mode = self.config.get('运行模式','自动推进')
+        if mode=='只打牌':
+            from wwduel.table import play_tables
+            self._track_profile=False
+            play_tables(self)
+            return
         target = self.config.get('指定对手','自动')
         target = '' if target=='自动' else target
         difficulty = self.config.get('指定难度','自动') if target else '自动'
@@ -108,8 +119,10 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             raise Paused('请检查指定对手、难度和最多对局设置')
         if mode=='只核对进度':
             port=ScreenPort(self)
+            receipt=port.inspect(claim=False) if stash.current_page(self,shot(self)) else None
             view=port.scan()
-            receipt=port.inspect(claim=False)
+            if receipt is None:
+                receipt=port.inspect(claim=False)
             self.info_set('阶段',f'已核对 {len(view.done)}/64 档首胜 · 秘藏'
                           +('确认领完' if receipt.paid is True else '未能确认领完')
                           +' · 未开局或领取')

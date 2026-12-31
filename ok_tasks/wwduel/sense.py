@@ -3,7 +3,20 @@ import re
 from dataclasses import dataclass
 import numpy as np
 import cv2
-from .rivals import PAGES, match_name, clean
+from .rivals import PAGES, ROSTER, match_name, clean
+
+def close_icon(frame):
+    if frame is None:
+        return False
+    # Four separated tapered strokes on the activity's top-right close icon.
+    area=crop(frame,(.918,.018,.971,.112))
+    h,w=area.shape[:2]
+    components=cv2.connectedComponentsWithStats((area.min(axis=2)>118).astype('uint8'))[2][1:]
+    centres=[((x+a/2)/w,(y+b/2)/h) for x,y,a,b,pixels in components
+             if .11<a/w<.26 and .11<b/h<.26 and .004<pixels/(h*w)<.022]
+    return all(any(abs(col-i)<.06 and abs(row-j)<.06 for col,row in centres)
+               for i in (.345,.57) for j in (.33,.54))
+
 
 def boxes(t, f, area, **kw):
     if f is None:
@@ -30,6 +43,35 @@ def hud(f):
     keys = crop(f, (.745,.916,.971,.964))
     return np.mean(keys.min(axis=2)>185) > .021
 
+def coordinates(t,f):
+    """Optional in-world position from the bottom-left HUD, never the player ID."""
+    if not hud(f):
+        return None
+    for b in boxes(t,f,(0,.951,.21,1),target_height=1440):
+        m=re.match(r'\s*(\d{5})[,，]\s*(-\d{4})(?:[,，]\s*|(?=-))(-?\d{1,4})\b',b.name)
+        if m and b.confidence>=.81:
+            return tuple(map(int,m.groups()))
+    return None
+
+
+def ground_xy(t,f):
+    """World coordinates for short displacement checks. Ignore height and clock."""
+    if not hud(f):
+        return None
+    reader=getattr(t.executor,'reader',None)
+    if reader:
+        result=reader.ocr(crop(f,(.019,.971,.119,.998)),det=False,cls=False)
+        if result and result[0]:
+            raw,confidence=result[0][0]
+            # In the fixed coordinate strip a compressed comma can look like
+            # a period or a colon. Never infer a missing sign or digit.
+            m=re.match(r'^(-?\d{4,5})[,，.:](-?\d{3,5})[,，.:]-?\d',raw.strip())
+            if m and confidence>=.90:
+                return int(m[1]),int(m[2])
+    point=coordinates(t,f)
+    return point[:2] if point else None
+
+
 def metres(t, f, mark):
     if not mark or mark.edge:
         return None
@@ -39,10 +81,18 @@ def metres(t, f, mark):
     m = re.search(r'(\d{1,4})[米mM]', s)
     return int(m.group(1)) if m else None
 
-def _tags(t,f):
+def _tags(t,f,*,at_table=False):
     """Gold name tags. A generic event label cannot identify an opponent."""
     for box in boxes(t,f,(.18,.065,.828,.702),target_height=1080):
         name=match_name(box.name)
+        if not name and at_table:
+            # The character can cover half of the gold nameplate. Only at
+            # a verified challenge prompt, accept a unique visible end.
+            part=clean(box.name)
+            if len(part)>=2:
+                matches=[s for s in ROSTER if s.startswith(part) or s.endswith(part)]
+                if len(matches)==1:
+                    name=matches[0]
         if not name:
             continue
         x,y=box.center()
@@ -57,17 +107,38 @@ def npc(t,f,goal):
     positions=((x,y) for name,x,y in _tags(t,f) if name==goal)
     return min(positions,key=lambda p:abs(p[0]-.5),default=None)
 
-def near_target(t,f,goal,mark):
+def table_name(t,f):
+    """Disambiguate a challenge prompt in the hall using the physical table."""
+    if not prompt(t,f):
+        return None
+    tags={n for n,_,_ in _tags(t,f,at_table=True)}
+    if len(tags)>1:
+        from . import hall
+        tags={name for name in tags if hall.at_table(t,f,name)}
+    return tags.pop() if len(tags)==1 else None
+
+def near_target(t,f,goal,mark,*,tracked_close=False):
     """An interaction prompt alone may refer to another activity."""
     if not goal or not prompt(t,f):
         return False
-    visible={name for name,x,y in _tags(t,f) if abs(x-.5)<.22}
+    # A jump or suit landing can leave the only visible opponent at
+    # the edge of the name-tag region while F is already in range.
+    visible={name for name,x,y in _tags(t,f,at_table=True)}
     if visible and visible!={goal}:
-        return False
+        if goal not in visible:
+            return False
+        from . import hall
+        return hall.at_table(t,f,goal)
     distance=metres(t,f,mark)
     if distance is not None:
         return distance<=8 and abs(mark.x/f.shape[1]-.5)<.25
-    return visible=={goal}
+    if not visible and mark is None and goal=='沉默的男人':
+        # The idle animation can cover the name even with the duel prompt.
+        from . import station
+        if station.position(t,f,at_table=True):
+            return True
+    return visible=={goal} or (mark is None and (tracked_close or
+            '到达目标附近' in text(t,f,(.286,.155,.712,.232))))
 
 
 def prompt(t,f):
@@ -76,7 +147,7 @@ def prompt(t,f):
         return False
     labels=boxes(t,f,(.663,.382,.869,.645),target_height=1440)
     for box in labels:
-        if clean(box.name) not in ('挑战','发起挑战','方块对决','命运博弈','开始挑战'):
+        if clean(box.name) not in ('挑战','再次挑战','发起挑战','方块对决','命运博弈','开始挑战','开始对决','再次对决','发起对决'):
             continue
         x,y=box.center()
         if not .676 < x/f.shape[1] < .801:
@@ -98,7 +169,10 @@ def session_ended(t,f):
 
 
 def dialogue_icons(f):
-    return all(_white(f,(x-.014,.033,x+.014,.082))>.155 for x in (.836,.886,.936))
+    # The overworld menu icons on a sunlit sky can occupy all three boxes.
+    # The minimap arrow and ability hotkeys disappear during a dialogue.
+    return (all(_white(f,(x-.014,.033,x+.014,.082))>.155 for x in (.836,.886,.936))
+            and not hud(f))
 
 def confirm(t,f):
     panel=crop(f,(.32,.424,.68,.527))
@@ -114,6 +188,64 @@ def confirm(t,f):
     if '剧情' in body and '跳过' in body:
         return 'skip'
     return 'blocked'
+
+def _empty_square(f,label):
+    # The duel uses a faint square, unlike the world dialogue's white circle.
+    # Confirm an unmarked, raised interior and two darker side margins.
+    h,w=f.shape[:2]
+    x,y=label.x-round(.030*h),label.center()[1]
+    if not (.406<x/w<.46 and .54<y/h<.59):
+        return None
+    gray=cv2.cvtColor(f,cv2.COLOR_BGR2GRAY)
+    r=round(h*.008)
+    patch=gray[y-r:y+r,x-r:x+r]
+    sides=np.hstack([gray[y-r:y+r,x-3*r:x-2*r],gray[y-r:y+r,x+2*r:x+3*r]])
+    if (patch.std()<5 and sides.std()<6 and 8<patch.mean()-sides.mean()<55
+            and 120<patch.mean()<235):
+        return x,y
+
+
+def once(t,f):
+    """Only called inside a verified free travel, dialogue or empty-slot prompt."""
+    if not getattr(t.executor,'feature_set',None):
+        return False
+    from .records import trace
+    trace(t,'frame',scene='prompt',image=f)
+    hits=[]
+    for height in (1440,1080):
+        labels=boxes(t,f,(.262,.502,.73,.637),target_height=height)
+        hits=[b for b in labels if re.search('不再(提示|提醒|显示|弹出|询问)',clean(b.name))]
+        if len(hits)==1:
+            break
+    if len(hits)!=1:
+        return False
+    label=hits[0]
+    # Use OK-WW's empty radio template only, anchored to the actual text.
+    # A checked box is never toggled off.
+    hit=t.find_one('skip_dialog_check',horizontal_variance=.19,vertical_variance=.10,
+                   threshold=.71,frame=f)
+    position=hit.center() if hit is not None else _empty_square(f,label)
+    if not position:
+        t.info_set('提示','未确认空白勾选框')
+        return False
+    x,y=map(int,position)
+    if not (.25<x/t.width<.58 and .505<y/t.height<.626
+            and -.016<(label.x-x)/t.width<.046 and abs(label.center()[1]-y)<.019*t.height):
+        t.info_set('提示','勾选框与提示文字未对齐')
+        return False
+    t.executor.check_enabled()
+    t.click(x,y,down_time=.09,after_sleep=.38)
+    updated=t.next_frame()
+    trace(t,'frame',scene='prompt',image=updated)
+    r=max(3,round(.005*t.height))
+    before=f[y-r:y+r,x-r:x+r,:3]
+    after=updated[y-r:y+r,x-r:x+r,:3]
+    if abs(before.astype('int16')-after).mean()>12 and not _empty_square(updated,label):
+        t.info_set('提示','已核对勾选状态 · '+clean(label.name))
+    else:
+        t.info_set('提示','点击后未核实勾选，保留下一次复核')
+    return True
+
 
 def title(line):
     return '命运博弈' in line or '方块对决' in line
@@ -170,20 +302,25 @@ class MapView:
 
 def read_map(t,f):
     p=active_page(f)
-    if not p:
+    # "Next opponent" can open another page without lighting the Roman
+    # numeral. Require the event heading and multiple row-aligned names.
+    if not p and (hud(f) or not title(text(t,f,(.008,.02,.266,.097)))):
         return None
     labels=boxes(t,f,(.138,.241,.274,.882),target_height=1250)
     by_row={}
     for box in labels:
         cy=box.center()[1]/f.shape[0]
         n=round((cy-.268)/.0822)
-        if 0<=n<len(PAGES[p]) and abs(cy-(row_center(n)-.014))<.027:
+        if 0<=n<8 and abs(cy-(row_center(n)-.014))<.027:
             by_row.setdefault(n,[]).append(box)
-    matched={}
-    for n,items in by_row.items():
-        v=match_name(''.join(b.name for b in sorted(items,key=lambda b:b.x)))
-        if v and v==PAGES[p][n].name:
-            matched[v]=n
+    names={n:match_name(''.join(b.name for b in sorted(items,key=lambda b:b.x)))
+           for n,items in by_row.items()}
+    if not p:
+        pages={ROSTER[v].page for n,v in names.items() if v and ROSTER[v].row==n}
+        if len(pages)!=1:
+            return None
+        p=pages.pop()
+    matched={v:n for n,v in names.items() if v and n<len(PAGES[p]) and v==PAGES[p][n].name}
     if len(matched)<2:
         return None
     rank=text(t,f,(.115,.096,.272,.163))

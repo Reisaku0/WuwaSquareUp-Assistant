@@ -47,7 +47,7 @@ public static partial class Lab {
         if(rule==40116)q.hp=Math.Min(q.cap,q.hp+amount);
     }
     static void Act(ref Fighter p,ref Fighter q,int rule,int phase,int round,bool player,
-                    ref RandomStream rng,Result res,int scenario){
+                    ref RandomStream rng,Result res,int scenario,double? cut=null,int bars=0){
         Gear original=p.gear,g=original;
         if(player)res.turns++;else res.enemyTurns++;
         var t=new Turn{points=p.bonus+(g.Has(30)?50:0)};
@@ -65,12 +65,12 @@ public static partial class Lab {
             if(g.core==6){
                 p.heat2+=2;
                 t.blazing=p.heat2>=(g.level==3?14:16);
-                if(t.blazing)t.points+=sum*(g.level==1?15:20)+(g.Has(31)&&num>1?75:0);
+                if(t.blazing)t.points+=Credit(g,t,sum*(g.level==1?15:20)+(g.Has(31)&&num>1?75:0));
             }
-            if(g.Has(20)&&Count(active)==1&&!p.usedShip){t.points+=450;p.usedShip=true;}
-            if(g.Has(21))t.points+=30;
-            if(rule==40412&&phase>=2&&num==4)t.points+=300;
-            Move mv=Choose(p,q,f,active,t,rule,phase,round,profile,player,yellow);
+            if(g.Has(20)&&Count(active)==1&&!p.usedShip){t.points+=Credit(g,t,450);p.usedShip=true;}
+            if(g.Has(21))t.points+=Credit(g,t,30);
+            if(rule==40412&&phase>=2&&num==4)t.points+=Credit(g,t,300);
+            Move mv=Choose(p,q,f,active,t,rule,phase,round,profile,player,yellow,cut:cut,bars:bars);
             if(res.trace!=null){
                 var dice=new System.Text.StringBuilder();
                 for(int d=0;d<g.n;d++)if((active&(1<<d))!=0){
@@ -125,7 +125,7 @@ public static partial class Lab {
             if(rule==40204&&rng.Draw(10)<3)t.points/=2;
             if(active==mv.mask){
                 if(rule==40307&&Count(active)==1&&g.n<8)p.gear=g=Expand(g,g.n+1);
-                t.points+=Hot(g,rule,t.points,t.hot);
+                t.points+=Credit(g,t,Hot(g,rule,t.points,t.hot));
                 t.hot++;if(player)res.hot++;
                 if(rule==40410)Recover(ref p,ref q,300,rule);
                 if(rule==40412&&phase>=1)Recover(ref p,ref q,500,rule);
@@ -174,7 +174,7 @@ public static partial class Lab {
                 p.round=q.round=round;
                 int phase=sc==2&&j.hp.Length>1?j.hp.Length-1:q.stage;
                 rng=new RandomStream(basis+(ulong)(2*round)*0x94d049bb133111ebUL);
-                Act(ref p,ref q,rule,phase,round,true,ref rng,res,sc);
+                Act(ref p,ref q,rule,phase,round,true,ref rng,res,sc,j.cut,j.hp.Length);
                 if(p.hp<=0||rule==40115&&p.hp*5<p.cap)break;
                 if(q.hp<=0){
                     if(rule==40109&&round<=3&&(!q.revived||sc==1)){

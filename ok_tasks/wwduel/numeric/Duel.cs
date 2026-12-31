@@ -13,6 +13,8 @@ public sealed class Tables {
     public int threads;
 }
 public sealed class Job {
+    // Opt in per matchup. The margin (seconds) prevents marginal policy changes.
+    public double? cut;
     public int[] hp, dice, items;
     public int id, health, rank, level, core, policy, weather, maxHot, samples, seed;
     public int scenario=-1, forceRule=-1, offset=0;
@@ -89,6 +91,8 @@ public struct Move {
 }
 // One observation in, one advisory mask out. This process has no input controller.
 public sealed class Board {
+    public double? cut;
+    public int bars,heat2;
     public int[] dice, items, pips, legal;
     public int hp, cap, enemy, enemyCap, core, level, policy, round, phase, weather, spent;
     public int points, taken, vials, faces, hot, elixir, marks, curse;
@@ -101,12 +105,12 @@ public static partial class Lab {
                                new Gear(s.core,s.level,s.dice,s.items,s.policy,-1);
         g.tune=s.tune;
         Prepare(g,s.weather);
-        var p=new Fighter(g,s.cap){hp=s.hp,cap=s.cap,marks=s.marks,busted=s.busted};
+        var p=new Fighter(g,s.cap){hp=s.hp,cap=s.cap,marks=s.marks,busted=s.busted,heat2=s.heat2};
         var q=new Fighter{hp=s.enemy,cap=s.enemyCap,stage=s.phase};
         var t=new Turn{points=s.points,taken=s.taken,hot=s.hot,elixir=s.elixir,used=s.spent,
             faces=s.faces,vials=s.vials,chain=s.vials,star=s.star,blazing=s.blazing,curse=s.curse};
         return Choose(p,q,s.pips,(1<<s.pips.Length)-1,t,s.weather,s.phase,s.round,
-                      Profile(g,t.elixir),true,s.taken==0?0:255,s.legal);
+                      Profile(g,t.elixir),true,s.taken==0?0:255,s.legal,cut:s.cut,bars:s.bars);
     }
     static readonly int[] Units={0,1,9,81,729,6561,59049};
     static int[] codeIndex=new int[531441];

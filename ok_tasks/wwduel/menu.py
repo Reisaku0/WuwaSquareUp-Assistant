@@ -4,8 +4,12 @@ import time
 from . import sense as see
 from .rivals import ROSTER, PAGES
 from .plan import entry, route
-from .travel import Paused, shot, terminal, approach, converse
+from .travel import Paused, shot, terminal, approach, converse, activity_icon, restore_focus
 from .records import trace
+
+
+class Occupied(Paused):
+    """The named opponent is blocked by a local quest, not by a missing button."""
 
 
 def button(t, f, area, label):
@@ -18,41 +22,124 @@ def _check_popup(t,f):
         raise Paused('进入地图时检测到确认框，未操作')
 
 
+def _back(t,f):
+    """Use only on recognized event menus. The stream can swallow Escape."""
+    if see.close_icon(f):
+        t.executor.check_enabled()
+        t.click(.942,.06,down_time=.11,after_sleep=1.02)
+    else:
+        t.send_key('esc',down_time=.13,after_sleep=.94)
+
+
 def _event_button(t,f,label):
     if see.title(label):
         return button(t,f,(.68,.80,.96,.913),'寻找对手')
     return None
 
 
+def _daily_card(t,f):
+    """Only the already-owned card's daily login overlay, never the store."""
+    def daily(frame):
+        caption=see.text(t,frame,(.32,.855,.68,.936),target_height=1440)
+        return ('领取今日月相观测卡奖励' in caption
+                and not see.confirm(t,frame) and not see.hud(frame))
+    if not daily(f):
+        return False
+    t.sleep(.25)
+    if not daily(shot(t)):
+        return False
+    t.info_set('阶段','登录 · 领取今日月相观测卡奖励')
+    t.click(.5,.89,down_time=.1,after_sleep=1.5)
+    for _ in range(10):
+        reward=shot(t)
+        if see.hud(reward) or see.confirm(t,reward):
+            break
+        hint=see.text(t,reward,(.27,.71,.73,.985))
+        if '点击空白' in hint or '点击任意' in hint:
+            t.click(.5,.89,down_time=.1,after_sleep=.88)
+            break
+        t.sleep(.32)
+    return True
+
+
 def _open(t, want_map):
     end=time.monotonic()+33
+    loading=getattr(t.executor,'launch_deadline',0)
+    if loading:
+        t.executor.launch_deadline=0
     last_open=0.
     opens=actions=scrolls=back=0
+    daily_checked=False
     awaiting_map=False
+    last_list_action=None
+    attempts=0
+    reopened=False
     while time.monotonic()<end and actions<10:
         f=shot(t)
         _check_popup(t,f)
+        if not actions and not opens and time.monotonic()<loading:
+            end=time.monotonic()+33
         view=see.read_map(t,f)
         if view:
             if want_map:
                 return view,f
             if back>=2:
                 raise Paused('未能从对手地图返回方块对决活动页')
-            t.send_key('esc',after_sleep=.85)
+            _back(t,f)
             actions+=1
             back+=1
             continue
         if see.hud(f):
-            if opens<3 and time.monotonic()-last_open>3:
-                t.send_key('f1',down_time=.1,after_sleep=1.3)
+            last_list_action=None
+            # A cold reconnect can show a loading screen during enter().
+            # Check the first playable frame before opening the event.
+            if not actions and not opens and want_map and getattr(t,'_guard_entry',False):
+                t._guard_entry=False
+                if getattr(t.executor,'feature_set',None) and not see.prompt(t,f):
+                    from .travel import _QuestMotion
+                    motion=_QuestMotion(t)
+                    if motion.obstructed(f):
+                        motion.clear_path('活动进度核对')
+                        end=time.monotonic()+33
+                        continue
+            # On cold launch the first scan may have started on a loading
+            # screen. Record the table only on the first real world frame.
+            if not actions and not opens:
+                t._entry_table=see.table_name(t,f)
+            if opens>=4 and time.monotonic()-last_open>3:
+                raise Paused('大世界中 F1 和终端均未响应')
+            if opens<4 and time.monotonic()-last_open>3:
+                if opens==2:
+                    t.info_set('阶段','活动快捷键未响应 · 重新聚焦后按 F1')
+                    restore_focus(t)
+                    f=shot(t)
+                    if not see.hud(f) or see.confirm(t,f):
+                        continue
+                if opens==3:
+                    # Cloud focus can swallow F1 while the world interaction
+                    # prompt is present. Fall back to the verified terminal.
+                    t.sleep(.24)
+                    fresh=shot(t)
+                    if (not see.hud(fresh) or see.confirm(t,fresh)
+                            or see.dialogue_icons(fresh) or see.read_map(t,fresh)):
+                        continue
+                    t.info_set('阶段','快捷键未响应，从终端打开活动')
+                    t.send_key('esc',down_time=.12,after_sleep=1.32)
+                else:
+                    t.send_key('f1',down_time=.1,after_sleep=1.3)
                 last_open=time.monotonic()
                 opens+=1
             else:
                 t.sleep(.38)
             continue
         label=see.text(t,f,(.008,.02,.28,.099))
-        if '终端' in label and terminal(t,f):
-            t.click(.496,.196,down_time=.09,after_sleep=1.2)
+        if not daily_checked and not (actions or opens) and _daily_card(t,f):
+            daily_checked=True
+            end=time.monotonic()+33
+            continue
+        icon=activity_icon(t,f) if '终端' in label else None
+        if icon:
+            t.click(*icon,down_time=.09,after_sleep=1.2)
             last_open=time.monotonic()
             actions+=1
             continue
@@ -64,8 +151,8 @@ def _open(t, want_map):
             # Diagnostics can capture a missed tab highlight, never authorize selection.
             trace(t,'frame',scene='map',image=f)
             awaiting_map=False
+        listing=any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览'))
         if not target:
-            listing=any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览'))
             heading=see.text(t,f,(.71,.105,.998,.195))
             # In the event list, a narrow left title can be clipped by the HUD.
             # An exact two-part heading and the rank label are independent cues.
@@ -84,7 +171,38 @@ def _open(t, want_map):
                     t.sleep(.62)
                     continue
         if target:
-            awaiting_map=see.clean(target.name)=='寻找对手'
+            caption=see.clean(target.name)
+            awaiting_map=caption=='寻找对手'
+            # A stream resumed with the menu open can accept F1 but ignore
+            # mouse input. Verify the next screen, not just the OCR hit.
+            if not awaiting_map and listing:
+                step='前往' if caption=='前往' else '选择活动'
+                attempts=attempts+1 if step==last_list_action else 0
+                last_list_action=step
+                if attempts>=2:
+                    if reopened:
+                        raise Paused('重开活动列表后点击仍未响应')
+                    t.info_set('阶段','活动列表未响应 · 重新聚焦并打开活动')
+                    refocus=getattr(t.executor.interaction,'restore_game_input',None)
+                    if refocus:
+                        refocus()
+                    current=shot(t)
+                    _check_popup(t,current)
+                    if label!=see.text(t,current,(.008,.02,.28,.099)) or see.hud(current):
+                        continue
+                    t.send_key('esc',down_time=.13,after_sleep=1.15)
+                    reopened=True
+                    last_list_action=None
+                    actions+=1
+                    continue
+                if attempts:
+                    # Force a fresh move inside the same verified label.
+                    x,y=target.center()
+                    t.click(x+min(12,target.width//4),y,down_time=.16,after_sleep=1.55)
+                    actions+=1
+                    continue
+            else:
+                last_list_action=None
             actions+=1
             t.click(*target.center(),down_time=.09,after_sleep=1.25)
         else:
@@ -110,8 +228,8 @@ def leave_detail(t):
             or not button(t,f,(.38,.86,.62,.965),'开始挑战')
             or t.challenge_name()!=name):
         raise Paused('未核实当前挑战详情，未退出')
-    t.send_key('esc',after_sleep=.75)
-    for _ in range(16):
+    _back(t,f)
+    for attempt in range(16):
         f=shot(t)
         _check_popup(t,f)
         if (see.hud(f) or see.read_map(t,f) or terminal(t,f)
@@ -119,6 +237,12 @@ def leave_detail(t):
             return
         if see.dialogue_icons(f):
             converse(t,name,after=True)
+            continue
+        if (attempt in (2,6) and '挑战详情' in see.text(t,f,(.008,.02,.20,.10))
+                and button(t,f,(.38,.86,.62,.965),'开始挑战') and t.challenge_name()==name):
+            # A first visit to an already cleared table can show a one-time
+            # wager tutorial. Never touch its slider, confirmation or start.
+            t.send_key('esc',down_time=.14,after_sleep=.96)
             continue
         t.sleep(.4)
     raise Paused('离开挑战详情后未能核实当前画面')
@@ -312,28 +436,122 @@ def choose(t, specific, difficulty, finished):
     return None
 
 
+def _return_to_world(t):
+    """Closing the next-opponent map can load the previous world again."""
+    end=time.monotonic()+30
+    backs=0
+    while time.monotonic()<end:
+        f=shot(t)
+        _check_popup(t,f)
+        if see.hud(f):
+            return f
+        label=see.text(t,f,(.006,.016,.29,.107))
+        if (see.read_map(t,f) or _event_button(t,f,label) or terminal(t,f)
+                or any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览'))):
+            if backs>=9:
+                break
+            backs+=1
+            _back(t,f)
+        else:
+            t.sleep(.5)
+    raise Paused('退出活动地图后未能回到大世界')
+
+
+def _resume_nearby(t,name):
+    here=_return_to_world(t)
+    from .cavern import outside_bar
+    outside_bar(t,here,name)
+    t.info_set('阶段',f'当前位置更近 · 就近寻找{name}')
+    approach(t,name,timeout=95)
+    return True
+
+
 def travel(t, name, f):
     go=button(t,f,(.68,.87,.98,.966),'前往')
     if not go:
+        area=(.73,.885,.994,.986)
+        note=see.text(t,f,area,target_height=1440)
+        if '任务占用' in note:
+            t.sleep(.32)
+            second=shot(t)
+            m=see.read_map(t,second)
+            again=see.text(t,second,area,target_height=1440)
+            if m and m.detail==name and '任务占用' in again:
+                if name=='沉默的男人' and '打劫劫持' in note and '打劫劫持' in again:
+                    from . import station
+                    if station.rescue(t,_return_to_world(t)):
+                        return
+                raise Occupied(f'{name} · {note}')
         raise Paused(f'{name} 的前往按钮不可用')
-    t.click(*go.center(),down_time=.09,after_sleep=.94)
+    t.click(*go.center(),down_time=.13,after_sleep=.94)
     end=time.monotonic()+65
+    recheck=time.monotonic()+1.6
+    arrived=None
+    retries=0
     clicks=0
     while time.monotonic()<end:
         f=shot(t)
         popup=see.confirm(t,f)
+        if not see.hud(f):
+            arrived=None
         if popup=='travel':
             if clicks>=2:
                 raise Paused('快速旅行未生效，未继续确认')
             clicks+=1
+            if (clicks==1 and getattr(t,'_local_target',None)!=name
+                    and not getattr(t,'_walk_attempts',{}).get(name)
+                    and getattr(t,'_failed_climb',None)!=name
+                    and name not in ('塞维尼','安布罗司')
+                    and '位置更接近' in see.text(t,f,(.25,.397,.755,.549))):
+                cancel=button(t,f,(.24,.58,.45,.69),'取消')
+                if cancel:
+                    t._local_target=name
+                    t.click(*cancel.center(),down_time=.09,after_sleep=1.1)
+                    retry=shot(t)
+                    if (see.confirm(t,retry)=='travel'
+                            and '位置更接近' in see.text(t,retry,(.25,.397,.755,.549))):
+                        same=button(t,retry,(.24,.58,.45,.69),'取消')
+                        if same:
+                            t.click(*same.center(),down_time=.14,after_sleep=1.2)
+                    _resume_nearby(t,name)
+                    return
+            if clicks==1 and see.once(t,f) and see.confirm(t,shot(t))!='travel':
+                raise Paused('勾选后传送提示发生变化')
             t.click(.655,.629,down_time=.09,after_sleep=1.55)
         elif popup:
             raise Paused('出现非传送确认，未点击')
         elif see.hud(f):
-            t.sleep(.48)
+            if arrived is None:
+                arrived=time.monotonic()
+            # The previous world's HUD may flash before the loading screen.
+            # Let the destination marker arrive before issuing movement.
+            from .marker import locate_marker
+            if time.monotonic()-arrived<.52:
+                t.sleep(.26)
+                continue
+            if time.monotonic()-arrived<3.5 and not locate_marker(f) and not see.prompt(t,f):
+                from src.task.quest_combat import enemy_bar_x
+                if enemy_bar_x(f) is None:
+                    t.sleep(.26)
+                    continue
             t.info_set('阶段',f'寻找{name}')
-            approach(t,name)
+            from .cavern import outside_bar
+            outside_bar(t,f,name)
+            approach(t,name,from_beacon=True)
             return
+        elif not clicks and retries<2 and time.monotonic()>=recheck:
+            # A dropped cloud click can leave the selected map unchanged.
+            # Never repeat a confirmation or click through a loading screen.
+            again=button(t,f,(.68,.87,.98,.966),'前往')
+            if again:
+                fresh=shot(t)
+                view=see.read_map(t,fresh)
+                same=button(t,fresh,(.68,.87,.98,.966),'前往')
+                if view and view.detail==name and same and not see.confirm(t,fresh):
+                    retries+=1
+                    t.info_set('阶段',f'已核实仍在{name}地图 · 重试前往 {retries}/2')
+                    t.click(*same.center(),down_time=.16,after_sleep=1.25)
+            recheck=time.monotonic()+2.8
         else:
             t.sleep(.5)
     raise Paused('传送超时或未进入大世界')
