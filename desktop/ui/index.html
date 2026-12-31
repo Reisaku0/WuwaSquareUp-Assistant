@@ -11,95 +11,79 @@
 </head>
 <body>
 <svg class="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
 <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
 <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5q0-2 2-1l12 7q2 1 0 2L8 20q-2 1-2-1z"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
-<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
-<symbol id="folder" viewBox="0 0 24 24"><path d="M3 5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"/></symbol>
 <symbol id="repeat" viewBox="0 0 24 24"><path d="M20 8a9 9 0 1 0 .6 7M20 3v5h-5"/></symbol>
 <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
-<symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
-<symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v3m-5 0h10"/></symbol>
-<symbol id="cube" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10"/></symbol>
-<symbol id="focus" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="4"/></symbol>
 <symbol id="wait" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9"/></symbol>
 </svg>
 <header>
 <div class="brand"><img src="mark.svg" alt="">方块对决助手</div>
 <nav aria-label="功能">
 <button data-page="home" class="on" aria-current="page">自动任务</button>
-<button data-page="logs" aria-current="false">运行日志</button>
-<button data-page="health" aria-current="false">问题诊断</button>
+<button data-page="help" aria-current="false">遇到问题</button>
 </nav>
-<button id="about">关于</button>
 </header>
 <main>
 <section id="home">
-<div class="intro"><div><h1 class="display" id="headline">选一条路线</h1><p>已有进度会自动接着打。用时按从头开始、对局 2&nbsp;倍速估算。</p></div>
-<button class="state" id="status" data-page="health"><i></i><span>正在检查环境</span></button></div>
+<div class="intro"><h1 class="display">选一条路线</h1><p>打过的会自动跳过，中途停下也能接着打。</p></div>
 <div id="routes" role="group" aria-label="路线">
 <button class="route chosen" data-goal="fast" aria-pressed="true">
-<span class="art"><img src="art/fast.webp" alt=""></span>
+<span class="art"><img src="art/fast.webp" alt=""></span><span class="tag">推荐</span>
 <span class="face"><span class="routeTitle">快速拿满奖励</span>
-<span class="gets"><span><img src="game/star.webp" alt="">43&nbsp;位对手的首胜星声</span><span><img src="game/stash.webp" alt="">秘藏全部 30&nbsp;档奖励</span></span>
-<span class="estimate">约 4–5&nbsp;小时</span></span>
+<span class="gets"><img src="game/star.webp" alt=""><span>领满全部星声和秘藏奖励</span></span>
+<span class="estimate">从头打约 4–5&nbsp;小时</span></span>
 </button>
 <button class="route" data-goal="clear" aria-pressed="false">
 <span class="art"><img src="art/clear.webp" alt=""></span>
 <span class="face"><span class="routeTitle">全图首胜</span>
-<span class="gets"><span><img src="game/star.webp" alt="">包含快速路线的奖励</span><span><img src="game/dice.webp" alt="">64&nbsp;档难度的首胜掉落</span></span>
-<span class="estimate">约 4.5–5.5&nbsp;小时</span></span>
+<span class="gets"><img src="game/dice.webp" alt=""><span>再加上每个难度都赢一次</span></span>
+<span class="estimate">从头打约 4.5–5.5&nbsp;小时</span></span>
 </button>
 <button class="route" data-goal="all" aria-pressed="false">
 <span class="art"><img src="art/all.webp" alt=""></span>
 <span class="face"><span class="routeTitle">全部任务</span>
-<span class="gets"><span><img src="game/dice.webp" alt="">包含全图首胜</span><span><img src="game/badge2.webp" alt="">60&nbsp;胜、徽记和收集任务</span></span>
-<span class="estimate">约 5–6&nbsp;小时</span></span>
+<span class="gets"><img src="game/badge2.webp" alt=""><span>再加上 60&nbsp;胜、徽记和收集任务</span></span>
+<span class="estimate">从头打约 5–6&nbsp;小时</span></span>
 </button>
 </div>
 <div id="control" class="tray">
-<div class="stage"><h2 id="phase">正在检查环境</h2><p id="hint">启动前会自动检查并修复所需组件。</p></div>
-<div class="actions"><button class="secondary" data-act="panel" hidden>实时战报</button>
-<button class="primary" id="run" disabled><svg><use href="#wait"/></svg><span>开始运行</span></button></div>
-<div class="meter" hidden><div></div></div>
-<dl class="tally" hidden title="仅统计本次运行已结算的对局，含复战">
-<div><dt>本次用时</dt><dd id="clockText">00:00:00</dd></div>
-<div><dt>本次对局</dt><dd id="games">0</dd></div>
-<div><dt>胜场</dt><dd id="wins">0</dd></div>
-<div><dt>胜率</dt><dd id="rate">—</dd></div>
+<div class="stage"><h2 id="phase">正在准备</h2><p id="hint">几秒钟就好，可以先点「开始」。</p></div>
+<dl class="tally" hidden>
+<div id="overall" hidden><dt>总进度</dt><dd><strong id="progress"></strong><span id="unit"></span></dd></div>
+<div><dt>本次战绩</dt><dd><strong id="wins">0</strong>胜<strong id="defeats">0</strong>负</dd></div>
+<div><dt>胜率</dt><dd><strong id="rate">—</strong></dd></div>
+<div><dt>用时</dt><dd><strong id="clockText">00:00</strong></dd></div>
 </dl>
+<div class="actions"><button class="primary" id="run"><svg><use href="#play"/></svg><span>开始</span><kbd hidden>F8</kbd></button>
+<button class="secondary" data-act="panel" hidden>打开战报</button></div>
+<div class="meter" hidden><div></div></div>
 </div>
-<p class="note" id="before">首次使用请在专用 Chrome 中登录云鸣潮。开始后会自动打开实时战报，按 <kbd>F8</kbd> 停止任务。</p>
-<p class="note" id="during" hidden>按 <kbd>F8</kbd> 停止任务，寻路时按 <kbd>F9</kbd> 可以手动带路。关掉战报不影响运行。</p>
 </section>
-<section id="logs" hidden>
-<div class="intro"><div><h1 class="display">运行日志</h1><p>本次打开后的任务记录，只保存在这台电脑上。</p></div><button class="secondary" data-act="folder"><svg><use href="#folder"/></svg>日志目录</button></div>
-<div class="tray logView">
-<div class="tools"><button class="on" data-filter="all" aria-pressed="true">全部</button><button data-filter="game" aria-pressed="false">对局</button><button data-filter="warn" aria-pressed="false">异常</button><input type="search" placeholder="搜索日志" aria-label="搜索日志" maxlength="60"></div>
-<div id="entries" tabindex="0" aria-label="日志内容"></div></div>
-</section>
-<section id="health" hidden>
-<div class="intro"><div><h1 class="display">问题诊断</h1><p>检查运行所需的组件，缺失或损坏时自动修复。</p></div>
-<button class="secondary" data-act="export"><svg><use href="#down"/></svg>导出诊断包</button></div>
-<div class="tray healthView">
+<section id="help" hidden>
+<div class="intro"><h1 class="display">遇到问题</h1></div>
+<div class="tray repair">
+<div class="stage"><h2 id="result">正在检查</h2><p id="detail"></p></div>
+<div class="actions"><button class="secondary" data-act="export">导出诊断包</button><button class="secondary" data-act="diagnose">重新检查并修复</button></div>
 <div class="checks">
-<div data-key="core"><svg><use href="#cube"/></svg><div><strong>任务组件</strong><p>等待检查</p></div><span></span></div>
-<div data-key="policy"><svg><use href="#pulse"/></svg><div><strong>对局计算</strong><p>等待检查</p></div><span></span></div>
-<div data-key="vision"><svg><use href="#focus"/></svg><div><strong>画面识别</strong><p>等待检查</p></div><span></span></div>
-<div data-key="browser"><svg><use href="#monitor"/></svg><div><strong>专用浏览器</strong><p>等待检查</p></div><span></span></div>
+<div data-key="core"><span></span>任务数据</div>
+<div data-key="policy"><span></span>对局计算</div>
+<div data-key="vision"><span></span>画面识别</div>
+<div data-key="browser"><span></span>浏览器</div>
 </div>
-<div class="repair"><div><h2 id="result">正在检查</h2><p id="detail">检查不会登录游戏或消耗云游戏时长。</p></div>
-<button class="primary" data-act="diagnose"><svg><use href="#repeat"/></svg>检查并修复</button></div></div>
-<p class="note">诊断包只含组件版本、检查结果和近期日志，敏感字段会再过滤一次，不含截图或登录资料。</p>
+</div>
+<div class="tray logView">
+<div class="tools"><h2>运行记录</h2><button id="issues" aria-pressed="false">只看异常</button></div>
+<div id="entries" tabindex="0" aria-label="运行记录"></div></div>
 </section>
 </main>
-<footer>基于 OK-WW 二次开发<span id="ver">v1.0.0</span></footer>
+<footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.0.0</span></button></footer>
 <dialog id="credits"><button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
 <h2>关于方块对决助手</h2>
 <p>云鸣潮「命运博弈」活动的自动化工具。这是独立项目，使用前请确认游戏和云端服务的相关规则。</p>
 <p>基于 <button class="link" data-act="okww">OK-WW</button> 二次开发，使用 <button class="link" data-act="okscript">ok-script</button> 自动化框架。</p>
 <div class="actions"><button class="secondary" data-act="license">开源许可</button><button class="secondary" data-act="source">程序源码</button></div></dialog>
-<dialog id="closing"><h2>停止当前任务并退出？</h2><p>下次运行时会重新核对游戏进度。</p><div class="actions"><button class="secondary" data-dismiss>取消</button><button class="secondary danger" data-act="quit">停止并退出</button></div></dialog>
+<dialog id="closing"><h2>停止任务并退出？</h2><p>进度不会丢，下次打开接着打。</p><div class="actions"><button class="secondary" data-dismiss>继续运行</button><button class="secondary danger" data-act="quit">停止并退出</button></div></dialog>
 <output id="toast" hidden></output>
 </body></html>
