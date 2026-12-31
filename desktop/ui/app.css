@@ -1,0 +1,222 @@
+@import './theme.css';
+
+:root { --side: clamp(24px, 4vw, 44px); --gap: clamp(10px, 3.3vh, 32px) }
+.sprites { position: absolute; width: 0; height: 0 }
+body {
+  height: 100vh;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+/* 桌面底纹只露出一点，不和文字抢。 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: url('./rays.svg') center bottom / cover no-repeat;
+  opacity: .07;
+}
+button { display: inline-flex; align-items: center; justify-content: center; gap: 9px }
+p { color: var(--dim) }
+h1, h2 { margin: 0 }
+
+header, main, footer { padding-inline: max(var(--side), calc((100vw - 1180px) / 2)) }
+header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: clamp(50px, 8vh, 68px);
+  background: #0e0a09;
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 11px; font-weight: var(--medium); white-space: nowrap }
+.brand img { width: 32px; height: 32px }
+nav { display: flex; align-self: stretch; gap: 8px }
+nav button, #about { padding-inline: 15px; color: var(--dim) }
+nav button:hover, #about:hover { color: var(--ink) }
+nav button { border-block: 2px solid transparent }
+nav .on { color: var(--gold); border-bottom-color: var(--gold) }
+#about { justify-self: end; height: 36px; margin-right: -15px }
+
+main { display: grid; min-height: 0 }
+section { min-height: 0; display: flex; flex-direction: column; padding-block: var(--gap) clamp(6px, 1.4vh, 14px) }
+.intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px }
+.intro p { margin-top: 2px }
+.state { gap: 9px; color: var(--jade-high) }
+.state i { width: 8px; height: 8px; background: currentColor; transform: rotate(45deg) }
+.state:hover span { text-decoration: underline; text-underline-offset: 5px }
+.state.wait { color: var(--dim) }
+.state.issue { color: var(--wine-high) }
+
+/* 路线：选中的翻成亮牌面，其余压暗，和游戏里选对手的方式一致。 */
+#routes {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-block: clamp(10px, 2.6vh, 24px) var(--gap);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(14px, 2vw, 22px);
+}
+.route {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-height: 0;
+  overflow: hidden;
+  text-align: left;
+  font-weight: var(--regular);
+  background: var(--tray);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  corner-shape: bevel;
+  transition: border-color .15s;
+}
+.route:not(.chosen):not(:disabled):hover { border-color: var(--brass) }
+.route:not(.chosen):not(:disabled):hover img { opacity: .85 }
+.art { flex: 0 1 auto; aspect-ratio: 3 / 2; min-height: 0; overflow: hidden; border-bottom: 4px solid var(--line) }
+.art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; opacity: .55; transition: opacity .15s }
+[data-goal=clear] img { object-position: 50% 36% }
+[data-goal=all] img { object-position: 50% 52% }
+.face { flex: none; display: flex; flex-direction: column; padding: clamp(10px, 2vh, 18px) 20px clamp(10px, 1.9vh, 18px) }
+.routeTitle, .estimate { font-size: var(--text-title); font-weight: var(--medium); line-height: var(--leading-title) }
+.gets { display: grid; margin-block: clamp(3px, .8vh, 8px) clamp(6px, 1.3vh, 14px); color: var(--dim) }
+.gets > span { display: flex; align-items: center; gap: 10px; white-space: nowrap }
+.gets > span::before { content: ''; flex: none; width: 6px; height: 6px; background: var(--brass); transform: rotate(45deg) }
+.chosen { border-color: var(--gold); background: var(--bone); color: var(--sepia) }
+.chosen .art { border-color: var(--wine) }
+.chosen .art img { opacity: 1 }
+.chosen .gets { color: var(--sepia-dim) }
+.chosen .gets > span::before { background: var(--wine) }
+.chosen::after {
+  content: '已选';
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 3px 22px 3px 16px;
+  font-weight: var(--medium);
+  color: var(--sepia);
+  background: var(--gold);
+  border-bottom-left-radius: 9px;
+  corner-shape: bevel;
+}
+#routes:has(:disabled) .route:not(.chosen) { opacity: .5 }
+
+/* 控制台 */
+#control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 24px;
+  padding: clamp(14px, 2.6vh, 24px) clamp(20px, 2.6vw, 30px);
+}
+#control.need { border-color: var(--gold); background: #342915 }
+#control.need #phase { color: var(--gold) }
+#control.bad #phase { color: var(--wine-high) }
+#control.done #phase { color: var(--jade-high) }
+.stage p { margin-top: 3px; overflow-wrap: anywhere }
+.actions { display: flex; align-items: center; gap: 14px }
+.primary, .secondary { font-weight: var(--medium); border-radius: 999px }
+.primary {
+  min-width: 190px;
+  height: 54px;
+  padding-inline: 28px;
+  font-size: var(--text-title);
+  color: var(--sepia);
+  background: radial-gradient(ellipse 90px 60px at 6% 100%, #e6c47e, transparent) var(--bone);
+  outline: 1px solid var(--brass);
+  outline-offset: 3px;
+}
+.primary:not(:disabled):hover { background-color: #fff }
+.primary.stop { color: #fff; background: var(--wine); outline-color: var(--wine-high) }
+.primary.stop:not(:disabled):hover { background: #ac2a47 }
+.primary:disabled { color: var(--dim); background: var(--tray-high); outline-color: var(--line) }
+.primary:focus-visible { outline: 2px solid var(--gold) }
+.secondary { height: 40px; padding-inline: 20px; border: 1px solid var(--brass); background: var(--tray) }
+.secondary:hover { background: var(--tray-high); border-color: var(--gold) }
+.danger { background: var(--wine); border-color: var(--wine-high) }
+.danger:hover { background: #ac2a47 }
+.meter { grid-column: 1 / -1; height: 6px; margin-top: 14px; background: var(--felt) }
+.meter > div { width: 0; height: 100%; background: var(--gold); transition: width .3s }
+.tally {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: clamp(22px, 4vw, 48px);
+  margin: clamp(10px, 1.8vh, 18px) 0 0;
+  padding-top: clamp(8px, 1.5vh, 14px);
+  border-top: 1px solid var(--line);
+}
+.tally > div { display: flex; align-items: baseline; gap: 9px; white-space: nowrap }
+.tally dt { font-weight: var(--regular); color: var(--dim) }
+.tally dd { margin: 0; font-size: var(--text-title); font-weight: var(--medium); line-height: var(--leading-title) }
+#wins { color: var(--jade-high) }
+.note { max-width: none; margin-top: clamp(8px, 1.6vh, 16px) }
+
+/* 日志 */
+.intro + .tray { margin-top: var(--gap) }
+.logView { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 7px }
+.tools { display: flex; gap: 6px; padding: 12px 18px; border-bottom: 1px solid var(--line) }
+.tools button { height: 36px; padding-inline: 16px; color: var(--dim); border-radius: 6px; corner-shape: bevel }
+.tools button:hover { color: var(--ink) }
+.tools .on, .tools .on:hover { color: var(--sepia); background: var(--bone) }
+input { width: 220px; height: 36px; margin-left: auto; padding-inline: 14px; color: inherit; background: var(--felt); border: 1px solid var(--line); border-radius: 6px }
+input::placeholder { color: var(--dim) }
+#entries { flex: 1; min-height: 0; overflow: auto; user-select: text; padding: 4px 18px; scrollbar-color: var(--brass) transparent }
+#entries:focus-visible { outline-offset: -2px }
+.row { display: grid; grid-template-columns: 72px 76px minmax(0, 1fr); gap: 12px; padding-block: 7px; border-bottom: 1px solid #33291f }
+.row:last-child { border: 0 }
+.row time { color: var(--dim) }
+.row strong { color: var(--gold) }
+.row p { max-width: none; color: var(--ink); overflow-wrap: anywhere }
+.row.warn :is(strong, p), .bad { color: var(--wine-high) }
+.empty { padding-top: 15vh; margin-inline: auto; text-align: center }
+
+/* 诊断 */
+.healthView { padding: clamp(10px, 2vh, 22px) clamp(20px, 2.6vw, 30px) }
+.checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 44px }
+.checks > div { display: flex; min-width: 0; align-items: center; gap: 18px; padding-block: clamp(10px, 2.4vh, 22px); border-bottom: 1px solid var(--line) }
+.checks > div > svg { width: 26px; height: 26px; color: var(--brass) }
+.checks span { display: flex; align-items: center; gap: 7px; margin-left: auto; color: var(--dim); white-space: nowrap }
+.checks .ok { color: var(--jade-high) }
+.checks .bad { color: var(--wine-high) }
+.repair { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: clamp(12px, 2.4vh, 22px) }
+.repair p { margin-top: 3px }
+
+footer { display: flex; justify-content: space-between; padding-block: clamp(4px, 1vh, 12px); font-size: var(--text-small); color: var(--dim) }
+
+dialog { width: 460px; padding: 30px 32px 28px; color: inherit }
+dialog::backdrop { background: #0a0706c7 }
+dialog h2 { margin-bottom: 12px }
+dialog p { margin-bottom: 10px }
+dialog .actions { justify-content: flex-end; margin-top: 24px }
+.x { position: absolute; top: 18px; right: 18px; width: 36px; height: 36px; color: var(--dim) }
+.x:hover { color: var(--ink) }
+.link { color: var(--gold); text-decoration: underline; text-underline-offset: 4px }
+#toast {
+  position: fixed;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: var(--measure);
+  padding: 11px 26px;
+  font-weight: var(--medium);
+  color: var(--sepia);
+  background: var(--bone);
+  border-radius: 8px;
+  corner-shape: bevel;
+}
+
+@media (max-width: 900px) {
+  .face { padding-inline: 15px }
+  .gets > span { gap: 8px }
+  .primary { min-width: 164px }
+}
+@media (max-height: 640px) {
+  .note, #home .intro p { display: none }
+  #home .intro { align-items: center }
+  .primary { height: 46px }
+  #home .note { display: block }
+  #routes:has(:disabled) .gets { display: none }
+}

@@ -1,0 +1,72 @@
+@import './noto-sans-sc/wght.css';
+
+/* 英文字体不接管中文引号、破折号、省略号和间隔号，这些交给思源黑体，否则会缩成半个字宽。 */
+@font-face {
+  font-family: 'Inter UI';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('./inter.woff2') format('woff2');
+  unicode-range: U+0-7F, U+A0-B6, U+B8-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013, U+2022, U+2032-2033, U+2039-203A, U+20AC, U+2122, U+2212;
+}
+@font-face {
+  font-family: 'Paper Mono UI';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('./paper-mono.woff2') format('woff2');
+  unicode-range: U+0-7F, U+A0-B6, U+B8-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013, U+2022, U+2032-2033, U+2039-203A, U+20AC, U+2122, U+2212;
+}
+
+:root {
+  --font: 'Inter UI', 'Noto Sans SC Variable', sans-serif;
+  --font-code: 'Paper Mono UI', 'Noto Sans SC Variable', monospace;
+
+  --text-small: 12px;
+  --text-body: 15px;
+  --text-read: 17px;
+  --text-title: 20px;
+  --text-display: 28px;
+
+  --regular: 400;
+  --medium: 500;
+
+  --leading: 1.75;
+  --leading-title: 1.4;
+  --measure: 40em;
+  --title-above: 28px;
+  --title-below: 8px;
+
+  font: var(--regular) var(--text-body) / var(--leading) var(--font);
+  font-synthesis: none;
+  text-autospace: normal;
+  -webkit-text-size-adjust: 100%;
+}
+
+button, input, select, textarea { font: inherit; letter-spacing: inherit; }
+button, b, strong, th, dt, legend { font-weight: var(--medium); }
+small, sub, sup { font-size: var(--text-small); }
+sub, sup { line-height: 0; }
+code, kbd, samp, pre { font-family: var(--font-code); font-size: inherit; }
+table { font-variant-numeric: tabular-nums; }
+
+h1, h2, h3, h4, h5, h6 {
+  margin: var(--title-above) 0 var(--title-below);
+  font-size: var(--text-title);
+  font-weight: var(--medium);
+  line-height: var(--leading-title);
+  text-wrap: balance;
+}
+h3, h4, h5, h6 { font-size: inherit; }
+:is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+
+p, ul, ol, dl, blockquote, figure, pre { margin: 0 0 1em; }
+:is(p, ul, ol, dl, blockquote, figure, pre):last-child { margin-bottom: 0; }
+p, li, dd, blockquote, figcaption { max-width: var(--measure); text-wrap: pretty; }
+
+/* 文章、说明书这类连着读的内容，外层加 class="read"。 */
+.read { font-size: var(--text-read); }
+.read h1, .display { font-size: var(--text-display); }
+
+/* iPhone 上输入框小于 16px 时，一点就会把整页放大。 */
+@media (pointer: coarse) { input, select, textarea { font-size: var(--text-read); } }

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; script-src 'self' qrc:; base-uri 'none'; form-action 'none'">
+  <title>实时战报 · 方块对决助手</title>
+  <link rel="stylesheet" href="panel.css">
+  <script src="record.js" defer></script>
+  <script src="panel.js" defer></script>
+</head>
+<body data-mode="running">
+  <header id="drag">
+    <strong class="brand"><img src="mark.svg" alt="" draggable="false">方块对决助手</strong>
+    <span class="state"><i aria-hidden="true"></i><span id="status" role="status">连接中</span></span>
+    <button id="pin" aria-label="窗口置顶" aria-pressed="true" title="窗口置顶">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6m-5 0-1 8-3 3v1h12v-1l-3-3-1-8M12 15v6"/></svg>
+    </button>
+    <button id="hide" aria-label="关闭战报" title="关闭战报，任务继续运行">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg>
+    </button>
+  </header>
+  <main>
+    <section class="opponent">
+      <div class="route"><span id="route">正在读取路线</span><span id="rank"></span></div>
+      <div class="plate" id="plate" data-kind="idle"><h1 class="display" id="name">等待对局</h1><span id="meta"></span></div>
+    </section>
+    <section class="current tray" id="current" aria-live="polite">
+      <div class="phase">
+        <span id="phase">准备中</span>
+        <span id="context"></span>
+        <button id="guide" type="button" hidden title="手动带路或交还寻路，快捷键 F9"><kbd>F9</kbd><span id="guideLabel">手动带路</span></button>
+      </div>
+      <div class="lead">
+        <span id="sign" hidden>
+          <svg class="reroll" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4M4 3v4.5h4.5M4 13a8 8 0 0 0 14.3 4M20 21v-4.5h-4.5"/></svg>
+          <svg class="settle" viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 5 5L20 6.5"/></svg>
+        </span>
+        <h2 id="action">正在连接实时战报</h2>
+        <div id="range" hidden><span id="reach"></span><strong id="meters"></strong><span>米</span></div>
+      </div>
+      <div id="hand" hidden></div>
+      <div id="numbers" hidden>
+        <div>我方生命<strong id="player"></strong></div>
+        <div>预计结算<strong id="score"></strong></div>
+        <div>对手生命<strong id="enemy"></strong></div>
+      </div>
+      <div id="gauge" hidden role="img"><div></div></div>
+      <p id="detail">等待任务数据</p>
+    </section>
+    <section class="stats" aria-label="任务统计">
+      <div class="metrics" title="本次运行已结算的对局，含复战。胜率按胜场除以总场数计算。">
+        <div>本次对局<span class="value" id="games">0</span></div>
+        <div>胜场<span class="value" id="wins">0</span></div>
+        <div>胜率<span class="value" id="rate">—</span></div>
+      </div>
+      <div class="progress">
+        <span id="progressLabel">任务进度</span><strong id="progress">—</strong>
+        <span class="timer" title="本次用时">用时<time id="elapsed" aria-label="本次用时">00:00:00</time></span>
+      </div>
+      <div class="track" aria-hidden="true"><div id="bar"></div></div>
+    </section>
+    <section class="recent">
+      <h2>最近动态</h2>
+      <div id="feed"></div>
+    </section>
+  </main>
+  <footer>
+    <span>基于 OK-WW 二次开发</span>
+    <span class="shortcut"><kbd>F8</kbd>停止任务</span>
+    <button id="resize" aria-label="调整窗口大小" title="调整窗口大小">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20 20 6m-7 14 7-7m-1 7 1-1"/></svg>
+    </button>
+  </footer>
+</body>
+</html>

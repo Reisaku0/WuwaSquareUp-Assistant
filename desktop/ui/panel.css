@@ -1,0 +1,239 @@
+@import './theme.css';
+
+/* 录屏时挨着游戏画面：字大、底色纯、每块高度固定，动作切换时下方不跳。 */
+:root {
+  --pad: 16px;
+  --inset: 20px;
+  --gap: clamp(8px, 1.7vh, 15px);
+  --stage: 284px;
+  --die: 40px;
+}
+body {
+  --state: var(--jade-high);
+  height: 100vh;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border: 1px solid var(--brass);
+}
+[data-mode="stopping"], [data-mode="complete"] { --state: var(--gold) }
+[data-mode="stopped"] { --state: var(--dim) }
+[data-mode="failed"] { --state: var(--wine-high) }
+h1, h2 { margin: 0 }
+svg { width: 18px; height: 18px }
+button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; color: var(--dim) }
+button:hover { background: var(--tray-high); color: var(--ink) }
+button:focus-visible { outline-offset: -2px }
+
+#drag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: clamp(40px, 6vh, 50px);
+  padding-inline: var(--pad) 8px;
+  background: #0e0a09;
+  border-bottom: 1px solid var(--line);
+  cursor: move;
+  white-space: nowrap;
+}
+.brand, .state { display: flex; align-items: center; pointer-events: none }
+.brand { gap: 9px; margin-right: auto }
+.brand img { width: 26px; height: 26px }
+.state { gap: 8px; color: var(--state); margin-right: 8px }
+.state i { width: 7px; height: 7px; background: currentColor; transform: rotate(45deg) }
+#pin[aria-pressed="true"] { color: var(--gold) }
+#pin[aria-pressed="false"] svg { transform: rotate(36deg) }
+#hide:hover { background: var(--wine); color: #fff }
+
+main {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: var(--gap);
+  padding: var(--gap) var(--pad) 0;
+}
+
+/* 对手名牌：深红箭头牌，和开场对阵画面里对手一侧相同。 */
+.route { display: flex; justify-content: space-between; gap: 12px; color: var(--gold); white-space: nowrap; margin-bottom: clamp(2px, .7vh, 7px) }
+#rank { color: var(--dim) }
+.plate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: clamp(42px, 7.2vh, 60px);
+  margin-right: calc(-1 * var(--pad));
+  padding-inline: 34px var(--pad);
+  white-space: nowrap;
+  background: var(--tray-high);
+  border-radius: 26px 0 0 26px;
+  corner-shape: bevel;
+}
+.plate[data-kind="rival"] { background: repeating-linear-gradient(90deg, #ffffff0d 0 1px, transparent 1px 9px), linear-gradient(90deg, #a92443, #6d162b) }
+.plate[data-kind="done"] { color: var(--sepia); background: var(--gold) }
+#name { white-space: nowrap }
+[data-long] #name { font-size: var(--text-title) }
+#meta { font-weight: var(--medium) }
+
+.current {
+  position: relative;
+  isolation: isolate;
+  height: var(--stage);
+  display: flex;
+  flex-direction: column;
+  padding: 16px var(--inset) 15px;
+}
+.current::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  z-index: -1;
+  background: url('./rays.svg') center bottom / cover no-repeat;
+  opacity: .1;
+}
+.current[data-tone="need"] { border-color: var(--gold); background: #362a14 }
+.current[data-tone="win"] { border-color: var(--jade-high); background: #153f32 }
+.current[data-tone="bad"] { border-color: var(--wine-high); background: #451624 }
+.phase { display: flex; align-items: center; gap: 10px; height: 30px; color: var(--dim); white-space: nowrap }
+.current[data-tone="need"] #phase { color: var(--gold) }
+#context { margin-left: auto; color: var(--gold) }
+#context:empty, #detail:empty { display: none }
+#guide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 30px;
+  margin-left: auto;
+  padding-inline: 5px 12px;
+  color: var(--ink);
+  background: var(--tray);
+  border: 1px solid var(--brass);
+  border-radius: 999px;
+}
+#context:not(:empty) + #guide { margin-left: 4px }
+#guide kbd { padding: 0 7px; line-height: 20px; color: var(--sepia); background: var(--gold); border: 0; border-radius: 999px }
+#guide:hover { background: var(--tray-high) }
+#guide[aria-pressed="true"], #guide[data-urge] { color: var(--sepia); background: var(--gold); border-color: var(--gold) }
+#guide:is([aria-pressed="true"], [data-urge]) kbd { color: var(--gold); background: var(--sepia) }
+
+.lead { display: flex; align-items: center; gap: 12px; margin-top: auto; min-height: 44px }
+#action { flex: 1; min-width: 0; text-wrap: balance }
+[data-view] #action, [data-tone]:not([data-tone=""]) #action { font-size: var(--text-display); white-space: nowrap }
+#sign { display: grid; place-items: center; width: 44px; height: 44px; border: 3px solid var(--jade-high); border-radius: 50%; outline: 1px solid var(--brass); outline-offset: 2px; background: var(--felt) }
+#sign svg { display: none; width: 25px; height: 25px; stroke-width: 2.4 }
+#sign[data-move="reroll"] .reroll, #sign[data-move="settle"] .settle { display: block }
+#sign[data-move="settle"] { border-color: #e0486a }
+#range { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; color: var(--dim) }
+#meters { font-size: var(--text-display); line-height: var(--leading-title); color: var(--gold) }
+
+#hand { display: flex; align-items: center; gap: 12px; height: var(--die); margin-top: 8px; font-size: var(--text-title); font-weight: var(--medium); color: var(--gold) }
+.diceGroup { display: flex; gap: 4px }
+.diceGroup svg { width: var(--die); height: var(--die); stroke: none }
+.diceGroup .body { fill: var(--bone) }
+.diceGroup .edge { fill: #c9b890 }
+.diceGroup circle { fill: var(--sepia) }
+.diceGroup .one { fill: #b3213f }
+.diceGroup .blank { fill: none; stroke: var(--brass); stroke-width: 1; stroke-dasharray: 3 3 }
+
+#numbers { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; margin-top: 12px; color: var(--dim); font-size: var(--text-small); white-space: nowrap }
+#numbers strong { display: block; font-size: var(--text-title); line-height: var(--leading-title); color: var(--jade-high) }
+#numbers #score { color: var(--gold) }
+#numbers #enemy { color: var(--wine-high) }
+#score small { margin-left: 4px; font-weight: var(--regular) }
+
+/* 对局：预计伤害占对手剩余生命多少。寻路：离对手还剩多远。 */
+#gauge { flex: none; height: 8px; margin-top: 8px; background: #0b0706; border-right: 3px solid #e0486a }
+#gauge > div { height: 100%; background: var(--gold); transition: width .25s }
+#gauge[data-full] > div { background: var(--jade-high) }
+[data-view="travel"] #gauge { border-color: var(--gold); margin-top: 18px }
+[data-view="travel"] #gauge > div { background: var(--brass) }
+#detail { margin: 8px 0 auto; color: #d8ccba; max-width: none }
+[data-view] #detail { white-space: nowrap }
+[data-view="battle"] #detail { margin-bottom: 0 }
+[data-view="battle"] .lead { margin-top: 16px }
+.current:has(#detail:empty) .lead { margin-bottom: auto }
+
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr) }
+.metrics > div { display: grid; justify-items: center; font-size: var(--text-small); color: var(--dim) }
+.metrics > div + div { border-left: 1px solid var(--line) }
+.value { font: var(--medium) var(--text-display) / var(--leading-title) var(--font); color: var(--ink) }
+#wins { color: var(--jade-high) }
+.progress { display: flex; align-items: baseline; gap: 9px; margin-top: calc(var(--gap) * .7); color: var(--dim); white-space: nowrap }
+#progress { color: var(--ink) }
+.timer { display: flex; gap: 8px; margin-left: auto }
+#elapsed { color: var(--ink) }
+/* 一格是一位对手或一个难度档位。 */
+.track {
+  height: 10px;
+  margin-top: 5px;
+  background: #43362a;
+  mask: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--total, 43) - 2px), transparent 0 calc(100% / var(--total, 43)));
+}
+#bar { width: 0; max-width: 100%; height: 100%; background: var(--gold) }
+
+.recent { min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: var(--gap) }
+.recent h2 { margin-bottom: 4px }
+#feed { flex: 1; min-height: 0; overflow: hidden }
+.entry { --dot: var(--dim); display: grid; grid-template-columns: 7px auto minmax(0, 1fr); align-items: baseline; gap: 11px; padding-block: clamp(1px, .35vh, 4px) }
+.entry::before { content: ''; width: 7px; height: 7px; transform: translateY(-2px) rotate(45deg); background: var(--dot) }
+.entry time { color: var(--dim); font-size: var(--text-small) }
+.entry span { overflow-wrap: anywhere; text-wrap: pretty }
+.entry.win { --dot: var(--jade-high); color: var(--dot) }
+.entry.warn { --dot: var(--wine-high); color: var(--dot) }
+.entry.play { --dot: #d8405f }
+.entry.gear { --dot: var(--gold) }
+.entry.move { --dot: var(--brass) }
+
+footer {
+  display: flex;
+  align-items: center;
+  height: clamp(32px, 5vh, 42px);
+  padding-left: var(--pad);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-small);
+  color: var(--dim);
+}
+.shortcut { display: flex; align-items: center; gap: 8px; margin-left: auto }
+.shortcut kbd { line-height: 18px }
+#resize { align-self: flex-end; cursor: nwse-resize }
+
+@media (max-width: 380px) {
+  :root { --pad: 13px; --inset: 17px; --die: 35px }
+  .state { margin-right: 2px }
+  #hand { gap: 9px }
+  .plate { padding-left: 30px }
+  #name { font-size: var(--text-title) }
+}
+@media (max-height: 740px) {
+  :root { --stage: 254px; --die: 33px }
+  .current { padding-block: 12px }
+  [data-view="battle"] .lead { margin-top: 12px }
+  #hand { margin-top: 5px }
+  #numbers { margin-top: 8px }
+  #gauge { margin-top: 6px }
+  #detail { margin-top: 4px }
+}
+@media (max-height: 600px) {
+  :root { --stage: 207px; --die: 28px; --gap: 7px }
+  #name, #current #action, #meters { font-size: var(--text-title) }
+  .value { font-size: var(--text-read) }
+  .plate { border-radius: 20px 0 0 20px }
+  .current { padding-block: 10px }
+  .phase, #guide { height: 24px }
+  [data-view="battle"] .lead { margin-top: 8px }
+  .lead { min-height: 34px }
+  #numbers strong { font-size: var(--text-read); line-height: 1.4 }
+  #sign { width: 32px; height: 32px; border-width: 2px }
+  #sign svg { width: 18px; height: 18px }
+  #hand { margin-top: 1px }
+  #numbers { margin-top: 4px }
+  #gauge { margin-top: 3px; height: 6px }
+  #detail { margin-top: 2px }
+  .metrics > div { display: flex; justify-content: center; align-items: baseline; gap: 6px }
+  .progress { margin-top: 2px }
+  .track { height: 7px; margin-top: 2px }
+  .recent { padding-top: 5px }
+  .recent h2 { display: none }
+}
