@@ -3,9 +3,21 @@ const node=id=>document.getElementById(id);
 const put=(id,value)=>{node(id).textContent=value};
 const goals={fast:'快速拿满奖励',clear:'全图首胜',all:'全部任务'};
 const modes={running:'运行中',stopping:'停止中',stopped:'已停止',failed:'已暂停',complete:'已完成'};
+// 对手名字对应的立绘编号，和游戏「挑战详情」页一致。
+const portraits={
+  米米:'002',塞维尼:'007',怀亚特:'018',艾莉盖特:'001',马仪:'021',迪伦:'025',
+  威吉老妈:'017',布里吉特:'005',文森特琼斯:'027',杰西卡:'006',德雷斯:'023',文崔斯:'024',
+  安布罗司:'022',布朗特:'041',荒野行者:'028',弗朗索瓦兹:'030',乌鸫:'010',热心的机械师:'008',
+  逆刃:'026',布兰登:'032',淘金客猎手:'011',雷迪欧:'035',灰脚:'044',认真的淘金客:'034',
+  芙蕾雅:'013',锯齿:'031',乔伊斯:'033',活泼的淘金客:'003',群山:'037',沉默的男人:'036',
+  格里宾:'042',短刀:'009',耶格尔:'043',梅尔:'012',华宴侍者:'029',精明的女士:'016',
+  乔瓦娜:'014',贝拉克:'038',米耶尔:'004',塔希娅:'015',威吉老爹:'020',憨厚的淘金客:'019',
+  曼弗雷德:'039',
+};
+const badges={命运:1,深岩:2,灵药:3,共舞:4,聚响:5,热焰:6,不夜:7};
 let host,goal,start,mode,rank,rival,difficulty,health,events=[],problem='';
 let renderPending=false;
-let wins=0,defeats=0;
+let wins=0,defeats=0,badge=0;
 function clock(){
   if(!start||mode!=='running')return;
   const sec=Math.max(0,Math.floor((Date.now()-start)/1000));
@@ -45,11 +57,11 @@ function note(time,label,kind='normal'){
   events.length=Math.min(32,events.length);
   redraw();
 }
-// tone 决定整块底色：need 等本人处理，win 赢下，bad 落败或中断。
+// tone 决定整块画面：need 等本人处理，bad 中断；win 和 lose 换成游戏的结算牌。
 function now(phase,action,detail='',tone=''){
   const current=node('current');
   delete current.dataset.view;
-  for(const id of ['numbers','hand','range','sign','gauge'])node(id).hidden=true;
+  for(const id of ['numbers','hand','range','sign','gauge','emblem'])node(id).hidden=true;
   put('context','');
   if(action.length>12){
     if(/专用 Chrome|专用浏览器/.test(action)){
@@ -68,9 +80,17 @@ function now(phase,action,detail='',tone=''){
   }
   if(detail.length>(tone==='bad'?44:20))detail='完整信息见运行日志';
   current.dataset.tone=tone;
+  if(tone==='win'||tone==='lose'){
+    current.dataset.view='result';
+    show('emblem','stash');
+  }
   put('phase',phase);
   put('action',action);
   put('detail',detail.replace(/(\d+) (枚|点|秒|米|分|轮)/g,'$1\u00a0$2'));
+}
+function show(id,image){
+  node(id).src='game/'+image+'.webp';
+  node(id).hidden=false;
 }
 function gauge(part,label){
   const bar=node('gauge');
@@ -86,6 +106,9 @@ function opponent(name,level='',kind=name?'rival':'idle'){
   put('name',name||'正在核对进度');
   put('rank',rank||'');
   put('meta',difficulty||'');
+  const face=portraits[name];
+  node('portrait').hidden=!face;
+  if(face)node('portrait').src='game/rival/'+face+'.webp';
   node('plate').dataset.kind=kind;
   node('plate').toggleAttribute('data-long',(name||'').length>8);
 }
@@ -96,19 +119,11 @@ function progress(n){
   node('bar').style.width=n?`calc(${n/total*100}% - 2px)`:0;
   node('bar').parentElement.style.setProperty('--total',total);
 }
-const faces=[[],[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
-const shape=(type,attrs)=>{
-  const el=document.createElementNS('http://www.w3.org/2000/svg',type);
-  for(const key in attrs)el.setAttribute(key,attrs[key]);
-  return el;
-};
 function die(pip){
-  const svg=shape('svg',{viewBox:'0 0 24 24'});
-  if(!pip)svg.append(shape('rect',{class:'blank',x:1,y:1,width:22,height:22,rx:5}));
-  else svg.append(shape('rect',{class:'edge',width:24,height:24,rx:5}),shape('rect',{class:'body',width:24,height:21.6,rx:5}));
-  for(const dot of faces[pip])
-    svg.append(shape('circle',{class:pip==='1'?'one':'',cx:6.4+dot%3*5.6,cy:5.4+Math.floor(dot/3)*5.4,r:pip==='1'?3.4:2}));
-  return svg;
+  const img=new Image();
+  img.src='art/die'+pip+'.webp';
+  img.alt='';
+  return img;
 }
 function group(pips,label){
   const span=document.createElement('span');
@@ -160,8 +175,11 @@ function battle(action,style,why,score){
   put('enemy',health?.enemy??'—');
   put('score',score??'—');
   node('hand').hidden=false;
-  node('hand').replaceChildren(group(Array(6).fill(0),'等待选取方块'));
+  const slots=new Image();
+  slots.src='game/slots.webp';slots.alt='等待选取方块';
+  node('hand').replaceChildren(slots);
   gauge(0,'等待选取方块');
+  if(action.includes('投掷'))show('sign','throw');
 }
 function decision(time,text){
   if(text.includes('初始投掷')){
@@ -183,8 +201,7 @@ function decision(time,text){
     const extra=document.createElement('small');
     extra.textContent='+'+direct;node('score').append(extra);
   }
-  node('sign').hidden=false;
-  node('sign').dataset.move=reroll?'reroll':'settle';
+  show('sign',reroll?'reroll':'settle');
   if(health?.enemy)gauge(total/health.enemy,'预计伤害 '+total+'，对手生命 '+health.enemy);
   put('detail',tactics(reroll,+score,direct,health?.enemy,selected).replace(/(\d+) (枚|点)/g,'$1\u00a0$2'));
   const detail=score+' 分'+(+hit?' · 直伤 '+hit:'');
@@ -241,6 +258,7 @@ function navigation(text){
 }
 function record({time,tag,text}){
   const [name,level]=text.split(' · ');
+  if(tag==='对手'||tag==='配装')badge=badges[[...text.matchAll(/(..)徽记/g)].at(-1)?.[1]]||badge;
   switch(tag){
     case '带路':
       if(name==='等待离桌'){
@@ -320,7 +338,8 @@ function record({time,tag,text}){
       const win=outcome==='胜';
       const title=win?'击败'+who:outcome==='负'?'不敌'+who:who+' · '+outcome;
       const duration=turns+' 轮用时 '+seconds+' 秒';
-      now('对局结束',title,duration,win?'win':'bad');
+      now(win||outcome==='负'?title:'与'+who+'的对局',win?'胜利':outcome==='负'?'落败':outcome,duration,win?'win':'lose');
+      if(badge)show('emblem','badge'+badge);
       note(time,title+' · '+duration,win?'win':'warn');
       break;
     }
@@ -398,7 +417,7 @@ function receive(json){
   if(event.reset){
     node('guide').hidden=true;
     start=event.started;goal=event.goal;mode='running';
-    events=[];rank=health=rival=difficulty=problem='';
+    events=[];rank=health=rival=difficulty=problem='';badge=0;
     put('route',goals[goal]);wins=defeats=0;renderRecord();
     opponent('');progress();redraw();
     now('准备任务','启动专用浏览器','进入游戏后自动核对进度');
@@ -413,7 +432,7 @@ function receive(json){
     put('status',modes[mode]);
     if(mode==='complete'){
       opponent('路线已完成','','done');
-      now('已核实领取','任务和奖励已核实',problem,'win');
+      now('任务和奖励已核实','全部完成',problem,'win');
     }
     if(mode==='stopped')now('已停止','任务已停止','下次启动会重新核对游戏进度');
     if(mode==='stopping')now('正在停止','等待当前操作结束','松开按键后关闭专用窗口');

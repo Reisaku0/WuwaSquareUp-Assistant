@@ -42,19 +42,19 @@
 <button class="route chosen" data-goal="fast" aria-pressed="true">
 <span class="art"><img src="art/fast.webp" alt=""></span>
 <span class="face"><span class="routeTitle">快速拿满奖励</span>
-<span class="gets"><span>43&nbsp;位对手的首胜星声</span><span>秘藏全部 30&nbsp;档奖励</span></span>
+<span class="gets"><span><img src="game/star.webp" alt="">43&nbsp;位对手的首胜星声</span><span><img src="game/stash.webp" alt="">秘藏全部 30&nbsp;档奖励</span></span>
 <span class="estimate">约 4–5&nbsp;小时</span></span>
 </button>
 <button class="route" data-goal="clear" aria-pressed="false">
 <span class="art"><img src="art/clear.webp" alt=""></span>
 <span class="face"><span class="routeTitle">全图首胜</span>
-<span class="gets"><span>包含快速路线的奖励</span><span>64&nbsp;档难度的首胜掉落</span></span>
+<span class="gets"><span><img src="game/star.webp" alt="">包含快速路线的奖励</span><span><img src="game/dice.webp" alt="">64&nbsp;档难度的首胜掉落</span></span>
 <span class="estimate">约 4.5–5.5&nbsp;小时</span></span>
 </button>
 <button class="route" data-goal="all" aria-pressed="false">
 <span class="art"><img src="art/all.webp" alt=""></span>
 <span class="face"><span class="routeTitle">全部任务</span>
-<span class="gets"><span>包含全图首胜</span><span>60&nbsp;胜、六种徽记和收集任务</span></span>
+<span class="gets"><span><img src="game/dice.webp" alt="">包含全图首胜</span><span><img src="game/badge2.webp" alt="">60&nbsp;胜、徽记和收集任务</span></span>
 <span class="estimate">约 5–6&nbsp;小时</span></span>
 </button>
 </div>
@@ -95,11 +95,11 @@
 </section>
 </main>
 <footer>基于 OK-WW 二次开发<span id="ver">v1.0.0</span></footer>
-<dialog id="credits" class="tray"><button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
+<dialog id="credits"><button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
 <h2>关于方块对决助手</h2>
 <p>云鸣潮「命运博弈」活动的自动化工具。这是独立项目，使用前请确认游戏和云端服务的相关规则。</p>
 <p>基于 <button class="link" data-act="okww">OK-WW</button> 二次开发，使用 <button class="link" data-act="okscript">ok-script</button> 自动化框架。</p>
 <div class="actions"><button class="secondary" data-act="license">开源许可</button><button class="secondary" data-act="source">程序源码</button></div></dialog>
-<dialog id="closing" class="tray"><h2>停止当前任务并退出？</h2><p>下次运行时会重新核对游戏进度。</p><div class="actions"><button class="secondary" data-dismiss>取消</button><button class="secondary danger" data-act="quit">停止并退出</button></div></dialog>
+<dialog id="closing"><h2>停止当前任务并退出？</h2><p>下次运行时会重新核对游戏进度。</p><div class="actions"><button class="secondary" data-dismiss>取消</button><button class="secondary danger" data-act="quit">停止并退出</button></div></dialog>
 <output id="toast" hidden></output>
 </body></html>
