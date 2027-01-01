@@ -87,7 +87,7 @@ setInterval(clock,500);
 function message(s){
   const reason=(s.hint||'').replace(/^已暂停 · /,'');
   switch(mode){
-    case 'ready':return goal==='table'?['准备好了','点「开始」打开云鸣潮，进入对局后自动接手。']:['准备好了','第一次会弹出浏览器，登录云鸣潮后就不用管了。'];
+    case 'ready':return goal==='table'?['准备好了','点「开始」打开云鸣潮，进入对局后自动接手。']:['准备好了','第一次会弹出浏览器，登录云鸣潮后就不用管了。打过的会自动跳过。'];
     case 'checking':return s.percent>=0
       ?['正在下载浏览器 '+s.percent+'%','只有第一次需要。'+(queued?'下好就自动开始。':'可以先点「开始」，下好会自动启动。')]
       :['正在准备',queued?'准备好就自动开始。':'几秒钟就好，可以先点「开始」。'];
