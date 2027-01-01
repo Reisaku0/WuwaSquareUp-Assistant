@@ -49,7 +49,7 @@ def sources():
     # The executable ships its own project sources, including the build
     # recipes. The runtime's OK-WW and ok-script code is already plain .py.
     paths=[PROJECT/name for name in SOURCES]
-    for folder in ('ok_tasks','simulator','desktop'):
+    for folder in ('ok_tasks','simulator','desktop','doc'):
         paths.extend(tree(PROJECT/folder))
     with zipfile.ZipFile(BUILD/'source.zip','w',zipfile.ZIP_DEFLATED,compresslevel=4) as archive:
         for path in paths:

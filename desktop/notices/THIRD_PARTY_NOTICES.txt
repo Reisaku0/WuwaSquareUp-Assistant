@@ -1,6 +1,9 @@
 掷个大的！ · 桌面版
 开源组件、来源与许可
 
+作者    B 站 零酱Reisaku
+        https://space.bilibili.com/180610935
+
 本程序基于 OK-WW 二次开发，使用 ok-script 自动化框架。
 OK-WW      https://github.com/ok-oldking/ok-wuthering-waves
 ok-script  https://ok-script.com/
@@ -18,11 +21,16 @@ ok-script  https://ok-script.com/
 研究、修改和再分发受其覆盖的代码。本项目按现状提供，不保证
 适销性、特定用途适用性或自动化操作的结果。
 
-2026-12-31 桌面版修改说明
+修改说明（2026-12-31 首次整合，2027-01-01 更新至 v1.2.2）
 本版本整合了独立桌面界面、任务调度、运行日志、诊断、专用云游戏
 浏览器、地图和对局识别、配装、路线决策、寻路恢复与奖励核对。
 与上游相比，本包仅选用相关任务和运行组件，保留上游项目的署名。
 本程序的许可不替代框架、运行库、字体和其他第三方材料的独立许可。
+本项目自己的源码随软件提供，在「关于」里点「程序源码」即可取出。
+
+本软件免费提供。沿用上游作者的意愿，请仅用于个人学习与交流，
+请勿售卖、代跑收费或用于其他营利目的。转发时请连同本声明、
+源码和各项目的署名一起转发。
 
 OK-WW v4.0.3 · ok-oldking 与贡献者
 采用上游的任务接口、云端输入处理、对话与战斗辅助、图像匹配等。
@@ -41,11 +49,13 @@ https://pypi.org/project/ok-script/3.0.37/
 https://github.com/ok-oldking/ok-script/blob/master/LICENSE.txt
 
 方块对决任务 · KZHIWEI
-装备与方案操作逻辑参考并改编自 OK-WW 第 1977 号贡献。
+装备与方案操作逻辑参考并改编自 OK-WW 第 1977 号贡献，同为
+AGPL 第 3 版。改编的文件开头都注明了出处，有改动。
 https://github.com/ok-oldking/ok-wuthering-waves/pull/1977
 
 ok-cube-duel · Copyright (c) 2026 Ryshcyn
-计分、决策、识别模型及模板由本项目改编。原组件采用 MIT 许可。
+计分、决策、识别模型及模板由本项目改编自 v1.2.5。原组件采用
+MIT 许可，版权与许可声明原样保留。
 完整声明见 ok-cube-duel-MIT.txt。
 https://github.com/Ryshcyn/ok-cube-duel
 
@@ -108,7 +118,13 @@ License 1.1 全文分别见 Inter-OFL.txt、Noto-Sans-SC-OFL.txt、
 Paper-Mono-OFL.txt。
 
 鸣潮、云鸣潮、游戏内名称、图标、画面及其他游戏素材的权利
-归各自权利人。desktop/ui/game 内的图片裁切自《鸣潮》4.0 版的
-活动界面，仅供本机自用，代码许可不授予这些素材的任何权利。
-对外分发前须取得授权或替换。desktop/ui/art 内的路线插图由图像
-模型参照活动主视觉生成，其中的角色形象同样归原权利人。
+归库洛游戏等各自权利人。desktop/ui/game 内的图片裁切自《鸣潮》
+4.0 版的活动界面，仅用于在本工具里标示对应的对手和状态。
+本项目未取得这些素材的授权，代码许可也不授予任何权利，请勿
+另作他用。desktop/ui/art 内的路线插图由图像模型参照活动主视觉
+生成，其中的角色形象同样归原权利人。权利人如有异议，请在
+项目主页提出，会尽快撤下或替换。
+
+对手名单、规则和数值核对了下列公开资料，随包不含其原始文件。
+https://nod.wiki/zh-cn/wuthering-waves/wiki/dice
+https://github.com/Arikatsu/WutheringWaves_Data

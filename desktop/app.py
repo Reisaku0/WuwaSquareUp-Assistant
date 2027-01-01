@@ -28,7 +28,7 @@ PANEL=HERE/'ui/panel.html'
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 LOGDIR=HOME/'logs'
 APP_NAME='掷个大的！'
-VERSION='v1.2.1'
+VERSION='v1.2.2'
 GOALS={'fast':'快速拿满奖励','clear':'全图首胜','all':'全部任务','table':'只打牌'}
 RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
           '@retained page':'奖励已领，未确认回到大世界。云游戏窗口已保留。',
@@ -36,7 +36,8 @@ RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
           '@retained failed':'已停止操作，云游戏窗口已保留。'}
 PROBES=['core','policy','vision','browser']
 GAME={'对手','开局','特殊效果','当前决策','战况','首胜进度','地图识别','推荐','打法','配装','策略来源','追踪','带路','复盘','秘藏','胜场','负场','进度','重试','剩余任务','大厅','对话','领奖','路线'}
-REDIRECT={'okww':'https://github.com/ok-oldking/ok-wuthering-waves','okscript':'https://github.com/ok-oldking/ok-script'}
+REDIRECT={'author':'https://space.bilibili.com/180610935','okww':'https://github.com/ok-oldking/ok-wuthering-waves','okscript':'https://github.com/ok-oldking/ok-script',
+          'cube':'https://github.com/Ryshcyn/ok-cube-duel','setup':'https://github.com/ok-oldking/ok-wuthering-waves/pull/1977'}
 LINKS={'license':HERE/'notices/THIRD_PARTY_NOTICES.txt','source':ROOT/'source.zip'}
 LOCAL_PY=ROOT/'engine/python/python.exe'
 
@@ -46,6 +47,50 @@ def scrub(text):
     text=re.sub(r'https?://\S+|[a-zA-Z]:[\\/].*','[已隐去]',text)
     text=re.sub(r'(?i)(?:uid|user_id|特征码|cookie|token|手机号|密码|验证码)\s*[:=：]?\s*\S+','[已隐去]',text)
     return re.sub(r'\d{7,}|[\w.+-]+@[\w.-]+','[已隐去]',text).strip()[:400]
+
+
+def recording_record(settings,mode):
+    """Consume the explicit log chain for a single recorded build switch."""
+    empty=(0,0,None)
+    chain=settings.value('recordingLogs','')
+    if not chain:
+        return empty
+    settings.setValue('recordingLogs','')
+    settings.sync()
+    if not isinstance(chain,str):
+        return empty
+    names=chain.split('|')
+    if (names!=sorted(set(names)) or len(names)>96
+            or any(not re.fullmatch(r'[0-9]{8}-[0-9]{6}-[0-9]{6}\.log',n) for n in names)):
+        return empty
+    wins=defeats=0
+    started=None
+    try:
+        if not 0<=time.time()-(LOGDIR/names[-1]).stat().st_mtime<=1800:
+            return empty
+        for name in names:
+            routes=0
+            with (LOGDIR/name).open(encoding='utf-8-sig') as log:
+                for line in log:
+                    parts=line.rstrip().split('  ',2)
+                    if len(parts)!=3:
+                        continue
+                    clock,tag,text=parts
+                    if tag=='路线' and text.startswith('开始 · '):
+                        routes+=1
+                        if routes!=1 or text!='开始 · '+GOALS[mode]:
+                            return empty
+                        if started is None:
+                            started=int(datetime.strptime(name[:8]+clock,'%Y%m%d%H:%M:%S').timestamp()*1000)
+                    elif routes and text.isdigit():
+                        # Values are cumulative, each result is emitted once.
+                        wins+=tag=='胜场'
+                        defeats+=tag=='负场'
+            if not routes:
+                return empty
+    except (OSError,ValueError,OverflowError):
+        return empty
+    return wins,defeats,started
 
 
 class LocalPage(QWebEnginePage):
@@ -296,9 +341,13 @@ class Engine(QObject):
             if self.panel is None:
                 self.panel=LivePanel(self.win,self.settings)
                 self.panel.bridge.guide.connect(self.toggle_guide)
-            self.panel.begin(mode)
+            self.win_offset,self.defeat_offset,started=recording_record(self.settings,mode)
+            self.panel.begin(mode,started)
+            if started is not None:
+                self.panel.bridge.post(logs=[dict(tag='胜场',text=str(self.win_offset)),
+                                             dict(tag='负场',text=str(self.defeat_offset))])
             hint='打开专用浏览器，等待手动开局' if mode=='table' else '打开专用浏览器并核对游戏进度'
-            self.state.update(mode='running',wins=0,defeats=0,phase='正在启动',hint=hint)
+            self.state.update(mode='running',wins=self.win_offset,defeats=self.defeat_offset,phase='正在启动',hint=hint)
             self.note('路线','开始 · '+GOALS[mode],'game')
         else:
             self.verified=False
@@ -393,6 +442,8 @@ class Engine(QObject):
             return
         if tag not in GAME|{'阶段','提示','异常'}:
             return
+        if tag=='进度' and (self.win_offset or self.defeat_offset):
+            text=re.sub(r'本次第 (\d+) 局',lambda m:f'本次第 {int(m[1])+self.win_offset+self.defeat_offset} 局',text)
         if tag in ('胜场','负场') and text.isdigit():
             text=str((self.win_offset if tag=='胜场' else self.defeat_offset)+int(text))
             self.crashes=0
