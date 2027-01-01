@@ -4,26 +4,27 @@ import re
 import time
 
 from . import sense
-from .travel import NavigationMiss, Paused, _QuestMotion, approach, shot, turn, walk
+from .travel import NavigationMiss, Paused, _QuestMotion, approach, shot, turn, walk, converse, station_dialogue
 
 _HOSTAGE=(13267,-5008)
 _TABLE=(13270,-4999)
 _NAME='沉默的男人'
+_BEACON=(13419,-5209)
 
 
 def from_plateau(t,f):
-    """A newly occupied table can drop its tracker at the 257 m beacon."""
+    """Approach by horizontal distance, even if the ambush hides the tracker."""
     from . import flight
     if position(t,f) or flight.mode(f)!='ready' or sense.confirm(t,f):
         return False
     here=sense.ground_xy(t,f)
-    beacon=(13419,-5209)
-    if here and math.dist(here,beacon)>38:
+    if here and math.dist(here,_BEACON)>38:
         return False
-    t.info_set('阶段','加油站 · 标记中断，升空核对高原信标')
-    t.send_key(flight._keys(t)[1],down_time=.13,after_sleep=1.35)
+    if flight.mode(flight._controlled(t))!='ready':
+        return False
+    t.info_set('阶段','加油站 · 升空核对高原信标')
     try:
-        if not flight._piloting(t,flight._settled(t,'pilot')):
+        if not flight._piloting(t,flight._mount(t,recover=True)):
             return False
         # Grass can obscure the coordinate strip at ground level. Do not
         # move horizontally until two independent frames confirm the spawn.
@@ -47,7 +48,7 @@ def from_plateau(t,f):
             misses=0
             distance=math.dist(xy,_HOSTAGE)
             if previous is None:
-                if math.dist(xy,beacon)>38:
+                if math.dist(xy,_BEACON)>38:
                     return False
                 t.sleep(.25)
                 fresh=flight._controlled(t)
@@ -231,6 +232,12 @@ def rescue(t,f):
             continue
         if not sense.hud(f):
             quiet=missed_bars=0
+            if station_dialogue(t,f):
+                t.info_set('阶段','加油站 · 已清敌，核对兰德里的对话')
+                converse(t,'兰德里',after=True)
+                engaged=True
+                previous=None
+                continue
             if sense.dialogue_icons(f) or dialog.find_skip():
                 line=sense.text(t,f,(.28,.692,.72,.815))
                 if '兰德里' in line or '无法者' in line or talked and '漂泊者' in line:

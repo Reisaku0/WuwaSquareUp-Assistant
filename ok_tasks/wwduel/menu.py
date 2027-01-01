@@ -4,7 +4,7 @@ import time
 from . import sense as see
 from .rivals import ROSTER, PAGES
 from .plan import entry, route
-from .travel import Paused, shot, terminal, approach, converse, activity_icon, restore_focus
+from .travel import Paused, shot, terminal, approach, converse, activity_icon, restore_focus, station_dialogue
 from .records import trace
 
 
@@ -76,6 +76,21 @@ def _open(t, want_map):
     reopened=False
     while time.monotonic()<end and actions<10:
         f=shot(t)
+        # A reconnect may restore the last "already closer" modal before
+        # the map. Do not accept a destination from a previous run.
+        if (want_map and not opens and actions<2 and getattr(t,'_guard_entry',False)
+                and see.confirm(t,f)=='travel'):
+            t.sleep(.21)
+            fresh=shot(t)
+            if see.confirm(t,fresh)!='travel':
+                continue
+            cancel=button(t,fresh,(.24,.58,.45,.69),'取消')
+            if not cancel:
+                raise Paused('传送提示未核实取消按钮，未操作')
+            t.info_set('阶段','取消上次未完成的快速旅行，重新核对对手')
+            t.click(*cancel.center(),down_time=.15,after_sleep=1.1)
+            actions+=1
+            continue
         _check_popup(t,f)
         if not actions and not opens and time.monotonic()<loading:
             end=time.monotonic()+33
@@ -131,6 +146,12 @@ def _open(t, want_map):
                 opens+=1
             else:
                 t.sleep(.38)
+            continue
+        if (want_map and not actions and not opens and getattr(t,'_guard_entry',False)
+                and station_dialogue(t,f)):
+            t.info_set('阶段','加油站 · 接续救援后的对话')
+            converse(t,'兰德里',after=True)
+            end=time.monotonic()+33
             continue
         label=see.text(t,f,(.008,.02,.28,.099))
         if not daily_checked and not (actions or opens) and _daily_card(t,f):
@@ -287,7 +308,8 @@ def _stable(t, view, frame, selected=''):
     levels=[]
     observed={}
     conflict=set()
-    for sample in range(4):
+    # Let a missed icon settle on this tab, without rescanning six good tabs.
+    for sample in range(4 if selected else 6):
         if sample:
             t.sleep(.2)
             frame=shot(t)
@@ -331,13 +353,13 @@ def _stable(t, view, frame, selected=''):
     return view,frame,levels,accepted
 
 
-def snapshot(t):
-    """Return all 64 states. A missed page never turns into a completed task."""
+def snapshot(t, *, opening=False):
+    """Unvisited slots stay unknown. Explicit progress checks always scan all tabs."""
     states={k:'unknown' for r in ROSTER.values() for k in _slots(r)}
     view,f=open_map(t)
     levels=[]
-    # Visit the current page first so six changes are sufficient, even on resume.
-    for page in (view.page,*(i for i in PAGES if i!=view.page)):
+    first=1 if opening and view.level==1 else view.page
+    for page in (first,*(i for i in PAGES if i!=first)):
         try:
             if page!=view.page:
                 view,f=read_page(t,view,page)
@@ -350,6 +372,16 @@ def snapshot(t):
         levels.extend(observations)
         states.update(values)
         t.info_set(f'地图 {page}', '、'.join(view.read))
+        # All routes start at the first gate. A win changes rank, so the
+        # scheduler will require a fresh map before it can use any other tab.
+        if (opening and page==1 and len(levels)>=2 and set(levels)=={1}
+                and 'done' not in states.values()):
+            gate=PAGES[1][-1]
+            t.duel_level=1
+            state=values[gate.name,gate.normal]
+            t.info_set('地图识别',f'命运等级 1 · {gate.name}挑战赛'+
+                       ('已核实' if state=='open' else '待复核'))
+            return 1,states
     if len(set(levels))>1:
         # Do not mix observations from different progress snapshots.
         t.log_info('扫描期间命运等级读数冲突，整次结果待复核')
@@ -466,22 +498,40 @@ def _resume_nearby(t,name):
     return True
 
 
+def _occupied(t,name,f):
+    area=(.73,.885,.994,.986)
+    note=see.text(t,f,area,target_height=1440)
+    if '任务占用' not in note:
+        return False
+    t.sleep(.32)
+    second=shot(t)
+    m=see.read_map(t,second)
+    again=see.text(t,second,area,target_height=1440)
+    if not m or m.detail!=name or '任务占用' not in again:
+        return False
+    if name=='沉默的男人' and '打劫劫持' in note and '打劫劫持' in again:
+        from . import station
+        if station.rescue(t,_return_to_world(t)):
+            return True
+    raise Occupied(f'{name} · {note}')
+
+
+def check_ambush(t):
+    """Verify a lost station marker locally, before the scheduler leaves."""
+    name='沉默的男人'
+    t.info_set('阶段','加油站 · 追踪中断，原地核对救援任务')
+    f=_target(t,name,'简单',False)
+    if f is not None and not button(t,f,(.68,.87,.98,.966),'前往') and _occupied(t,name,f):
+        return True
+    _return_to_world(t)
+    return False
+
+
 def travel(t, name, f):
     go=button(t,f,(.68,.87,.98,.966),'前往')
     if not go:
-        area=(.73,.885,.994,.986)
-        note=see.text(t,f,area,target_height=1440)
-        if '任务占用' in note:
-            t.sleep(.32)
-            second=shot(t)
-            m=see.read_map(t,second)
-            again=see.text(t,second,area,target_height=1440)
-            if m and m.detail==name and '任务占用' in again:
-                if name=='沉默的男人' and '打劫劫持' in note and '打劫劫持' in again:
-                    from . import station
-                    if station.rescue(t,_return_to_world(t)):
-                        return
-                raise Occupied(f'{name} · {note}')
+        if _occupied(t,name,f):
+            return
         raise Paused(f'{name} 的前往按钮不可用')
     t.click(*go.center(),down_time=.13,after_sleep=.94)
     end=time.monotonic()+65
@@ -489,20 +539,26 @@ def travel(t, name, f):
     arrived=None
     retries=0
     clicks=0
+    near_clicks=0
     while time.monotonic()<end:
         f=shot(t)
         popup=see.confirm(t,f)
         if not see.hud(f):
             arrived=None
         if popup=='travel':
-            if clicks>=2:
+            # Regular travel and "already closer" can appear in succession.
+            # Only an unchanged dialog counts towards that dialog's limit.
+            closer='位置更接近' in see.text(t,f,(.25,.397,.755,.549))
+            if (near_clicks if closer else clicks)>=3:
                 raise Paused('快速旅行未生效，未继续确认')
-            clicks+=1
-            if (clicks==1 and getattr(t,'_local_target',None)!=name
+            if closer:
+                near_clicks+=1
+            else:
+                clicks+=1
+            if (closer and near_clicks==1 and getattr(t,'_local_target',None)!=name
                     and not getattr(t,'_walk_attempts',{}).get(name)
                     and getattr(t,'_failed_climb',None)!=name
-                    and name not in ('塞维尼','安布罗司')
-                    and '位置更接近' in see.text(t,f,(.25,.397,.755,.549))):
+                    and name not in ('塞维尼','安布罗司','芙蕾雅','威吉老爹')):
                 cancel=button(t,f,(.24,.58,.45,.69),'取消')
                 if cancel:
                     t._local_target=name
@@ -515,9 +571,19 @@ def travel(t, name, f):
                             t.click(*same.center(),down_time=.14,after_sleep=1.2)
                     _resume_nearby(t,name)
                     return
-            if clicks==1 and see.once(t,f) and see.confirm(t,shot(t))!='travel':
-                raise Paused('勾选后传送提示发生变化')
-            t.click(.655,.629,down_time=.09,after_sleep=1.55)
+            attempt=near_clicks if closer else clicks
+            if attempt==1:
+                see.once(t,f)
+            fresh=shot(t)
+            if see.confirm(t,fresh)!='travel' or closer!=('位置更接近' in see.text(t,fresh,(.25,.397,.755,.549))):
+                continue
+            area=(.555,.57,.767,.693)
+            confirm=button(t,fresh,area,'确认') or button(t,fresh,area,'确定')
+            if not confirm:
+                raise Paused('快速旅行确认按钮未核实')
+            if closer and attempt==1:
+                t.info_set('阶段',f'{name} · 已核实二次传送提示，使用信标路线')
+            t.click(*confirm.center(),down_time=.16,after_sleep=1.7)
         elif popup:
             raise Paused('出现非传送确认，未点击')
         elif see.hud(f):
@@ -539,7 +605,7 @@ def travel(t, name, f):
             outside_bar(t,f,name)
             approach(t,name,from_beacon=True)
             return
-        elif not clicks and retries<2 and time.monotonic()>=recheck:
+        elif not (clicks or near_clicks) and retries<2 and time.monotonic()>=recheck:
             # A dropped cloud click can leave the selected map unchanged.
             # Never repeat a confirmation or click through a loading screen.
             again=button(t,f,(.68,.87,.98,.966),'前往')

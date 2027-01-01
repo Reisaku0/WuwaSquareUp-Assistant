@@ -258,6 +258,23 @@ def active_page(f):
 def row_center(i):
     return .2827+.0822*i
 
+# Sample 24 rays across the rim of the 22 px status badge at 1080p.
+_angles=np.arange(24)*np.pi/12
+_rim=tuple(np.rint(13.5+np.arange(8,14)[:,None]*axis(_angles)).astype(int)
+           for axis in (np.sin,np.cos))
+
+
+def _empty_ring(f,x,y):
+    """A sharpened ring can have as many bright pixels as the padlock."""
+    area=crop(f,(x-.0075,y-.0133,x+.0075,y+.0133))
+    gray=cv2.resize(cv2.cvtColor(area,cv2.COLOR_BGR2GRAY),(28,28))
+    center=gray[10:18,10:18]
+    if center.std()>17:
+        return False
+    peaks=gray[_rim].max(axis=0)
+    return np.count_nonzero(peaks>np.median(center)+24)>=21
+
+
 def stamp(f,row,slot=0):
     """Require a small, localised badge. Blank or ambiguous crops are not open."""
     if f is None or row not in range(8) or slot not in (0,1):
@@ -274,6 +291,8 @@ def stamp(f,row,slot=0):
         return 'done'
     if green.mean()>.055:
         return 'unknown'
+    if _empty_ring(f,x,y):
+        return 'open'
     # A selected row has a white background. A lock also has a dark centre.
     white=np.mean(np.minimum(np.minimum(b,g),r)>208)
     dark=np.mean(np.maximum(np.maximum(b,g),r)<135)
@@ -323,9 +342,19 @@ def read_map(t,f):
     matched={v:n for n,v in names.items() if v and n<len(PAGES[p]) and v==PAGES[p][n].name}
     if len(matched)<2:
         return None
+    # The red strip behind a gatekeeper's name can merge its text with the
+    # stamps in the list OCR. Retry that line alone, never infer it by position.
+    gate=PAGES[p][-1]
+    if gate.name not in matched:
+        y=row_center(gate.row)
+        line=text(t,f,(.144,y-.034,.27,y+.002),target_height=1944)
+        if match_name(line)==gate.name:
+            matched[gate.name]=gate.row
     rank=text(t,f,(.115,.096,.272,.163))
     m=re.search(r'命运等级([1-8])(?!\d)',rank)
     if not m and not title(text(t,f,(.008,.02,.266,.097))) and len(matched)<3:
         return None
     name=match_name(text(t,f,(.681,.14,.971,.195)))
+    if not name and gate.name in matched:
+        name=match_name(text(t,f,(.681,.14,.971,.195),target_height=1620))
     return MapView(p,matched,name,int(m.group(1)) if m else 0)

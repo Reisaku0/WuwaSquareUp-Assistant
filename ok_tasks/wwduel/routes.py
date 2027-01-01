@@ -2,6 +2,7 @@
 from collections import Counter
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import combinations
 import json
 import math
 from pathlib import Path
@@ -20,6 +21,9 @@ EXTRA_ORDER = (('热心的机械师','简单'), ('塞维尼','困难'), ('米米
 EXTRA = frozenset(EXTRA_ORDER)
 FINAL = BOSSES[-1]
 WIN_LIMIT = 96
+# One verified opening and exit, matching simulator/progression.py. The
+# expected seconds on each Step already include re-entry after a defeat.
+OPENING_SECONDS = 60
 MAP_KEYS = frozenset((r.name, mode) for r in ROSTER.values()
                      for mode in ((r.normal, '困难') if r.hard else (r.normal,)))
 FIRSTS = frozenset((r.name,r.normal) for r in ROSTER.values())
@@ -279,11 +283,85 @@ def _need_extra(view,stash,target):
     return target in available[:max(0,shortfall)]
 
 
+def _map_finish(goal,view,stash,lib):
+    """A hard first clear gives two stamps, but only one win towards 60."""
+    path=lib.plans['all'] if goal==ALL else lib.plans['clear']
+    optional=set()
+    if goal==ALL:
+        # One fight per outstanding table plus one per missing final emblem.
+        # Keep only the cheapest of the trained same-table double fights.
+        tables={n for n,_ in MAP_KEYS-view.done if n!=FINAL}
+        need=max(0,60-stash.wins-len(tables)-(6-len(stash.badges)))
+        pairs=[s for s in path if s.rank==7 and s.mode=='简单' and
+               s.target in view.opened and (s.name,'困难') in view.opened]
+        optional={s.name for s in sorted(pairs,key=lambda s:(s.seconds,-s.lower))[:need]}
+    return tuple(s for s in path if s.mode!='简单' or (s.name,'困难') not in view.opened
+                 or s.name in optional)
+
+
+def _curio_finish(view,stash,lib,bag):
+    """Compare the remaining cost of 30 curios with the last boss emblem."""
+    path=lib.plans['fast']
+    if (stash.curios is None or stash.curios>=30 or stash.dice is None
+            or len(stash.badges)>=6 or maxed(stash)):
+        return path
+    # Project only required first wins and the second turquoise die. Never
+    # count an optional drop twice when a user already won its hard tier.
+    required=[s for s in path if not s.emblem and s.target not in EXTRA and s.target not in view.done]
+    if any(s.target not in view.opened for s in required):
+        return path
+    done=set(view.done)
+    for s in required:
+        cover(done,s.target)
+    future=inventory(done,lib.loot)
+    missing=30-stash.curios-len((future.keys()-bag.keys()).intersection(CURIOS))
+    if missing<=0 or stash.dice+sum(future[x]-bag[x] for x in LIMITS)<45:
+        return path
+    # Each eligible hard tier has a distinct new curio. Replace its easy
+    # fight if still pending. Otherwise charge the full cost of the rematch.
+    pending={s.name:s for s in required}
+    choices=[]
+    for hard in lib.plans['clear']:
+        if hard.mode!='困难' or hard.target not in view.opened or not can_wear(hard,bag):
+            continue
+        if not (set(lib.loot[hard.target]).intersection(CURIOS)-future.keys()):
+            continue
+        old=pending.get(hard.name)
+        choices.append((hard.seconds-(old.seconds if old else 0),
+                        hard.lower/(old.lower if old else 1),hard))
+    if len(choices)<missing:
+        return path
+    saved=next(s for s in reversed(path) if s.emblem and s.emblem not in stash.badges)
+    # The ten collectible drops give at most 252 combinations.
+    best=saved.seconds+OPENING_SECONDS
+    chosen=()
+    for picks in combinations(choices,missing):
+        extra=sum(s.name not in pending for _,_,s in picks)
+        wins=stash.wins+len(required)+extra+5-len(stash.badges)
+        cost=sum(sec for sec,_,_ in picks)+OPENING_SECONDS*extra
+        if wins<51 or cost>=best or math.prod(rate for _,rate,_ in picks)<saved.lower:
+            continue
+        best=cost
+        chosen=tuple(s for _,_,s in picks)
+    # A confirmed hard win removes both tiers. Keep the easy option behind
+    # it so a blocked optional hard tier cannot strand a required first win.
+    return chosen+path
+
+
 def ordinary(goal,view,stash,*,six=True):
     """Return only visible eligible opponents with already attainable rewards."""
     lib=library()
     bag=inventory(view.done,lib.loot)
     path=lib.plans[scenario(goal,six)]
+    if goal==FAST and maxed(stash):
+        path=lib.plans['fast']
+    elif view.level>=7 and can_wear(lib.fills['full'],bag):
+        counts=(stash is not None and stash.wins is not None and stash.wins_exact
+                and stash.badges is not None)
+        if goal==CLEAR or (goal==ALL and counts):
+            path=_map_finish(goal,view,stash,lib)
+        elif goal==FAST and six and counts:
+            path=_curio_finish(view,stash,lib,bag)
     short=len(set(bag).intersection(CURIOS))<lib.ranks[view.level-1]['slots']
     deferred=[]
     for step in path:
@@ -291,10 +369,12 @@ def ordinary(goal,view,stash,*,six=True):
             continue
         if step.mode=='挑战赛' and (view.level>len(BOSSES) or step.name!=BOSSES[view.level-1]):
             continue
-        if goal==FAST and maxed(stash) and (step.name,'简单') in view.done:
-            continue
-        if goal==FAST and six and step.target in EXTRA and not _need_extra(view,stash,step.target):
-            continue
+        if goal==FAST:
+            if maxed(stash):
+                if step.mode=='困难' and (step.name,'简单') in (view.done|view.opened):
+                    continue
+            elif six and step.target in EXTRA and not _need_extra(view,stash,step.target):
+                continue
         if short and not any(n in CURIOS and not bag[n] for n in lib.loot[step.target]):
             continue
         if not can_wear(step,bag) and step.rank==view.level and not short:
@@ -347,7 +427,8 @@ def remaining(goal,view,stash,*,six=True):
               and filler.target in view.done and can_wear(filler,bag))
     if can_fill and goal!=ALL and stash.points is not None and 0<stash.points<30000:
         n=math.ceil((30000-stash.points)/300)*3-stash.wins%3
-        if n+stash.wins<=60 and (not planned or n*filler.seconds < planned[0].seconds):
+        if n+stash.wins<=60 and (not planned or
+                n*(filler.seconds+OPENING_SECONDS) < planned[0].seconds+OPENING_SECONDS):
             return [filler]
     if goal==FAST and len(known)>=4 and stash.curios is not None and stash.curios<30:
         # A missing sixth emblem (e.g. no empty preset) can sometimes be

@@ -173,6 +173,14 @@ def speaker_name(t,f):
     return names[0] if len(names)==1 else None
 
 
+def station_dialogue(t,f):
+    # This exact post-ambush dialogue can still be open on a cloud reconnect.
+    if not see.dialogue_icons(f) or see.text(t,f,(.27,.695,.75,.816),target_height=1440)!='兰德里':
+        return False
+    line=see.text(t,f,(.16,.806,.85,.897),target_height=1440)
+    return '这下有救了' in line and '无法者打跑了' in line
+
+
 def converse(t, name, after=False):
     end=time.monotonic()+(65 if after else 35)
     last_skip=0
@@ -227,6 +235,17 @@ def converse(t, name, after=False):
             skip=SkipBaseTask.find_skip(t)
         if skip or see.dialogue_icons(f):
             speaker=speaker_name(t,f)
+            if name=='兰德里' and station_dialogue(t,f):
+                speaker=name
+                if (last_skip and time.monotonic()-last_skip>2 and taps<2 and
+                        any(b.name.strip().upper()=='F' and .59<b.center()[0]/t.width<.62
+                            and .625<b.center()[1]/t.height<.664
+                            for b in see.boxes(t,f,(.57,.32,.943,.734),target_height=1440))):
+                    taps+=1
+                    t.info_set('阶段','加油站 · 继续兰德里的救援对白')
+                    t.click(.69,.645,down_time=.1,after_sleep=.92)
+                    last_skip=0
+                    continue
             if speaker and name and speaker!=name:
                 raise Paused(f'对话对象是{speaker}，与目标{name}不同')
             if speaker or (name and not after and
@@ -237,6 +256,8 @@ def converse(t, name, after=False):
                     t.info_set('对话',f'OK-WW 跳过 {name}')
                     t.click(*skip.center(),down_time=.08,after_sleep=.34)
                 else:
+                    if name=='兰德里':
+                        t.info_set('阶段','加油站 · 跳过兰德里的救援对白')
                     t.click(.054,.06,down_time=.09,after_sleep=.55)
                 last_skip=time.monotonic()
                 continue
@@ -417,9 +438,26 @@ class _QuestMotion:
         self.t.info_set('阶段',f'重新识别{name}的位置')
 
 
+def _dylan_far(t,f,marker,distance):
+    """Only the distant beacon has a verified flight across the river."""
+    from . import flight
+    if (not marker or marker.edge or not distance or not 390<=distance<=410
+            or flight.mode(f)!='ready' or see.prompt(t,f)):
+        return False
+    t.sleep(.19)
+    fresh=shot(t)
+    if not see.hud(fresh) or see.confirm(t,fresh) or flight.mode(fresh)!='ready' or see.prompt(t,fresh):
+        return False
+    again=locate_marker(fresh)
+    if not again or again.edge or dist((marker.x,marker.y),(again.x,again.y))>t.width*.026:
+        return False
+    metres=see.metres(t,fresh,again)
+    return metres is not None and 390<=metres<=410 and abs(metres-distance)<=3
+
+
 def approach(t, name, *, timeout=165, from_beacon=False):
     """Use only a verified die target or the expected gold name. No blind movement."""
-    from . import hall
+    from . import flight,hall,station
     end=time.monotonic()+timeout
     blank=0
     last_distance=None
@@ -438,6 +476,9 @@ def approach(t, name, *, timeout=165, from_beacon=False):
     attempts[name]=attempt+1
     flanked=False
     porch=False
+    roof_y=None
+    roof_exit=False
+    pier_approach=pier_checked=False
     flown=missed_launch=False
     if getattr(t,'_walk_street',None)==name:
         # Already past the corner. Stay in the open lane down to the table.
@@ -455,7 +496,7 @@ def approach(t, name, *, timeout=165, from_beacon=False):
     cleared_cactus=False
     close_waited=False
     reacquired=at_table=False
-    guided=tried_coords=checked_table=False
+    guided=tried_coords=checked_table=checked_ambush=checked_entry=False
     seat_hop=False
     seat_position=None
     wall_side='a' if (attempt%2==1) != (name=='芙蕾雅') else 'd'
@@ -477,6 +518,13 @@ def approach(t, name, *, timeout=165, from_beacon=False):
         blank=0
         marker=locate_marker(f)
         recent=time.monotonic()<near_until
+        # The party portraits can cover the seated NPC after a direct
+        # landing. Keep both challenge-prompt checks and the name check
+        # in the opened detail, even when the tracker has disappeared.
+        if (not recent and name=='威吉老爹' and marker is None
+                and see.prompt(t,f) and flight.tower_table(t,f)):
+            recent=True
+            near_until=time.monotonic()+3
         if see.near_target(t,f,name,marker,tracked_close=recent):
             t.sleep(.15)
             fresh=shot(t)
@@ -487,6 +535,13 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                 attempts.pop(name,None)
                 t._failed_climb=None
                 return converse(t,name)
+            continue
+        # A combat suit can survive a transfer. Never use the character
+        # rotation (in particular E) until we have seen the foot toolbar.
+        if native and name=='沉默的男人' and flight._combat_suit(f):
+            flight.land(t)
+            if flight.mode(flight._settled(t,'ready'))!='ready':
+                _miss(t,'加油站 · 未确认已下铠，暂停角色战斗')
             continue
         if native and native.obstructed(f) and not see.prompt(t,f):
             if skirmishes>=2:
@@ -502,6 +557,46 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             near_until=0.
             close_waited=False
             continue
+        if (native and name=='沉默的男人' and from_beacon and marker and not (seen or flown)
+                and flight.mode(f)=='ready' and not see.prompt(t,f)):
+            # Only take the early launch at this known spawn. Waiting for
+            # the first distance to appear lets the patrol catch the suit.
+            here=see.ground_xy(t,f)
+            if here and dist(here,station._BEACON)<=10:
+                from_beacon=False
+                started=time.monotonic()
+                flown=station.from_plateau(t,f)
+                end+=time.monotonic()-started
+                progress=time.monotonic()
+                continue
+        if native and from_beacon and name in hall.ROOM and marker and not seen and not flown and attempt<2:
+            if hall.high_start(t,f) and not see.prompt(t,f):
+                # Do not dive toward an indoor die from the 142–159 m terrace.
+                # The close beacons and moves between tables stay on foot.
+                flown=True
+                started=time.monotonic()
+                flight.fly(t,name,f,attempt,hall_entry=True)
+                end+=time.monotonic()-started
+                progress=time.monotonic()
+                guided=tried_coords=False
+                continue
+        if ((guided or tried_coords) and not checked_entry and native and from_beacon
+                and name in hall.ROOM and not recent):
+            # A walk or glide can enter the court long after the initial probe.
+            # On the high spawn the first probe can be 28 m above the steps.
+            # The die may stay at the screen edge with no distance readout.
+            ranged=last_distance is not None and 9<=last_distance<=58
+            pos=hall._point(t,f) if ranged else None
+            if ((pos and pos[1]<=-2949 and pos[2]<=-569 and 12008<=pos[0]<=12052)
+                    or (flown and not ranged and hall.at_steps(t,f))):
+                checked_entry=True
+                guided=tried_coords=False
+        if (native and guided and name=='乔瓦娜' and not checked_table and marker
+                and last_distance is not None and last_distance<=12 and not native.on_wall(f)):
+            pos=hall._point(t,f)
+            if pos and -571<=pos[2]<=-569 and dist(pos[:2],hall.TABLES[name][:2])<=12:
+                checked_table=True
+                guided=tried_coords=False
         if not guided and native and name in hall.ROOM and (marker or not tried_coords):
             tried_coords=True
             guided=True
@@ -538,6 +633,18 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             tag=see.npc(t,f,name)
             prompted=see.prompt(t,f)
             close=recent or (last_distance is not None and last_distance<=10)
+            if (native and name=='沉默的男人' and (from_beacon or flown) and not checked_ambush and lost>=2
+                    and not tag and not prompted and
+                    (last_distance is not None and last_distance<=35 or station.position(t,f))):
+                from . import menu
+                checked_ambush=True
+                started=time.monotonic()
+                if menu.check_ambush(t):
+                    return
+                end+=time.monotonic()-started
+                progress=time.monotonic()
+                lost=0
+                continue
             # A hop over the seats can overshoot the table just as the
             # tracker vanishes. Recover on the same floor before a retransfer.
             if (native and name in hall.ROOM and close and lost>=7
@@ -549,7 +656,6 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                 continue
             if (name=='沉默的男人' and from_beacon and native and lost>=3 and
                     not (seen or flown or tag or prompted or close)):
-                from . import station
                 from_beacon=False
                 started=time.monotonic()
                 flown=station.from_plateau(t,f)
@@ -557,7 +663,25 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                 lost=0
                 progress=time.monotonic()
                 continue
-            if recent and lost==5 and approach_steps and not prompted and not tag:
+            if (pier_approach and recent and lost in (3,4) and not prompted and not tag
+                    and abs(last_x-.5)<.17 and not (native and native.on_wall(f))):
+                # The map pin ends beyond the chairs. From the road the F
+                # prompt appeared two steps earlier, at (11463,-2916).
+                xy=see.ground_xy(t,f)
+                if xy and dist(xy,(11463,-2916))<=5:
+                    pier_checked=True
+                    t.info_set('阶段','安布罗司 · 在海边桌旁复核挑战键')
+                    x0,y0=xy
+                    if y0>=-2914:
+                        walk(t,'s',min(.46,(y0+2916)/7))
+                    elif abs(x0-11463)>=2:
+                        walk(t,'d' if x0>11463 else 'a',min(.45,abs(x0-11463)/7))
+                    elif y0<=-2918:
+                        walk(t,'w',.22)
+                    else:
+                        t.sleep(.32)
+                    continue
+            if recent and lost==5 and approach_steps and not prompted and not tag and not pier_checked:
                 t.info_set('阶段',f'{name} · 退半步复核挑战键')
                 walk(t,'s',.36)
                 continue
@@ -616,6 +740,8 @@ def approach(t, name, *, timeout=165, from_beacon=False):
         distance=see.metres(t,f,marker)
         x,y=marker.x/t.width,marker.y/t.height
         below=below+1 if marker.edge and y>.66 else 0
+        reversed_edge=(marker.edge and edge_count and .32<=y<=.57 and abs(y-last_y)<.055
+                       and abs(x-last_x)>.50)
         last_x,last_y=x,y
         dx=x-.5
         if distance is not None and last_distance is not None and abs(distance-last_distance)>30:
@@ -657,7 +783,6 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             stagnant=stagnant+1 if last_distance is not None and distance>=last_distance-1 else 0
             last_distance=distance
         elapsed=time.monotonic()-progress
-        from . import flight
         palace=name=='精明的女士' and distance is not None and 32<=distance<=90
         # The darts wall is 5 m from the 67 m spawn. Launch before running
         # into it, and leave room to land in front of the bar canopy.
@@ -665,11 +790,14 @@ def approach(t, name, *, timeout=165, from_beacon=False):
         short=(not flown and native and darts and abs(dx)<.07 and y<.55 and flight.mode(f)!='pilot')
         # A blocked sidewalk is not a launch site. The shaded tables and
         # the short urban routes stay on foot even on the second attempt.
-        upper=(not flown and native and name=='芙蕾雅' and not recent
-               and (distance is None or distance>=145) and flight.city_beacon(t,f))
-        ground=(name in ('怀亚特','马仪','塞维尼','华宴侍者') or name in hall.ROOM
+        freya=not flown and native and name=='芙蕾雅' and not recent
+        terrace=(freya and (distance is None or 86<=distance<=98)
+                 and flight.terrace_beacon(t,f))
+        upper=terrace or (freya and (distance is None or distance>=145) and flight.city_beacon(t,f))
+        ground=(name in ('怀亚特','马仪','塞维尼','华宴侍者','安布罗司') or name in hall.ROOM
                 or name=='芙蕾雅' and not upper
-                or (name=='迪伦' and not attempt))
+                or (name=='迪伦' and not attempt and not (native and from_beacon and not flown
+                    and _dylan_far(t,f,marker,distance))))
         if ground and native and not flown and flight.mode(f)=='pilot':
             flight.land(t)
             flown=True
@@ -681,17 +809,61 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                 or (name=='耶格尔' and marker.edge and y>.60 and not recent))):
             flown=True
             started=time.monotonic()
-            result=flight.fly(t,name,f,attempt,short_hop=distance if short else None)
+            result=flight.fly(t,name,f,attempt,short_hop=distance if short else None,terrace=bool(terrace))
             if result=='unverified' and not missed_launch:
                 missed_launch=True
                 flown=False
+                if name=='耶格尔':
+                    restore_focus(t)
                 t.sleep(.45)
+            elif result=='unverified' and name=='耶格尔':
+                _miss(t,'耶格尔 · 起飞未确认，不穿越战斗区')
             end+=time.monotonic()-started
             progress=time.monotonic()
             unexpected_range=last_distance=best=None
             lost=stagnant=edge_count=wall_steps=0
             continue
         on_wall=native and native.on_wall(f)
+        if (native and name=='耶格尔' and from_beacon and distance is not None
+                and 162<=distance<=247):
+            xy=see.ground_xy(t,f)
+            if xy and 12108<=xy[0]<=12195 and -4330<=xy[1]<=-4260:
+                _miss(t,'耶格尔 · 仍在战斗区前，停止地面接近')
+        if (native and name=='贝拉克' and not flanked and not on_wall and not marker.edge
+                and distance is not None and 24<=distance<=31 and abs(dx)<.09
+                and not see.prompt(t,f)):
+            pos=hall._point(t,f)
+            if pos and dist(pos,(12032,-2952,-572))<=4:
+                # From the high terrace the direct bearing runs into a palm.
+                # The successful detour backed up, then went right to the stairs.
+                flanked=True
+                t.info_set('阶段','贝拉克 · 从花坛右侧上红毯台阶')
+                walk(t,'s',.35)
+                free=shot(t)
+                if (see.hud(free) and not see.confirm(t,free) and locate_marker(free)
+                        and not see.prompt(t,free) and not native.on_wall(free)):
+                    walk(t,'d',.74)
+                continue
+        if (name=='安布罗司' and not pier_approach and not marker.edge
+                and distance is not None and 6<=distance<=22 and abs(dx)<.12):
+            xy=see.ground_xy(t,f)
+            if xy and 11457<=xy[0]<=11469 and -2938<=xy[1]<=-2919:
+                pier_approach=True
+        # The first beacon faces a stack of crates on the upper deck. The die
+        # points below the railing, so walking straight at it hits the boxes.
+        if (name=='艾莉盖特' and not flanked and not on_wall and not recent
+                and y>.54 and abs(dx)<.07 and not see.prompt(t,f)):
+            deck=(53<=last_distance<=65 if last_distance is not None else
+                  from_beacon and marker.edge and below>=3 and y>.74 and not moving)
+            if deck:
+                flanked=True
+                t.info_set('阶段','艾莉盖特 · 沿木箱右侧穿过平台')
+                walk(t,'d',.62)
+                clear=shot(t)
+                if (see.hud(clear) and not see.confirm(t,clear) and not see.prompt(t,clear)
+                        and locate_marker(clear) and not (native and native.on_wall(clear))):
+                    walk(t,('w','lshift'),1.12,jump=True)
+                continue
         # The booth backs in the hall stop movement without showing a
         # climb icon. At 2 m the normal quest recovery (>3 m) never fires.
         if (native and not seat_hop and name in hall.ROOM and not marker.edge
@@ -758,10 +930,39 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                         and not see.prompt(t,fresh) and not (native and native.on_wall(fresh))):
                     walk(t,'w',.93,jump=True)
                 continue
-        if name=='塞维尼':
-            # The direct line crosses the parked car and a support column.
-            # The table is under the awning, so climbing or flying goes up
-            # a floor. Keep the original bearing until past the column.
+        if (name=='塞维尼' and not on_wall and marker.edge
+                and y>.70 and abs(dx)<.073 and not see.prompt(t,f)):
+            # On the upper approach the die points down, with no metre label.
+            # Follow the confirmed strip to the street side of the awning.
+            # Only actual displacement buys another turn with an offscreen die.
+            pos=see.ground_xy(t,f)
+            if (roof_exit and roof_y is not None and pos and 11338<=pos[0]<=11351
+                    and -3096<=pos[1]<=-3089):
+                # Across the lip the same down arrow now points behind us.
+                roof_y=None
+                flanked=True
+                turn(t,round((535 if dx>0 else -535)*t.width/1920),0)
+                continue
+            if (not roof_exit and pos and 11338<=pos[0]<=11351 and -3088<=pos[1]<=-3064
+                    and (roof_y is None or pos[1]<roof_y-1)):
+                roof_y=pos[1]
+                edge_count=stagnant=0
+                progress=time.monotonic()
+                if roof_y<=-3081:
+                    roof_exit=True
+                    t.info_set('阶段','塞维尼 · 从雨棚外沿落到街面')
+                    walk(t,'w',min(1.52,(roof_y+3091)/6.6))
+                    t.sleep(.65)
+                    near_until=time.monotonic()+8
+                    approach_steps+=1
+                else:
+                    t.info_set('阶段','塞维尼 · 沿屋顶越过矮墙')
+                    walk(t,'w',.88,jump=True)
+                continue
+        if name=='塞维尼' and not marker.edge and distance is not None and distance<=19:
+            # The street beacon starts at 16 m. From the lower beacon (41 m)
+            # the wall at 26–27 m is a climbable ledge, not the porch. Let
+            # the normal wall runner and distance checks handle that approach.
             if on_wall:
                 # A step up onto the porch briefly shows the vault icon.
                 # Wait for it to clear before treating it as a climb.
@@ -770,9 +971,22 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                 if (not see.hud(next_view) or see.confirm(t,next_view)
                         or not native.on_wall(next_view) or see.prompt(t,next_view)):
                     continue
+                if detours>=2 and elapsed>13:
+                    _miss(t,'廊下两次绕行未能靠近，返回街口换线')
+                detours+=1
                 t.send_key('x',down_time=.1,after_sleep=.52)
-                _miss(t,'碰到廊柱，返回街口走台阶')
-            if elapsed>13:
+                free=shot(t)
+                if (see.hud(free) and not see.confirm(t,free) and not see.prompt(t,free)
+                        and not native.on_wall(free) and locate_marker(free)):
+                    t.info_set('阶段','塞维尼 · 退半步从廊柱侧面上台阶')
+                    walk(t,'s',.30)
+                    free=shot(t)
+                    if (see.hud(free) and not see.confirm(t,free) and not see.prompt(t,free)
+                            and not native.on_wall(free) and locate_marker(free)):
+                        walk(t,'d' if detours%2 else 'a',.42)
+                        flanked,porch=True,False
+                continue
+            if elapsed>13 and not recent:
                 _miss(t,'未到达廊下牌桌，返回街口换线')
             if (not flanked and distance is not None and 13<=distance<=19
                     and not marker.edge and abs(dx)<.057 and .18<y<.62):
@@ -936,7 +1150,9 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                 continue
             pitch=180 if y>.60 else -182 if y<.32 else 0
             if abs(dx)>.078:
-                yaw=(1 if dx>0 else -1)*(568 if abs(dx)>.20 else 235)
+                # A full turn can throw a level arrow from one edge to the
+                # opposite edge. Reacquire with a smaller turn before walking.
+                yaw=(1 if dx>0 else -1)*(568 if abs(dx)>.20 and not reversed_edge else 235)
             else:
                 yaw=round(dx*1920*.86)
             turn(t,round(yaw*t.width/1920),round(pitch*t.height/1080))
@@ -969,6 +1185,7 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             continue
         if (not flanked and distance and abs(dx)<.045 and
                 ((name=='杰西卡' and 101<=distance<=122)
+                 or (name=='淘金客猎手' and from_beacon and 75<=distance<=86)
                  or (attempt and not ground and name!='杰西卡' and distance>54))):
             flanked=True
             side='d' if name=='杰西卡' or attempt%2 else 'a'
@@ -982,6 +1199,9 @@ def approach(t, name, *, timeout=165, from_beacon=False):
         if distance is not None and distance>=32 and abs(dx)<.043 and not marker.edge:
             walk(t,('w','lshift'),secs,jump=jump)
         else:
+            if name=='塞维尼' and not flanked and distance is not None and 19<distance<=31:
+                # Reacquire the 13–19 m landmark before crossing the car.
+                secs=min(secs,(distance-16)/7)
             if native and distance is not None and 5<=distance<=31 and secs>=.28:
                 stride_origin=see.ground_xy(t,f)
                 if (name=='怀亚特' and stride_origin and 11323<=stride_origin[0]<=11332

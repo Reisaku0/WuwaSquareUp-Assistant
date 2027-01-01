@@ -50,9 +50,11 @@ class DisplayChanged(Disconnected):
 
 
 VIEWPORT = {'width':1920, 'height':1080}
-# In the other renderer the WebRTC video stays hidden for the whole session.
-# Restrict canvas capture to the cloud SDK player, never a loading animation.
-PLAYER = 'video:visible, canvas#sr-canvas.gmsdk-video-player:visible'
+# The web client mounts different streaming providers in different containers.
+# Enhanced rendering can keep a decoder video under a canvas in the same player.
+GAME_ROOTS = '#game-video, #game-video-huoshan, #game-video-tencent'
+PLAYER = (f':is({GAME_ROOTS}) :is(video, canvas):visible, '
+          'video:visible, canvas#sr-canvas.gmsdk-video-player:visible')
 
 
 def driver_available():
@@ -220,7 +222,7 @@ def resume_stream(page,event,*,wait_login=False):
         check_cloud_notice(page)
         entry=page.get_by_text('进入游戏',exact=True).filter(visible=True)
         if login_prompt(page) or (wait_login and not launched and not entry.count()
-                and page.get_by_text('开始游戏',exact=True).first.is_visible() and not page.locator(PLAYER).count()):
+                and page.get_by_text('开始游戏',exact=True).first.is_visible() and not has_stream(page)):
             if not wait_login or launched:
                 raise Stopped('需要用户登录，未提交输入')
             if login_until is None:
@@ -241,7 +243,7 @@ def resume_stream(page,event,*,wait_login=False):
                         found.click(timeout=2400)
                         closed=True
                         break
-        elif page.locator(PLAYER).count()==1:
+        elif has_stream(page):
             return launched
         elif not launched and entry.count()==1:
             page.set_viewport_size(VIEWPORT)
@@ -342,6 +344,29 @@ class LaunchSettings(dict):
         super().__setitem__(key,value)
 
 
+# A window shortcut can deliver Alt-down to the game and Alt-up elsewhere.
+# Only remember the state of that modifier in this player, never system keys.
+_ORPHAN_ALT = """() => {
+    const id=Symbol.for('wwduel.alt');
+    if (!window[id]) {
+        const state=window[id]={down:false,blurred:false};
+        window.addEventListener('keydown', e=>{
+            if (e.key==='Alt' && !e.repeat) {
+                state.down=true;
+                state.blurred=false;
+                state.since=performance.now();
+            }
+        },true);
+        window.addEventListener('keyup',e=>{
+            if (e.key==='Alt') state.down=false;
+        },true);
+        window.addEventListener('blur',()=>{ if (state.down) state.blurred=true; });
+    }
+    const s=window[id];
+    return s.down && (s.blurred || performance.now()-s.since>350);
+}"""
+
+
 class Controls:
     keys = {'esc':'Escape', 'f1':'F1', 'alt':'Alt', 'space':'Space', 'lshift':'Shift',
             'shift':'Shift', 'ctrl':'Control', 'enter':'Enter', 'tab':'Tab'}
@@ -383,6 +408,12 @@ class Controls:
 
     def send_key_down(self,key):
         self.check()
+        if (key in ('w','a','s','d','space','ctrl','lshift','shift','alt','t')
+                and not self.held and self.p.evaluate(_ORPHAN_ALT) is True):
+            # A normal camera turn owns its Alt until send_key_up. Never
+            # interrupt a chord, grab foreground focus or touch another app.
+            self.p.keyboard.up('Alt')
+            self.check()
         self.held.add(key)
         self.p.keyboard.down(self.keys.get(key,key))
 
@@ -411,15 +442,15 @@ class Controls:
         # The cloud overlay can suspend all keyboard input after loss of focus.
         # Called only after repeated failed movement on a verified world screen.
         self.check()
+        self.release()
         self.p.bring_to_front()
         self.event.wait(.16)
         self.check()
         # An active tab may still have a control on the cloud toolbar focused.
         # Restore focus to the unique game surface without clicking an action.
-        video=self.p.locator(PLAYER)
-        if video.count()==1:
-            video.focus(timeout=1800)
-            self.check()
+        focused=stream_view(self.p,'focus')
+        self.check()
+        return focused=='focused'
 
     def scroll(self,x,y,count):
         self.move(x,y)
@@ -463,36 +494,65 @@ def watch_stop(event):
 
 # Match CSS input coordinates and the rendered video, not Windows display
 # resolution. An adaptive 720p or 900p stream is fine if it fills the viewport.
-VIDEO_LAYOUT="""(videos, size) => {
-    if (videos.length !== 1) return videos.length ? 'multiple' : 'missing';
+STREAM_VIEW="""(elements, {roots, size, action}) => {
+    // Playwright :visible includes zero-opacity and off-screen decoder layers.
+    const shown=elements.filter(el=>{
+        const r=el.getBoundingClientRect();
+        return r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight &&
+               el.checkVisibility({opacityProperty:true,visibilityProperty:true});
+    });
+    const container=el=>el.closest(roots);
+    const managed=shown.filter(container);
+    const candidates=managed.length ? managed : shown;
+    if (!candidates.length) return 'missing';
+    const full=candidates.filter(el=>{
+        const b=el.getBoundingClientRect();
+        return Math.abs(b.width-innerWidth)<=1 && Math.abs(b.height-innerHeight)<=1 &&
+               Math.abs(b.left)<=1 && Math.abs(b.top)<=1;
+    });
+    const pool=full.length ? full : candidates;
+    let v=pool[0];
+    if (pool.length>1) {
+        // Only combine one full-frame decoder and its enhanced display surface.
+        // Distinct players, two canvases, or two videos stay ambiguous.
+        if (full.length!==2 || !container(v) || container(v)!==container(full[1]) ||
+            v.tagName===full[1].tagName) return 'multiple';
+        v=full.find(el=>el.tagName==='CANVAS');
+    }
+    if (action==='probe') return 'present';
     if (innerWidth !== size.width || innerHeight !== size.height) return 'resize';
-    const v=videos[0], b=v.getBoundingClientRect(), canvas=v.tagName==='CANVAS';
+    const canvas=v.tagName==='CANVAS';
     const w=canvas?v.width:v.videoWidth, h=canvas?v.height:v.videoHeight;
     if (!w || !h || (!canvas && (v.readyState<2 || v.paused))) return 'waiting';
-    if (h<720 || Math.abs(w/h-innerWidth/innerHeight)>.015 ||
-        Math.abs(b.width-innerWidth)>1 || Math.abs(b.height-innerHeight)>1 ||
-        Math.abs(b.left)>1 || Math.abs(b.top)>1) return 'mismatch';
-    return canvas ? 'canvas' : 'video';
-}"""
-
-
-# Read the rendered video itself, as in OK-WW's browser capture backend.
-# Only use a fully visible, viewport-sized player. Browser overlays still
-# go through the regular page path, with input/status guards on both paths.
-VIDEO_FRAME="""v => {
-    const b=v.getBoundingClientRect(), w=innerWidth, h=innerHeight;
-    if(v.readyState<2 || v.paused || !v.videoWidth || !v.videoHeight ||
-       Math.abs(v.videoWidth/v.videoHeight-w/h)>.015 ||
-       Math.abs(b.width-w)>1 || Math.abs(b.height-h)>1 ||
-       Math.abs(b.left)>1 || Math.abs(b.top)>1 ||
-       document.querySelector('[aria-modal=true]:not([hidden])')) return null;
+    if (!full.length || h<720 || Math.abs(w/h-innerWidth/innerHeight)>.015) return 'mismatch';
+    if (action==='focus') {
+        // A plain canvas/video silently ignores focus(). On a stalled
+        // stream this left subsequent T and movement events on a button.
+        if (document.activeElement!==v && !v.hasAttribute('tabindex')) v.tabIndex=-1;
+        v.focus({preventScroll:true});
+        return document.activeElement===v && document.hasFocus() ? 'focused' : 'unfocused';
+    }
+    if (action!=='capture' || canvas) return canvas ? 'canvas' : 'video';
+    if (document.querySelector('[aria-modal=true]:not([hidden])')) return null;
     const c=document.createElement('canvas');
-    c.width=w; c.height=h;
+    c.width=innerWidth; c.height=innerHeight;
     try {
-        c.getContext('2d',{alpha:false}).drawImage(v,0,0,w,h);
+        c.getContext('2d',{alpha:false}).drawImage(v,0,0,c.width,c.height);
         return c.toDataURL('image/jpeg',.97).split(',')[1];
     } catch(e) { return null; }
 }"""
+
+
+def stream_view(page,action='layout'):
+    result=page.locator(PLAYER).evaluate_all(STREAM_VIEW,dict(roots=GAME_ROOTS,size=VIEWPORT,action=action))
+    if action=='capture' and result in ('multiple','missing','resize','waiting','mismatch','canvas'):
+        raise DisplayChanged('云端画面布局变化，已取消旧坐标操作')
+    return result
+
+
+def has_stream(page):
+    # Detection is separate from the strict layout check before accepting input.
+    return stream_view(page,'probe')!='missing'
 
 
 class Session:
@@ -572,7 +632,7 @@ class Session:
         self.check_enabled()
         if login_prompt(self.p):
             raise Stopped('页面需要用户输入，已停止操作')
-        status=self.p.locator(PLAYER).evaluate_all(VIDEO_LAYOUT,VIEWPORT)
+        status=stream_view(self.p)
         if status=='multiple':
             raise Stopped('云游戏画面不唯一，未接管')
         return status
@@ -598,7 +658,7 @@ class Session:
         import base64
         encoded=None
         if self.renderer=='video':
-            encoded=self.p.locator('video:visible').evaluate(VIDEO_FRAME,timeout=2500)
+            encoded=stream_view(self.p,'capture')
         if encoded:
             capture=base64.b64decode(encoded,validate=True)
         else:
@@ -848,6 +908,10 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
             if not table and key=='阶段' and value==GOALS[goal]+' · 已核实完成和领取':
                 self.receipt=True
             if progress.automatic:
+                if key=='进度':
+                    # A new local Journey may follow a navigation retry
+                    # without starting a new recording or losing matches.
+                    value=re.sub(r'本次第 (\d+) 局',f'本次第 {progress.used+1} 局',value)
                 if key in ('胜场','负场','复盘') or key=='阶段' and value=='核对各页对手及难度':
                     progress.in_flight=False
                 if key=='胜场':
@@ -951,7 +1015,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
                 # lobby without a disconnect notice. Keep this tab and let
                 # resume_stream recheck the single free entry action. A
                 # closed window, F8 and a successful receipt never get here.
-                if (not page.locator(PLAYER).count() and not disconnect_notice(page)
+                if (not has_stream(page) and not disconnect_notice(page)
                         and page.locator('[aria-modal=true]:visible, [role=dialog]:visible').count()):
                     raise Stopped('云端出现其他确认框，未重新进入')
                 reconnects+=1

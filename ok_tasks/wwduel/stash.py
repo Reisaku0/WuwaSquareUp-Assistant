@@ -306,16 +306,16 @@ def _sidebar(task, view, target):
 
 def _scroll(task, page, count, *, retry=0):
     task.executor.check_enabled()
-    # The cloud canvas applies one raw wheel event as ~17 prize columns,
-    # independent of delta. Drag the level numbers or the task text instead.
-    if getattr(task.executor,'renderer',None)=='canvas':
+    # Drag along the level labels, clear of both the fixed preview and the
+    # item buttons. Only the end card matters, so a whole viewport is safe.
+    canvas=getattr(task.executor,'renderer',None)=='canvas'
+    if canvas or (page=='prizes' and not retry and hasattr(task.executor.interaction,'drag')):
         if page=='prizes':
             y=.55
-            length=.28 if not retry else .16
-            x=.42 if count>0 else .68
-            if retry:
-                x=.34 if count>0 else .75
-            dx,dy=(length if count>0 else -length),0.
+            x,end=((.82,.23),(.68,.40),(.75,.59))[retry]
+            if count>0:
+                x,end=end,x
+            dx,dy=end-x,0.
         else:
             x,y=.56,(.32 if count>0 else .72)
             dx,dy=0.,(.39 if count>0 else -.31)
@@ -326,8 +326,7 @@ def _scroll(task, page, count, *, retry=0):
     # In the cloud client one wheel event moves the task list by only
     # ~2.4% of screen height, even with a large delta. Keep adjacent reads
     # overlapping by more than one complete row.
-    # A prize wheel burst of 23 ticks advances about three cards, leaving
-    # neighbouring checked cards on screen even across wider reward tiers.
+    # A video stream can ignore a drag. Retry with wheel bursts there.
     ticks=(18 if count>0 else 13) if page=='tasks' else 23
     x,y=.54,(.56 if page=='tasks' else .69)
     if page=='prizes' and retry:
@@ -578,6 +577,9 @@ def _checked_tiers(task, frame):
             return set()
         ids.pop()
         cols.pop()
+    # A 29 followed only by the fixed 30 preview is not the last card.
+    if cols[-1] > .87:
+        return set()
     # Ignore a clipped first label only at the last page, where the left
     # edge can show the tail of "23" without either of its check marks.
     if len(ids) == len(cols)+1 and ids[0] in (3,23) and ids[1:] == list(range(24,31)):
@@ -588,53 +590,34 @@ def _checked_tiers(task, frame):
 
 
 def _reward_status(task, view, level):
-    """Verify both tracks in either mode. A receipt alone cannot prove every tier."""
-    if _claim_button(view):
-        return False, False
-    if level != 30:
-        return None, False
-    if any(v.name in _BATCH for v in view.words):
-        return None, False
-    if _one(view.words, _OK):
-        return True, False
+    """Free claims are cumulative. Confirm both rows on the actual final card."""
     from .records import trace
-    tiers = set()
-    last = False
-    for direction in (3, -3):
-        prior = None
-        retries = 0
-        for _ in range(16):
-            if _claim_button(view):
-                return False, False
-            trace(task,'frame',scene='rewards',image=view.frame)
-            ids = _checked_tiers(task, view.frame)
-            if view.previous is None:
-                return None,last
-            ids &= _checked_tiers(task,view.previous)
-            trace(task,'reward_check',tiers=sorted(ids),direction=direction,retry=retries)
-            if not ids or ids == prior:
-                # Only an observed endpoint warrants a change of direction.
-                # Preserve the double-checked tiers while recovering in place.
-                if retries >= 2:
-                    return None, last
-                retries += 1
-                view = _scroll(task, 'prizes', direction, retry=retries)
-                continue
-            retries = 0
-            before = len(tiers)
-            tiers.update(ids)
-            if len(tiers)>before:
-                task.info_set('阶段', f'核对秘藏奖励 · 双排已确认 {len(tiers)}/30 级')
-            last |= set(range(24,31)) <= tiers
-            if len(tiers) == 30:
-                return True, last
-            if (direction>0 and 1 in ids) or (direction<0 and 30 in ids):
-                break
-            prior = ids
-            view = _scroll(task, 'prizes', direction)
-        else:
-            return None, last
-    return None, last
+    prior = None
+    retries = 0
+    max_moves = 15
+    for advance in range(max_moves+1):
+        if view.page!='prizes' or view.previous is None:
+            break
+        if _claim_button(view):
+            return False, False
+        if level != 30 or any(v.name in _BATCH for v in view.words):
+            break
+        if _one(view.words, _OK):
+            return True, False
+        trace(task,'frame',scene='rewards',image=view.frame)
+        ids = _checked_tiers(task, view.frame) & _checked_tiers(task, view.previous)
+        trace(task,'reward_check',tiers=sorted(ids),direction=-3,retry=retries)
+        # The pinned preview can say "30" long before the last page.
+        # Require adjacent numbered, checked cards together in both frames.
+        if {29,30} <= ids:
+            task.info_set('阶段','核对秘藏奖励 · 已确认 30 级双排领取')
+            return True, True
+        retries = retries+1 if ids == prior else 0
+        if retries > 2 or advance == max_moves:
+            break
+        prior = ids
+        view = _scroll(task, 'prizes', -3, retry=retries)
+    return None, False
 
 
 def _listing(task):
@@ -745,6 +728,15 @@ def inspect(task, *, claim=False, rematch=None, normalize_tasks=False):
         trace(task,'frame',scene='rewards',image=confirm.frame)
     first = _prize_progress(task,view)
     second = _prize_progress(task,confirm)
+    if receipt:
+        # The tasks tab may still describe the level before the bulk claim.
+        # Resolve a delayed level animation here instead of reopening all tabs.
+        level = points = None
+        for _ in range(2):
+            if first == second and first[0] is not None:
+                break
+            confirm = _steady(task, ('prizes',))
+            first, second = second, _prize_progress(task,confirm)
     if first == second and first[0] is not None:
         if level is not None and first[0] != level:
             level = points = None

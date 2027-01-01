@@ -1,11 +1,13 @@
 """Short, marker-guided climbs on the unlocked Old Eden vehicle."""
+import re
 import time
+from math import atan2, hypot, pi
 import cv2
 import numpy as np
 
 from . import sense
 from .marker import locate_marker
-from .travel import Paused, shot, turn, walk, _miss
+from .travel import Paused, shot, turn, walk, _miss, restore_focus
 
 # White pixels in 16x16 key icons from 1080p play. No character or world images.
 _SCAN=0x0000000000000000034006701c18100c10041c1c063003600000000000000000
@@ -14,10 +16,17 @@ _EXIT=0x80008003c002e004b009c801c001c000000000000000000000000000000000
 _PILOT=0x00000038607b00f800f001b0013002a0038003c003800f006f07030000000000
 _GLIDE=0x5000f003f80260047e007e00730030e01870e07090e0e0c0c0000000000
 _KICK=0x380038803e00780098000800010002000a001e000000180010001000100
+_BATTLE_EXIT=0x0080008000e000e010e001d800d001c200820280034000000000010001000000
 
 
 def _gliding(f):
     return (_key(f,.795)^_GLIDE).bit_count()<=10 and (_key(f,.845)^_KICK).bit_count()<=10
+
+
+def _combat_suit(f):
+    # When attacked, T becomes the combat dismount and E is a charge.
+    # Require both shapes. A charge icon alone also occurs during flight.
+    return (_key(f,.795)^_BATTLE_EXIT).bit_count()<=8 and (_key(f,.845)^_KICK).bit_count()<=9
 
 
 def _key(f,x,threshold=183):
@@ -34,7 +43,8 @@ def mode(f):
     tool=_key(f,.795)
     # Between tall buildings both the T and E icons may change, even when
     # the player is hovering. Do not hand a suit over to the walking logic.
-    if (tool^_EXIT).bit_count()<=6 or (_key(f,.845)^_PILOT).bit_count()<=12 or _gliding(f):
+    if ((tool^_EXIT).bit_count()<=6 or (_key(f,.845)^_PILOT).bit_count()<=12
+            or _gliding(f) or _combat_suit(f)):
         return 'pilot'
     # The hotbar is translucent. Pale sandstone behind T can merge with the
     # suit's white silhouette. Keep the same shape test at higher contrasts.
@@ -218,6 +228,20 @@ def _settled(t,want):
     return _controlled(t)
 
 
+def _mount(t,*,recover=False):
+    """Retry a missed T only if the on-foot toolbar is still stable."""
+    t.send_key(_keys(t)[1],down_time=.13,after_sleep=1.35)
+    f=_settled(t,'pilot')
+    if recover and mode(f)=='ready' and not sense.prompt(t,f):
+        restore_focus(t)
+        f=_settled(t,'ready')
+        if mode(f)=='ready' and not sense.prompt(t,f):
+            t.info_set('阶段','载具未响应 · 已确认仍在步行，原地重试')
+            t.send_key(_keys(t)[1],down_time=.15,after_sleep=1.35)
+            f=_settled(t,'pilot')
+    return f
+
+
 def land(t):
     f=_controlled(t)
     if not _piloting(t,f):
@@ -225,11 +249,11 @@ def land(t):
     t.info_set('阶段','下降并收起隧铠')
     for attempt in range(2):
         if attempt:
-            focus=getattr(t.executor.interaction,'restore_game_input',None)
-            if focus:
-                focus()
+            # A second T sent to an inactive cloud surface has no effect.
+            # Use the same guarded in-world reactivation as F1 recovery.
+            restore_focus(t)
             f=_controlled(t)
-            if _piloting(t,f):
+            if _piloting(t,f) and (hovering(t,f) or _gliding(f)):
                 t.info_set('阶段','载具未能落地 · 后退脱离障碍再下降')
                 walk(t,('s','ctrl'),1.18)
                 f=_controlled(t)
@@ -247,14 +271,206 @@ def land(t):
         _miss(t,'未能复核载具已收起')
 
 
+def _tunnel_landing(t):
+    # The tunnel's blue lighting can briefly hide both suit icons. A
+    # negative pilot read is not permission to jump up the scaffolding.
+    seen=0
+    landed=False
+    for _ in range(12):
+        f=_controlled(t)
+        if mode(f)=='ready':
+            seen+=1
+            if seen==2:
+                return
+        else:
+            seen=0
+            if not landed and _piloting(t,f):
+                land(t)
+                landed=True
+        t.sleep(.19)
+    _miss(t,'雷迪欧 · 未确认已在公路下铠')
+
+
 def city_beacon(t,f):
     point=sense.ground_xy(t,f)
     return bool(point and abs(point[0]-12950)<=8 and abs(point[1]+5732)<=8)
 
 
-def _upper_block(t):
-    # From the lower beacon, the sloping road ends at a sheer facade.
-    # The die is on the upper terrace, approximately (12843,-5867,172).
+def terrace_beacon(t,f):
+    # The 92 m upper beacon has open sky before the first of three walls.
+    point=sense.ground_xy(t,f)
+    return bool(point and abs(point[0]-12867)<=4 and abs(point[1]+5776)<=4)
+
+
+def _bar_point(t,f):
+    # The full OCR detector can merge the height into the clock over water.
+    # On this confirmed beacon the comma can merge with the minus sign.
+    reader=getattr(t.executor,'reader',None)
+    if reader:
+        result=reader.ocr(sense.crop(f,(.019,.971,.119,.998)),det=False,cls=False)
+        if result and result[0]:
+            raw,conf=result[0][0]
+            m=re.fullmatch(r'\s*(128\d{2})[,，.:]?(-5[78]\d{2})[,，.:]?(\d{3})\s*',raw)
+            if m and conf>=.92 and 155<=int(m[3])<=255:
+                return tuple(map(int,m.groups()))
+            # A fully merged separator is only accepted at the exact
+            # confirmed spawn, before any horizontal translation.
+            m=re.fullmatch(r'\s*128675776[,，.:](\d{3})\s*',raw)
+            if m and conf>=.97 and 169<=int(m[1])<=235:
+                return 12867,-5776,int(m[1])
+    pos=sense.coordinates(t,f)
+    if pos and 12800<=pos[0]<=12899 and -5899<=pos[1]<=-5700 and 155<=pos[2]<=255:
+        return pos
+
+
+_DIRECTIONS=('w','wd','d','sd','s','sa','a','wa')
+_PORCH=(12830,-5847)
+
+
+def _bar_passage(t,heading):
+    """Follow the rail to the open passage left of the shutter, then turn in."""
+    if heading is None:
+        return
+    previous=None
+    key=stalls=blanks=0
+    for _ in range(13):
+        f=shot(t)
+        if not sense.hud(f) or sense.confirm(t,f) or sense.prompt(t,f) or mode(f)=='pilot':
+            return
+        point=_bar_point(t,f)
+        if not point or not (12822<=point[0]<=12843 and -5859<=point[1]<=-5835
+                             and 172<=point[2]<=177):
+            blanks+=1
+            if blanks>=4:
+                return
+            t.sleep(.25)
+            continue
+        x,y,_=point
+        # These two axes are parallel and perpendicular to the rail. The
+        # left lamp is at (12828,-5853), the closed shutter to the right.
+        along=x+y
+        depth=x-y
+        if depth>=18687 or depth<18672 or not 6970<=along<=7003:
+            return
+        if previous:
+            dx,dy=x-previous[0],y-previous[1]
+            moved=hypot(dx,dy)
+            if moved>7:
+                return
+            stalls=stalls+1 if moved<1.2 else 0
+            if stalls>=3:
+                return
+            if moved>=2.8:
+                heading=atan2(dy,dx)-key*pi/4
+        if not 6978<=along<=6984:
+            # Back clear of either doorpost before traversing the frontage.
+            if depth>=18680 and (along<=6977 or along>=6986):
+                dx,dy=-2,2
+            else:
+                dx,dy=12829-x,-5848-y
+            t.info_set('阶段','芙蕾雅 · 沿栏杆对准左侧通道')
+        else:
+            dx,dy=12835-x,-5854-y
+            t.info_set('阶段','芙蕾雅 · 从灯柱和木箱之间进门')
+        key=round((atan2(dy,dx)-heading)*4/pi)%8
+        previous=x,y
+        walk(t,_DIRECTIONS[key],max(.21,min(.50,hypot(dx,dy)/6.8)))
+
+
+def _bar_porch(t):
+    # Freya is INSIDE the bar, at ~174 m. The roof at 192 m and the
+    # tanks at 197 m are directly above her. Approach the front walk.
+    t.info_set('阶段','芙蕾雅 · 越过外墙，改从酒吧正门落地')
+    walk(t,('space',),3.45)
+    turn(t,0,round(.22*t.height))
+    previous=heading=None
+    key=climbs=idle=unreadable=0
+    target=_PORCH
+    for _ in range(31):
+        view=_controlled(t)
+        if not _piloting(t,view):
+            return
+        pos=_bar_point(t,view)
+        if (not pos or not 12808<=pos[0]<=12885 or not -5880<=pos[1]<=-5755
+                or previous and hypot(pos[0]-previous[0],pos[1]-previous[1])>57):
+            # Over the bright water a stationary camera can hide the strip
+            # indefinitely. Change only pitch, preserving the measured yaw.
+            unreadable+=1
+            if unreadable in (3,7,12):
+                turn(t,0,round((-.22 if unreadable==7 else .13)*t.height))
+            t.sleep(.16)
+            continue
+        unreadable=0
+        x,y,z=pos
+        if previous is None and hypot(x-12867,y+5776)>13:
+            t.sleep(.17)
+            continue
+        if z<199:
+            if climbs>=3:
+                _miss(t,'芙蕾雅 · 未能越过外墙，停止向墙面前进')
+            climbs+=1
+            if z<=175 or climbs==2:
+                restore_focus(t)
+            t.info_set('阶段','芙蕾雅 · 复核高度，升到墙顶上方')
+            walk(t,('space',),min(3.6,(215-z)/12.5))
+            continue
+        gap=hypot(x-target[0],y-target[1])
+        if gap<=1.6 and 18675<=x-y<=18679:
+            t.info_set('阶段','芙蕾雅 · 在正门外下降，核对楼层')
+            walk(t,('ctrl',),min(4,(z-172)/12.7))
+            ground=_controlled(t)
+            if not _piloting(t,ground):
+                return
+            point=_bar_point(t,ground)
+            if point and 180<=point[2]<=198 and target==_PORCH:
+                # A projecting canopy caught the descent. Move out from the
+                # wall rather than climbing toward the marker under the roof.
+                t.info_set('阶段','芙蕾雅 · 避开雨棚，向门前外沿移位')
+                target=(12829,-5846)
+                continue
+            land(t)
+            _bar_passage(t,heading)
+            return
+        if previous:
+            moved=hypot(x-previous[0],y-previous[1])
+            if moved<1:
+                idle+=1
+                if idle>2:
+                    _miss(t,'芙蕾雅 · 未确认水平位移')
+                restore_focus(t)
+            else:
+                idle=0
+                if heading is None or moved>=4:
+                    heading=atan2(y-previous[1],x-previous[0])-key*pi/4
+        if heading is None:
+            m=locate_marker(view)
+            if not m:
+                t.sleep(.18)
+                continue
+            dx=m.x/t.width-.5
+            if abs(dx)>.045:
+                shift=(.25 if dx>0 else -.25) if m.edge and abs(dx)>.16 else dx*.56
+                turn(t,round(shift*t.width),0)
+                continue
+            if m.edge:
+                turn(t,0,round((-.16 if m.y<t.height*.5 else .14)*t.height))
+                continue
+            duration=2.8
+        else:
+            key=round((atan2(target[1]-y,target[0]-x)-heading)*4/pi)%8
+            duration=min(1.65,max(.14,(gap-.45)/14))
+        previous=(x,y)
+        t.info_set('追踪',f'芙蕾雅 · 酒吧正门水平距离 {round(gap)} 米')
+        walk(t,_DIRECTIONS[key],duration)
+    _miss(t,'芙蕾雅 · 未复核正门位置，不向屋顶俯冲')
+
+
+def _upper_block(t,*,terrace=False):
+    if terrace:
+        _bar_porch(t)
+        return True
+    target=(12843,-5867)
+    buffer=14
     t.info_set('阶段','芙蕾雅 · 从楼下起飞，越过外墙到上层平台')
     walk(t,('space',),8.6)
     view=_controlled(t)
@@ -267,12 +483,12 @@ def _upper_block(t):
     for _ in range(16):
         view=_controlled(t)
         m=locate_marker(view)
-        if not m or not _piloting(t,view):
+        if not _piloting(t,view) or not m:
             break
         pos=sense.coordinates(t,view)
         if not pos or not 12800<=pos[0]<=12965 or not -5890<=pos[1]<=-5710:
             break
-        gap=((pos[0]-12843)**2+(pos[1]+5867)**2)**.5
+        gap=hypot(pos[0]-target[0],pos[1]-target[1])
         if gap<22 or pos[2]<180:
             break
         dx=m.x/t.width-.5
@@ -284,7 +500,83 @@ def _upper_block(t):
             turn(t,0,round(-.16*t.height))
         else:
             t.info_set('追踪',f'芙蕾雅 · 隧铠 {round(gap)} 米 · 水平距离')
-            walk(t,'w',min(4.2,max(.5,(gap-14)/12.5)))
+            walk(t,'w',min(4.2,max(.5,(gap-buffer)/12.5)))
+
+
+_TOWER_SEAT=(12033,-4104)
+
+
+def _tower_position(t,f):
+    """Only for the observed approach from the southern canyon."""
+    reader=getattr(t.executor,'reader',None)
+    if reader:
+        result=reader.ocr(sense.crop(f,(.019,.971,.119,.998)),det=False,cls=False)
+        if result and result[0]:
+            raw,confidence=result[0][0]
+            m=re.fullmatch(r'\s*(12[01]\d\d)[,，.:]?(-4[12]\d\d)[,，.:]?([23]\d\d)\s*',raw)
+            if m and confidence>=.91:
+                return tuple(map(int,m.groups()))
+    return sense.coordinates(t,f)
+
+
+def tower_table(t,f):
+    pos=_tower_position(t,f)
+    xy=pos[:2] if pos else sense.ground_xy(t,f)
+    return bool(xy and (not pos or 271<=pos[2]<=275)
+                and hypot(xy[0]-_TOWER_SEAT[0],xy[1]-_TOWER_SEAT[1])<=3)
+
+
+def _tower_deck(t,f):
+    # From the 274 m beacon the die points down before the parapet.
+    # The old 127 m beacon approaches from the opposite side of the tower.
+    origin=_tower_position(t,f)
+    if not origin or not (12034<=origin[0]<=12118 and -4205<=origin[1]<=-4121
+                          and 277<=origin[2]<=318):
+        return False
+    t.info_set('阶段','威吉老爹 · 从峡谷越过围栏，再落到塔顶座椅旁')
+    if origin[2]<286:
+        walk(t,('space',),.92)
+    previous=origin
+    key=stalls=missing=0
+    heading=None
+    walk(t,'w',1.07)
+    for _ in range(24):
+        view=_controlled(t)
+        if not _piloting(t,view):
+            return True
+        pos=_tower_position(t,view)
+        if (not pos or not 12014<=pos[0]<=12120 or not -4210<=pos[1]<=-4086
+                or not 270<=pos[2]<=322 or hypot(pos[0]-previous[0],pos[1]-previous[1])>44):
+            missing+=1
+            if missing in (2,5,9):
+                turn(t,0,round((-.25 if missing==5 else .14)*t.height))
+            if missing>=12:
+                return None
+            t.sleep(.18)
+            continue
+        missing=0
+        x,y,z=pos
+        gap=hypot(x-_TOWER_SEAT[0],y-_TOWER_SEAT[1])
+        if gap<=2.25:
+            return True
+        if z<282:
+            walk(t,('space',),1.03)
+            continue
+        moved=hypot(x-previous[0],y-previous[1])
+        if moved<1:
+            stalls+=1
+            if stalls>=3:
+                return None
+            restore_focus(t)
+        elif moved>=4 or heading is None:
+            heading=atan2(y-previous[1],x-previous[0])-key*pi/4
+            stalls=0
+        if heading is not None:
+            key=round((atan2(_TOWER_SEAT[1]-y,_TOWER_SEAT[0]-x)-heading)*4/pi)%8
+        previous=pos
+        t.info_set('追踪',f'威吉老爹 · 塔顶座椅水平距离 {round(gap)} 米')
+        walk(t,_DIRECTIONS[key],min(2.25 if heading is not None else .65,max(.18,(gap-.8)/13.6)))
+    return None
 
 
 def _tower_approach(t,f):
@@ -306,7 +598,7 @@ def _tower_approach(t,f):
     return True
 
 
-def fly(t,name,f,attempt,*,short_hop=None):
+def fly(t,name,f,attempt,*,short_hop=None,terrace=False,hall_entry=False):
     """Prefer a clear vertical takeoff at long or obstructed spawns."""
     state=mode(f)
     mark=locate_marker(f) if name in ('灰脚','耶格尔','精明的女士','威吉老爹') else None
@@ -317,6 +609,11 @@ def fly(t,name,f,attempt,*,short_hop=None):
     ridge=(name=='耶格尔' and not short_hop and mark is not None
            and (distance is not None and 170<=distance<=258 or
                 distance is None and mark.edge and mark.y/t.height>.6))
+    if name=='耶格尔' and not ridge and not short_hop and mark and mark.edge:
+        # A carried suit can arrive facing away from the 238 m marker.
+        # The side arrow has no distance until we turn past the cliff.
+        xy=sense.ground_xy(t,f)
+        ridge=bool(xy and hypot(xy[0]-12118,xy[1]+4300)<=12)
     airborne=state=='pilot' and hovering(t,f)
     cliff=False
     if (name=='威吉老爹' and not airborne and distance and 148<=distance<=165
@@ -339,11 +636,16 @@ def fly(t,name,f,attempt,*,short_hop=None):
         if state=='ready':
             if mode(_controlled(t))!='ready':
                 return 'unverified'
-            t.send_key(_keys(t)[1],down_time=.13,after_sleep=1.35)
-            f=_settled(t,'pilot')
+            f=_mount(t,recover=bool(terrace or ridge or hall_entry or cliff or name=='沉默的男人'))
         if not _piloting(t,f):
+            if ridge or terrace:
+                return 'unverified'
             return
         t.info_set('阶段',f'隧铠升空 · {name}')
+        if hall_entry:
+            from . import hall
+            hall.cross_to_steps(t,name)
+            return
         if short_hop and not airborne:
             origin=sense.coordinates(t,f)
             walk(t,('space',),1.5)
@@ -407,8 +709,13 @@ def fly(t,name,f,attempt,*,short_hop=None):
             t.info_set('阶段','耶格尔 · 先升到岩脊上方，越过战斗区')
             for _ in range(2 if airborne else 3):
                 walk(t,('space',),3.35)
-                if not _piloting(t,_controlled(t)):
-                    return
+                view=_controlled(t)
+                if not _piloting(t,view):
+                    return 'unverified'
+            pos=sense.coordinates(t,view)
+            if (pos and abs(pos[0]-12118)<=14 and abs(pos[1]+4300)<=14
+                    and 90<=pos[2]<162):
+                return 'unverified'
             turn(t,0,round(.28*t.height))
             crossed=misses=0
             for _ in range(16):
@@ -432,8 +739,11 @@ def fly(t,name,f,attempt,*,short_hop=None):
                 crossed+=1
                 if crossed>=5:
                     break
-        elif name=='芙蕾雅' and city_beacon(t,f):
-            _upper_block(t)
+            if crossed<3:
+                _miss(t,'耶格尔 · 未确认越过岩脊，不向战斗区步行')
+        elif name=='芙蕾雅' and (terrace or city_beacon(t,f)):
+            if _upper_block(t,terrace=terrace):
+                return
         elif rooftops:
             # The 239 m street-level spawn faces a solid 160 m building.
             # Clear the entire block before descending into the intersection.
@@ -498,6 +808,7 @@ def fly(t,name,f,attempt,*,short_hop=None):
         previous=None
         outlier=None
         grounded=None
+        refocused=False
         descent=None
         passed_tower=False
         blocked_drop=0
@@ -567,6 +878,14 @@ def fly(t,name,f,attempt,*,short_hop=None):
                 outlier=None
             if dist is not None:
                 t.info_set('追踪',f'{name} · 隧铠 {dist} 米')
+                if (name=='威吉老爹' and not passed_tower and 43<=dist<=95
+                        and not m.edge and abs(dx)<.075):
+                    deck=_tower_deck(t,f)
+                    if deck:
+                        return
+                    if deck is None:
+                        passed_tower=True
+                        continue
                 if (name=='威吉老爹' and not passed_tower and 38<=dist<=52
                         and not m.edge and abs(dx)<.078 and .55<y<.85 and _tower_approach(t,f)):
                     passed_tower=advanced=True
@@ -580,6 +899,14 @@ def fly(t,name,f,attempt,*,short_hop=None):
                 # the forecourt and finish on foot, including the ambush.
                 if name=='沉默的男人' and dist<=31:
                     t.info_set('阶段','加油站 · 在顶棚前降落，从外侧步行接近')
+                    break
+                if name=='迪伦' and dist<=24:
+                    # The table is on a narrow shoreline. The generic final
+                    # lunge clears the rocks but drops the player in the sea.
+                    t.info_set('阶段','迪伦 · 在岸边提前降落，沿岸步行接近')
+                    break
+                if name=='雷迪欧' and dist<=36:
+                    t.info_set('阶段','雷迪欧 · 在脚手架前降落，沿公路步行')
                     break
                 if dist<=14:
                     if name=='威吉老妈':
@@ -605,6 +932,18 @@ def fly(t,name,f,attempt,*,short_hop=None):
                 advanced=False
                 best=dist if best is None else min(dist,best)
                 previous=dist
+                if (name=='迪伦' and same>=2 and not refocused and dist>70
+                        and not m.edge and abs(dx)<.064 and hovering(t,f)
+                        and not sense.prompt(t,f)):
+                    # Two commanded strides failed in open air. Reacquire
+                    # keyboard input, then re-read the HUD before moving.
+                    refocused=True
+                    fix=getattr(t.executor.interaction,'restore_game_input',None)
+                    if fix:
+                        t.info_set('阶段','迪伦 · 空中停滞，重新聚焦并复核航向')
+                        fix()
+                        t.sleep(.26)
+                        continue
             if same>=8:
                 break
             # A ridge can leave the pilot standing above the die. The
@@ -656,8 +995,11 @@ def fly(t,name,f,attempt,*,short_hop=None):
                 keys=('ctrl',) if d<44 or y>.75 else ('w','ctrl')
             else:
                 keys=('w',)
-            walk(t,keys,min(2.3,max(.35,(d-9)/14)))
+            stop_short=19 if name=='迪伦' else 9
+            walk(t,keys,min(2.3,max(.35,(d-stop_short)/14)))
             advanced=True
+        if name=='雷迪欧':
+            _tunnel_landing(t)
     finally:
         event=getattr(t.executor,'exit_event',None)
         request=getattr(t,'_guide_request',None)

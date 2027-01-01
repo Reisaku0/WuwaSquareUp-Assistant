@@ -10,6 +10,84 @@ TABLES={'乔瓦娜':(12013,-2941,-565),'米耶尔':(12030,-2940,-570),
         '贝拉克':(12013,-2933,-570),'曼弗雷德':(12022,-2943,-570),
         '塔希娅':(12032,-2927,-570)}
 ROOM=tuple(TABLES)
+_TERRACE=(12123,-3043)
+_FORECOURT=(12021,-2959)
+_BALCONY=((12012,-2923),(12012,-2932),(12012,-2936),(12012,-2941))
+
+
+def high_start(t,f):
+    xy=sense.ground_xy(t,f)
+    return bool(xy and dist(xy,_TERRACE)<=6)
+
+
+def cross_to_steps(t,name):
+    """Stay above the buttresses until directly over the open entrance court."""
+    from . import flight
+    t.info_set('阶段',f'{name} · 从高台升空，绕开外墙到正门')
+    walk(t,('space',),2.35)
+    keys=('w','wd','d','sd','s','sa','a','wa')
+    previous=None
+    key=idle=climbs=0
+    for _ in range(24):
+        f=flight._controlled(t)
+        if not flight._piloting(t,f):
+            return
+        xy=sense.ground_xy(t,f)
+        if (not xy or not 12010<=xy[0]<=12143 or not -3065<=xy[1]<=-2948
+                or previous and dist(previous,xy)>48):
+            t.sleep(.22)
+            continue
+        gap=dist(xy,_FORECOURT)
+        if gap<=5:
+            t.info_set('阶段',f'{name} · 已到红毯台阶外，垂直降落')
+            return
+        if previous is None:
+            if dist(xy,_TERRACE)>8:
+                return
+            height=sense.coordinates(t,f)
+            if height and dist(height[:2],xy)<=3 and 523<=abs(height[2])<=538:
+                if climbs>=2:
+                    return
+                climbs+=1
+                if climbs==1:
+                    from .travel import restore_focus
+                    restore_focus(t)
+                    if not flight._piloting(t,flight._controlled(t)):
+                        return
+                walk(t,('space',),2.1)
+                continue
+            # A short probe establishes the actual heading after transfer.
+            duration=.73
+        elif dist(xy,previous)<2:
+            idle+=1
+            if idle>=3:
+                return
+            walk(t,('space',),1.16)
+            duration=.51
+        else:
+            idle=0
+            x,y=xy
+            facing=atan2(y-previous[1],x-previous[0])-key*pi/4
+            desired=atan2(_FORECOURT[1]-y,_FORECOURT[0]-x)
+            key=round((desired-facing)*4/pi)%8
+            duration=min(2.05,max(.22,(gap-2)/18))
+        previous=xy
+        t.info_set('追踪',f'{name} · 正门水平距离 {round(gap)} 米')
+        walk(t,keys[key],duration)
+
+
+def at_steps(t,f):
+    """A dismounted character can still be falling well above the red carpet."""
+    pos=_point(t,f)
+    if not pos or dist(pos,(*_FORECOURT,-573))>6 or abs(pos[2]+573)>1:
+        return False
+    t.sleep(.22)
+    fresh=shot(t)
+    if not sense.hud(fresh) or sense.confirm(t,fresh):
+        return False
+    again=_point(t,fresh)
+    return bool(again and abs(again[2]+573)<=1 and dist(again,pos)<=1.6
+                and dist(again,(*_FORECOURT,-573))<=6)
 
 
 def at_table(t,f,name):
@@ -48,7 +126,7 @@ def _inside(xyz):
 def _path(pos,name):
     x,y,z=pos
     way=[]
-    if y<=-2950 or (x<12010 and y<=-2936 and z<-569):
+    if y<=-2950 or (x<12010 and y<=-2936 and z<-569) or (x>=12030 and y<=-2949 and z<-570):
         # The straight line from the dartboard ends in a flower bed.
         # Walk along the front instead, turning in at the wide red stairs.
         if x>=12046:
@@ -64,19 +142,23 @@ def _path(pos,name):
         way.extend(((12021,-2956),(12023,-2946)))
         x,y,z=12023,-2946,-570
     if name=='乔瓦娜':
-        if z<=-568:
+        if z<=-567:
             if y< -2923:
-                if x>=12027:
+                if x>=12027 or (x>=12022 and y<=-2944):
                     way.extend(((12030,y),(12030,-2924)))
                 elif x<12018:
                     way.append((12019,y))
                 way.append((12020,-2923))
             way.extend(((12022,-2918),(12010,-2918)))
-        if z<=-568 or y>=-2925:
-            way.append((12012,-2923))
-        if z<=-568 or y>=-2933:
-            way.append((12012,-2932))
-        way.append((12013,-2941))
+        if z<=-567 or y>=-2925:
+            way.append(_BALCONY[0])
+        if z<=-567 or y>=-2933:
+            way.append(_BALCONY[1])
+        # Keep to the curtain side. The sofa at x=12015 beside the other
+        # NPC can carry the next step over the rail and back to the bar.
+        if z<=-567 or y>=-2935:
+            way.append(_BALCONY[2])
+        way.append(_BALCONY[3])
     elif name in ('米耶尔','塔希娅'):
         if x<12022:
             way.append((12019,-2946))
@@ -112,16 +194,18 @@ def guide(t,name,f,*,local=False):
     if not local and not locate_marker(f):
         # The tracking die can vanish immediately after the dartboard teleport.
         # Require two consistent coordinate reads at a known start point.
-        starts=((11976,-2959,-574),(12074,-2970,-565))
+        starts=((11976,-2959,-574),(12074,-2970,-565),(*_FORECOURT,-573))
         if not (inside or upper) and all(dist(pos,beacon)>6 for beacon in starts):
             return
         t.sleep(.22)
         again=_point(t,shot(t))
         if not again or dist(again,pos)>1.6:
             return
-    # Do not walk all the way back to the aisle after crossing a seat.
-    way=[] if local and dist(pos,TABLES[name])<=8 else _path(pos,name)
-    if local and (not way or way[-1]!=TABLES[name][:2]):
+    # An adjacent table may be directly overhead. Only skip the aisle
+    # on the same floor, even if the straight-line range is below 8 m.
+    close=local and abs(pos[2]-TABLES[name][2])<=1 and dist(pos,TABLES[name])<=8
+    way=[] if close else _path(pos,name)
+    if local and (not way or dist(way[-1],TABLES[name][:2])>1):
         way.append(TABLES[name][:2])
     if not way:
         return
@@ -131,7 +215,7 @@ def guide(t,name,f,*,local=False):
     bearing=None
     previous=None
     last_key=stalls=0
-    resets=0
+    resets=stairs=0
     anomalies=0
     for _ in range(36):
         f=shot(t)
@@ -163,6 +247,24 @@ def guide(t,name,f,*,local=False):
             return True
         while way and dist(way[0],xy)<=(3.1 if way[0][1]<=-2955 else 1.85):
             way.pop(0)
+        if name=='乔瓦娜' and (not way or way[0] in _BALCONY) and pos[2]<=-567:
+            # Losing the rail at the turn drops us five metres. Do not
+            # walk the upper-floor coordinates under the balcony.
+            t.sleep(.2)
+            fresh=shot(t)
+            if not sense.hud(fresh) or sense.confirm(t,fresh):
+                return
+            again=_point(t,fresh)
+            if not again or again[2]>-567 or dist(pos,again)>3:
+                continue
+            if stairs>=2:
+                return
+            stairs+=1
+            way=_path(again,name)
+            stalls=0
+            previous=None
+            t.info_set('阶段','乔瓦娜 · 仍在下层，返回西侧楼梯')
+            continue
         if not way:
             return bool(name in TABLES and dist(pos,TABLES[name])<=2.5)
         if previous:
@@ -178,6 +280,8 @@ def guide(t,name,f,*,local=False):
         desired=atan2(target[1]-xy[1],target[0]-xy[0])
         key=round((desired-bearing)*4/pi)%8 if bearing is not None else (0,4,2)[stalls]
         seconds=min(1.8 if bearing is not None else .6,max(.31,dist(target,xy)/4.95))
+        if name=='乔瓦娜' and target in _BALCONY:
+            seconds=min(seconds,.72)
         previous,last_key=xy,key
         t.info_set('大厅',f'{pos} → {target} · {keys[key]}')
         near_seat=(name=='乔瓦娜' and abs(pos[2]-TABLES[name][2])<=1 and dist(pos,TABLES[name])<=5)

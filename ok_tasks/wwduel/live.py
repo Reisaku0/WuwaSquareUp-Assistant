@@ -80,6 +80,10 @@ class ScreenPort:
         t.info_set('阶段','核对游戏画面及已有进度')
         t._guard_entry=True
         f=shot(t)
+        if sense.confirm(t,f)=='travel':
+            # The opening map scan cancels an old travel request and
+            # verifies this account before selecting a fresh destination.
+            return False
         if sense.hud(f):
             t.sleep(.18)
             shot(t)  # corroborate the profile on a second HUD frame
@@ -126,7 +130,7 @@ class ScreenPort:
                 world=shot(t)
         t.info_set('阶段','核对各页对手及难度')
         for turn in range(3):
-            level,states=menu.snapshot(t)
+            level,states=menu.snapshot(t,opening=self._initial_read)
             self.nearby=t._entry_table or self.nearby
             try:
                 view=Map.read(level,states)
@@ -135,12 +139,12 @@ class ScreenPort:
                     raise Unfinished(str(problem)) from problem
                 t.sleep(.45)
                 continue
-            if turn==2 or all(states.get(k) in ('done','locked','open') for k in MAP_KEYS):
-                t.info_set('地图识别',f'命运等级 {view.level} · 已首胜 {len(routes.FIRSTS & view.done)}/{len(routes.FIRSTS)} 人 · 已确认 {len(view.done)}/64 档')
-                trace(t,'map',rank=view.level,
-                      states={'/'.join(k):v for k,v in states.items()})
-                return view
-            t.sleep(.45)
+            # _stable has already retried uncertain slots locally. The planner
+            # can use verified objectives and never credits an unknown stamp.
+            t.info_set('地图识别',f'命运等级 {view.level} · 已首胜 {len(routes.FIRSTS & view.done)}/{len(routes.FIRSTS)} 人 · 已确认 {len(view.done)}/64 档')
+            trace(t,'map',rank=view.level,
+                  states={'/'.join(k):v for k,v in states.items()})
+            return view
         raise Unfinished('无法核对活动地图')
 
     def inspect(self,*,claim,rematch=None):
@@ -316,10 +320,26 @@ class ScreenPort:
             t.info_set('阶段',f'{error} · 稍后复查')
             raise QuestOccupied(str(error)) from error
         except NavigationMiss as error:
+            # F may load after the tracker disappears. Reuse only an exact
+            # challenge prompt at the same table, never a shop or a talk key.
+            if not repeated:
+                here=shot(t)
+                if (sense.hud(here) and not sense.confirm(t,here)
+                        and sense.table_name(t,here)==step.name):
+                    t.info_set('阶段',f'{step.name} · 原地复核挑战键')
+                    try:
+                        approach(t,step.name,timeout=8)
+                    except NavigationMiss:
+                        pass
+                    else:
+                        if t.challenge_name()!=step.name:
+                            raise Paused(f'未核实{step.name}，未开局')
+                        return True
             t.info_set('阶段',f'{step.name}重新定位 · {error}')
             raise MissedTarget(str(error)) from error
 
     def play(self,step,level):
+        self._entry_stash=None
         self._checked=None
         t=self.t
         observed=getattr(t,'duel_level',0)

@@ -118,6 +118,7 @@ class Journey:
         unchanged = stale = 0
         uncertain=Counter()
         rechecked=set()
+        retraced=set()
         # Bound every branch, including transitions that never start a match.
         for _ in range(self.limit*5+24):
             io.check()
@@ -133,7 +134,9 @@ class Journey:
                     continue
                 waiting = None
                 unchanged = 0
-                if stash is None:
+                # At rank one the only route step uses starter gear. Check
+                # rewards after the mandatory post-win map refresh instead.
+                if stash is None and (view.level>1 or view.done):
                     stash=_earned(io.inspect(claim=False),view)
 
             if complete(self.goal,view,stash):
@@ -219,8 +222,9 @@ class Journey:
             # A full list may recycle a script-created card only when no
             # outstanding encounter on this route needs the original build.
             path=routes.library().plans[routes.scenario(self.goal,self.six)]
+            badges=stash.badges if stash else None
             self.reserved=frozenset(s.build for s in path if s.key!=step.key and
-                (s.emblem not in (stash.badges or ()) if s.emblem else s.target not in view.done))
+                (s.emblem not in (badges or ()) if s.emblem else s.target not in view.done))
             io.progress(self,view,step)
             try:
                 found=io.select(step,repeated,retry==step.key)
@@ -230,6 +234,15 @@ class Journey:
                 if isinstance(problem,QuestOccupied) or self.missed[step.key]>=3:
                     self.delayed[step.key]=self.played+2
                 io.save(self,view,'重新定位',step)
+                # A missed walk cannot change rank, rewards or match results.
+                # If the next promotion is the only remaining route, keep the
+                # confirmed snapshot for one recovery cycle. The target's
+                # map row and the actual challenge still get checked.
+                if (self.missed[step.key]==4 and step.mode=='挑战赛' and not repeated
+                        and not isinstance(problem,QuestOccupied) and step.key not in retraced
+                        and not self.blocked and self._ordinary(view,stash) is None):
+                    retraced.add(step.key)
+                    self.missed[step.key]=0
                 continue
             if not found:
                 stale+=1

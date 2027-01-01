@@ -63,7 +63,7 @@ def _palace(t,f):
     return points[0] if len(points)==1 else None
 
 
-def beacon(t,ruins=False,*,palace=False,street=False):
+def beacon(t,ruins=False,*,palace=False):
     from .menu import button
     region,place=('荒弃平原','战争遗址') if ruins else ('布法罗南脉','水牛岩')
     if palace:
@@ -72,8 +72,7 @@ def beacon(t,ruins=False,*,palace=False,street=False):
     f=shot(t)
     if not sense.hud(f) or not locate_marker(f) or sense.confirm(t,f):
         raise Paused('未核实洞窟追踪标记')
-    t.info_set('阶段','酒吧内无法起飞 · 转到水牛岩室外信标' if street else
-               '从卡文迪什公馆露台飞越中庭' if palace else
+    t.info_set('阶段','从卡文迪什公馆露台飞越中庭' if palace else
                '从战争遗址西侧进入弃梦隧道' if ruins else '从水牛岩南侧进入穹泉山')
     io=t.executor.interaction
     # The first healthy HUD can appear several seconds before the teleport
@@ -100,7 +99,7 @@ def beacon(t,ruins=False,*,palace=False,street=False):
     for count in range(4):
         for _ in range(6):
             f=shot(t)
-            if _map(t,f,region) or (street and _street_map(t,f)):
+            if _map(t,f,region):
                 break
             if sense.confirm(t,f):
                 raise Paused('打开地图后出现其他确认，未继续')
@@ -153,13 +152,6 @@ def beacon(t,ruins=False,*,palace=False,street=False):
     raise Paused(f'{place}传送后未核实追踪标记')
 
 
-def _street_map(t,f):
-    # Indoor maps can use the sub-area name in the upper left.
-    return (not sense.hud(f) and not sense.confirm(t,f)
-            and '切换地图' in sense.text(t,f,(.637,.859,.926,.975))
-            and '水牛岩' in sense.text(t,f,(.075,.125,.87,.87)))
-
-
 def _side_door(t,name):
     """Leave via the planter and road seen on the previous Buffalo Rock run."""
     t.info_set('阶段',f'{name} · 从酒吧侧门绕到街口')
@@ -168,26 +160,61 @@ def _side_door(t,name):
     previous=bearing=None
     key=5 # Transfer normally faces the counter. The exit is behind-left.
     stalls=0
-    for _ in range(15):
+    street_hits=steps=blind=0
+    lamp=refocused=False
+    # Give the sunlit exit a separate reading budget. A missing coordinate
+    # is neither a failed movement nor permission to keep moving.
+    for _ in range(44 if name=='马仪' else 24):
         f=shot(t)
         if not sense.hud(f) or sense.confirm(t,f) or sense.dialogue_icons(f):
             raise Paused('离开酒吧时画面发生变化')
         xy=sense.ground_xy(t,f)
+        if name=='马仪' and previous:
+            # The sunlit street washes out the HUD coordinates. Past the
+            # planter the tracked die sweeps from the left to the right.
+            # Neither the spawn position nor a right-facing arrow alone
+            # is enough to release the guide.
+            marker=locate_marker(f)
+            x0,y0=previous
+            past_planter=11414<=x0<=11437 and -3045<=y0<=-3029
+            road=xy and dist(previous,xy)<=17 and 11422<=xy[0]<=11439 and -3045<=xy[1]<=-3032
+            right=marker and .71<marker.x/t.width<.86 and .43<marker.y/t.height<.67
+            street_hits=street_hits+1 if past_planter and right else 0
+            if marker and ((past_planter and road) or street_hits>=2):
+                t.info_set('阶段','马仪 · 已绕过花坛，沿街步行接近')
+                t._walk_street=name
+                return
         if not xy or (previous and dist(previous,xy)>17):
+            blind+=1
+            if name=='马仪' and blind in (3,7,11) and locate_marker(f) and not sense.prompt(t,f):
+                turn(t,0,round((155 if blind==3 else -275 if blind==7 else 120)*t.height/1080))
             t.sleep(.21)
             continue
+        blind=0
         x,y=xy
         if not (11393<=x<=11456 and -3053<=y<=-3009) or not locate_marker(f):
             break
         # The lower fork reaches the road just west of the original
         # waypoint. Continuing into the bushes can hide the tracking die.
-        if (x>=11438 and y>=-3031) or (name=='马仪' and dist(xy,way[-1])<=7):
+        if (x>=11438 and y>=-3031) or (name in ('马仪','安布罗司') and dist(xy,way[-1])<=7):
             t.info_set('阶段','已到街口 · 步行接续追踪')
             t._walk_street=name
             return
         if previous:
             moved=dist(previous,xy)
             stalls=stalls+1 if moved<1.8 else 0
+            if name=='马仪' and stalls==2 and not refocused:
+                # Inactive stream after Alt: focusing the canvas alone can
+                # leave movement suspended. Recheck the HUD before retrying.
+                from .travel import restore_focus
+                refocused=True
+                restore_focus(t)
+                stalls=0
+                continue
+            if name=='安布罗司' and stalls==2:
+                focus=getattr(t.executor.interaction,'restore_game_input',None)
+                if focus:
+                    focus()
             if stalls>=3:
                 break
             # Same eight directions as the indoor table guide. Reconstruct
@@ -196,6 +223,20 @@ def _side_door(t,name):
                 measured=atan2(y-previous[1],x-previous[0])-key*pi/4
                 if bearing is None or abs(remainder(measured-bearing,2*pi))<.68:
                     bearing=measured
+        if steps>=15:
+            break
+        steps+=1
+        if (name=='马仪' and previous and not lamp and 11408<=x<=11414 and -3033<=y<=-3026
+                and not sense.prompt(t,f)):
+            # At the left-pointing tracking arrow, diagonal movement meets
+            # the post at (11412,-3031). Cross the low planter sideways.
+            marker=locate_marker(f)
+            if marker and marker.edge and marker.x/t.width<.27:
+                lamp=True
+                previous,key=xy,6
+                t.info_set('阶段','马仪 · 横跳越过花坛，避开街灯')
+                walk(t,'a',1.16,jump=True)
+                continue
         while len(way)>1 and (dist(way[0],xy)<4 or x>=way[0][0]+1):
             way.pop(0)
         target=way[0]
@@ -215,77 +256,48 @@ def outside_bar(t,f,name='安布罗司'):
     def inside(frame):
         pos=sense.ground_xy(t,frame)
         return pos and abs(pos[0]-11402)<=5 and abs(pos[1]+3024)<=5
+    if name in ('安布罗司','马仪'):
+        # The spawn banner and suit animation obscure individual readings.
+        # Confirm two observations across several frames, not two in a row.
+        from .flight import _piloting, land
+        hits=0
+        dismounted=False
+        for _ in range(8):
+            if sense.confirm(t,f):
+                raise Paused('酒吧落点出现确认框')
+            if sense.hud(f) and locate_marker(f) and inside(f):
+                hits+=1
+                if hits>=2:
+                    if not _piloting(t,f):
+                        if sense.prompt(t,f):
+                            return
+                        return _side_door(t,name)
+                    if not dismounted:
+                        land(t)
+                        dismounted=True
+                        hits=0
+            t.sleep(.22)
+            f=shot(t)
+        if hits and dismounted and _piloting(t,f):
+            _miss(t,'收起载具后仍未核实步行状态')
+        return
     if not inside(f):
-        if name not in ('安布罗司','马仪'):
-            return
-        t.sleep(.25)
-        if not inside(shot(t)):
-            return
+        return
     t.sleep(.23)
     f=shot(t)
     if not inside(f):
         return
     if not locate_marker(f):
         _miss(t,'仍在酒吧，重新确认追踪标记')
-    if name!='安布罗司':
-        return _side_door(t,name)
-    # The 128 m event spawn is under the bar roof. The exit is left of
-    # the counter. Follow the open strip to the road before aligning with
-    # the die again. A different spawn must retain ordinary navigation.
-    dot=locate_marker(f)
-    # The transfer faces the counter, leaving the die at the left edge.
-    # Align before strafing. Do not assume the heading survived a reconnect.
-    for _ in range(3):
-        if (not dot or sense.confirm(t,f) or getattr(t,'_bar_tried',False)
-                or abs(dot.x/t.width-.5)<.046):
-            break
-        dx=dot.x/t.width-.5
-        if dot.edge:
-            if not .15<dot.x/t.width<.26:
-                break
-            turn(t,round(-568*t.width/1920),0)
-        else:
-            turn(t,round(dx*t.width*.57),0)
-        f=shot(t)
-        if not inside(f) or sense.confirm(t,f):
-            raise Paused('酒吧落点已变化，停止校正方向')
-        dot=locate_marker(f)
-    if (dot and not dot.edge and abs(dot.x/t.width-.5)<.052
-            and not sense.confirm(t,f) and not getattr(t,'_bar_tried',False)):
-        t._bar_tried=True
-        t.info_set('阶段','安布罗司 · 从吧台左侧出门，沿花坛走到街口')
-        last=11402
-        for n in range(5):
-            walk(t,('a','lshift'),min(1.39,max(.48,(11440-last)/9)),jump=n==1)
-            f=shot(t)
-            if not sense.hud(f) or sense.confirm(t,f):
-                raise Paused('离开酒吧时画面发生变化')
-            p=sense.ground_xy(t,f)
-            if not p:
-                t.sleep(.2)
-                p=sense.ground_xy(t,shot(t))
-            if not p or not (-3055<=p[1]<=-3013):
-                break
-            if p[0]>=11435:
-                t.info_set('阶段','已到街口 · 在室外接续追踪')
-                t._walk_street=name
-                return
-            if p[0]<last+2 or not locate_marker(f):
-                break
-            last=p[0]
-        if p and p[0]>11415:
-            return
-    arrived=beacon(t,street=True)
-    if inside(arrived):
-        _miss(t,'落点仍在酒吧，未启动隧铠')
+    return _side_door(t,name)
 
 
 def western_tunnel(t):
     """Descend between the first two buildings, before the roof over the road."""
     from .flight import _controlled,_piloting
     t.info_set('阶段','雷迪欧 · 从西口沿公路下穿')
-    def read(tilt=0):
-        for i in range(5):
+    def read(tilt=0,*,launch=False):
+        for i in range(8 if launch else 5):
             f=_controlled(t)
             m=locate_marker(f)
             if m and _piloting(t,f):
@@ -294,21 +306,25 @@ def western_tunnel(t):
                     if d is not None and 0<d<320:
                         t.info_set('追踪',f'雷迪欧 · 西口 {d} 米')
                         return m.x/t.width,d
-                elif tilt and i==1:
+                elif launch and i in (1,4) and abs(m.x/t.width-.5)>.16:
+                    # At the ruins beacon a partial initial turn leaves the
+                    # die on the right edge. Pitch alone never centers it.
+                    turn(t,round((.19 if m.x>t.width/2 else -.19)*t.width),0)
+                elif tilt and (i==1 or launch and i==5):
                     turn(t,0,round(tilt*t.height/1080))
             t.sleep(.22)
         _miss(t,'未核实弃梦隧道航向')
     walk(t,('space',),1.2)
     turn(t,round(.46*t.width),round(.38*t.height))
-    for _ in range(4):
-        x,d=read(225)
+    for adjustment in range(7):
+        x,d=read(225,launch=True)
         if not 280<=d<=315:
             _miss(t,'战争遗址起飞点不符')
         if abs(x-.484)<.013:
             break
+        if adjustment==6:
+            _miss(t,'未对准战争遗址西口')
         turn(t,round((x-.484)*t.width*.55),0)
-    else:
-        _miss(t,'未对准战争遗址西口')
     walk(t,'w',4.1)
     if not _piloting(t,_controlled(t)):
         _miss(t,'西口飞行中断')
