@@ -72,8 +72,8 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
   border: 2px solid var(--brass);
   border-radius: 14px;
   corner-shape: bevel;
-  background: linear-gradient(90deg, #130e0afc, #1d130ef2 31%, #1d130ebd 53%, transparent 79%),
-              url('./game/key.webp') center / cover;
+  /* 左边的字宽固定，遮暗的宽度也跟着字走，人物留在字的右边。 */
+  background: linear-gradient(90deg, #17100c 425px, transparent 570px), url('./game/table.webp') center / cover;
 }
 #tableCard dl { display: grid; gap: clamp(8px, 2.8vh, 24px); margin: clamp(14px, 4vh, 36px) 0 0 }
 #tableCard dl div { display: flex; gap: 20px; align-items: baseline }
@@ -85,7 +85,7 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
   padding: 0 12px 26px;
   text-align: center;
   justify-content: flex-end;
-  background: linear-gradient(0deg, #130e0afa 16%, transparent 65%), url('./game/key.webp') 35% center / cover;
+  background: linear-gradient(0deg, #130e0a 20%, transparent 48%), url('./game/table.webp') 96% center / cover;
 }
 .live #tableCard p { display: block; margin-top: var(--title-below); color: var(--ink) }
 .live #tableCard dl { display: none }
@@ -116,7 +116,7 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
   transition: border-color .15s;
 }
 .route:not(.chosen):not(:disabled):hover { border-color: var(--gold) }
-.art { flex: 1 1 0; min-height: 0; overflow: hidden }
+.art { flex: 1 1 0; min-height: 0; overflow: hidden; mask: linear-gradient(#000 calc(100% - 46px), transparent) }
 .art img { display: block; width: 100%; height: 100%; object-fit: cover; filter: brightness(.62) saturate(.8); transition: filter .15s }
 /* 窗口矮的时候只露一条，各自对准脸。 */
 [data-goal=clear] .art img { object-position: 50% 13% }
@@ -137,7 +137,7 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .gets span { white-space: normal; text-wrap: balance }
 .gets img { width: 28px; height: 28px; object-fit: contain }
 .estimate { color: var(--dim) }
-.chosen { border-color: var(--gold); box-shadow: inset 0 0 0 3px #1b1512, inset 0 0 0 4px #b58d5599 }
+.chosen { border-color: var(--gold) }
 .tag {
   position: absolute;
   top: 0;
@@ -158,7 +158,7 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
   column-gap: 24px;
   padding: clamp(14px, 2.6vh, 24px) clamp(20px, 2.6vw, 30px);
 }
-#control.need { border-color: var(--gold); background: #342915 }
+#control.need { border-color: var(--gold); background: #3b2512 }
 :is(#control, .repair).bad { border-color: var(--wine-high); background: #3a1620 }
 #control.done { border-color: var(--jade-high) }
 .stage p { margin-top: 4px; overflow-wrap: anywhere }

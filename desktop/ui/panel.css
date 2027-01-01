@@ -67,8 +67,8 @@ main {
   background: linear-gradient(90deg, #120c0ae0, #120c0a59 58%, transparent), url('./game/hall.webp') 50% 30% / 230% auto;
 }
 #portrait { position: absolute; z-index: -1; top: 6px; right: 0; height: calc(var(--hero) * 1.06) }
-.vs { position: absolute; z-index: -1; left: 31%; bottom: calc(var(--plate) + 14px); height: 62px }
-.hero[data-kind="idle"] { background: url('./game/key.webp') right 30% / auto 112% }
+.vs { position: absolute; z-index: -1; left: calc(var(--pad) + 42px); bottom: calc(var(--plate) + 14px); height: 62px }
+.hero[data-kind="idle"] { background: linear-gradient(0deg, #120c0a calc(var(--plate) - 6px), transparent calc(var(--plate) + 14px)), url('./game/key.webp') 50% var(--face, 30%) / cover }
 [data-kind="idle"] .vs { display: none }
 #route { position: absolute; top: 12px; left: var(--pad); color: var(--dim); white-space: nowrap }
 .plate {
@@ -110,8 +110,10 @@ main {
   background: url('./art/tray.webp') center / 100% 100%;
 }
 .current::before { content: ''; position: absolute; inset: 11px 12px; z-index: -1; border-radius: 10px; corner-shape: notch; background: linear-gradient(transparent 55%, #1a0f0ab3) }
-.current[data-tone="need"]::before { background: linear-gradient(#5f4714e0, #4d3a13b8) }
-.current[data-tone="bad"]::before { background: linear-gradient(#64182ee0, #4c1525b8) }
+/* 整块变色时边缘虚化，融进木框的内阴影。 */
+.current:is([data-tone="need"], [data-tone="bad"])::before { inset: 17px 18px; border-radius: 0; filter: blur(6px) }
+.current[data-tone="need"]::before { background: linear-gradient(#74450fe0, #5a330dcc) }
+.current[data-tone="bad"]::before { background: linear-gradient(#64182ee0, #4c1525cc) }
 .lead { display: flex; align-items: center; justify-content: center; gap: 12px }
 #action { font-size: var(--text-display); text-wrap: balance }
 #detail { max-width: none; color: #d8ccba; text-wrap: balance }
@@ -176,7 +178,8 @@ main {
 .value b:only-child { margin-right: 0 }
 #defeats { margin-left: 6px }
 .progress { display: flex; align-items: baseline; justify-content: space-between; margin-top: calc(var(--gap) * .7); color: var(--dim); white-space: nowrap }
-#progress { margin-right: 6px; color: var(--ink) }
+#progress { color: var(--ink) }
+#unit:not(:empty) { margin-left: 6px }
 /* 一格是一位对手或一个难度档位。 */
 .track {
   height: 10px;
@@ -223,7 +226,7 @@ footer {
   #sign { width: 46px; height: 46px }
 }
 @media (max-height: 600px) {
-  :root { --hero: 82px; --plate: 42px; --stage: 204px; --die: 30px; --gap: 6px }
+  :root { --face: 62%; --hero: 82px; --plate: 42px; --stage: 204px; --die: 30px; --gap: 6px }
   #name { font-size: var(--text-title) }
   #route { top: 5px }
   .vs { display: none }
