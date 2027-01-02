@@ -20,7 +20,7 @@ import zipfile
 APP=Path(__file__).resolve().parents[1]
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 ROOT=APP/'engine/working'
-sys.path[:0]=[str(APP/'duel'),str(ROOT)]
+sys.path[:0]=[str(APP/'desktop'),str(APP/'duel'),str(ROOT)]
 import cloud
 
 CHROME_ZIP='159.0.8154.6/win64/chrome-win64.zip'
@@ -597,6 +597,10 @@ def diagnose(event):
 def _command(event,command):
     if command in (b'walk.manual',b'walk.auto'):
         cloud.set_auto_walk(event,command==b'walk.auto')
+    elif command in (b'background.on',b'background.off'):
+        with event.lock:
+            if not event.is_set():
+                event.background=command==b'background.on'
     elif command==b'swap':
         cloud.handle_f9(event)
     elif command==b'resume':
@@ -605,11 +609,13 @@ def _command(event,command):
         event.set()
     elif command.startswith(b'start '):
         fields=command.split()
-        if (len(fields)!=4 or fields[1] not in (b'fast',b'all',b'caps')
+        if (len(fields) not in (4,5) or fields[1] not in (b'fast',b'all',b'caps')
+                or len(fields)==5 and fields[4] not in (b'0',b'1')
                 or fields[2] not in (b'0',b'1') or not fields[3].isdigit()
                 or len(fields[3])>2 or not 1<=int(fields[3])<=96):
             return False
-        event.request_start(fields[1].decode('ascii'),fields[2]==b'1',int(fields[3]))
+        event.request_start(fields[1].decode('ascii'),fields[2]==b'1',int(fields[3]),
+                            background=len(fields)==5 and fields[4]==b'1')
     else:
         return False
     return True
@@ -656,6 +662,10 @@ def main():
         raise cloud.Stopped('浏览器组件不完整，请重新打开完整程序包')
     pipe=os.environ.get('DUEL_WORKER_PIPE')=='1'
     event=cloud.TaskEvent(mode,os.environ.get('DUEL_AUTO_WALK')!='0',reusable=pipe and mode in cloud.GOALS)
+    if event.reusable:
+        from background import GameWindow
+        event.window_factory=GameWindow
+        event.background=os.environ.get('DUEL_BACKGROUND')=='1'
     if pipe:
         threading.Thread(target=_watch,args=(event,),daemon=True).start()
     event.chrome_guard=None
