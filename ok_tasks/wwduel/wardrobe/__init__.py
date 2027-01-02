@@ -2,8 +2,8 @@
 KZHIWEI/ok-wuthering-waves, src/task/square_up/setup.py, licensed under AGPL-3.0.
 https://github.com/KZHIWEI/ok-wuthering-waves/tree/320d7f1e7bf35075962e2e72c87f4e060f908c57
 
-Use blanks first. At capacity only an unused script-created card with its
-original name, slot, profile and icons verified can enter the editor.
+Reuse verified builds and fill blanks. At capacity prefer retired helper
+cards, then allow only the independently verified last slot as a workspace.
 """
 import re
 from collections import Counter
@@ -22,7 +22,7 @@ DETAILS = (.008, .02, .17, .10)
 PICKING = (.06, .07, .35, .17)
 NEW = (.1, .31, .45, .95)
 PRESET_LIMIT = 8
-SLOTS_FULL = '8 个方案位已满，请手动空出 1 个，助手不会改动你的方案'
+LAST_SLOT = f'{PRESET_LIMIT:02d}'
 # Plans used at different ranks need not occupy slots at the same time.
 BUILD_LIMIT = 10
 # The selected card can land at 0.839. Its lowest icon and the full
@@ -65,7 +65,7 @@ class Gear:
         self._draft = False
         self.revising = None
         self.pending = None
-        self.check_capacity = bool(self.required and not getattr(task, '_duel_slots_checked', False))
+        self.full = False
 
     def _check_profile(self):
         if not self.profile or self.profile != getattr(self.task, 'duel_profile', ''):
@@ -565,11 +565,13 @@ class Gear:
                 raise _KeepCurrent('角色待核实记录异常')
         return records
 
-    def _store(self, records, pending=None):
+    def _store(self, records, pending=None, *, original=None):
         """Commit a single write-ahead record through OK-WW or LaunchSettings."""
         self._check_profile()
-        state = {'presets': list(records.values()), 'pending': pending}
         profiles = dict(self.task.config.get('_duel_profiles', {}))
+        state = dict(profiles.get(self.profile, {}), presets=list(records.values()), pending=pending)
+        if original is not None:
+            state.setdefault('original08', original)
         profiles[self.profile] = state
         self.task.config['_duel_profiles'] = profiles
         if self.task.config.get('_duel_profiles', {}).get(self.profile) != state:
@@ -667,53 +669,110 @@ class Gear:
         self.task.info_set('配装', f'已核对方案 {slot} · {core}')
 
     def _original(self,frame,slot,row):
-        """Only an unchanged, automatically created card can be edited."""
+        """Only a verified original helper card can be edited outside the last slot."""
         if row.get('slot')!=slot or not row.get('icons'):
             return False
         y=slot_rows(self.task,frame).get(slot)
         if not y or not ROW_TOP<y<ROW_BOTTOM or not same_icons(frame,y,row['icons']):
             return False
         from .. import sense
+        # Exclude the decorative letters directly below the name. A renamed
+        # card that merely starts with the default text is not ours to edit.
         return (read_emblem(frame,y)==row['build'][0] and
-                sense.text(self.task,frame,(.285,y-.025,.438,y+.031)).startswith('默认方案名称'))
+                sense.text(self.task,frame,(.277,y-.022,.437,y+.015)) == '默认方案名称')
 
-    def _capacity(self, records):
-        """Check space once, on the real list. A missing local record proves nothing."""
-        task = self.task
-        task.info_set('配装', '检查可用方案位')
-        if any(row.get('icons') for row in records.values()):
-            # A script card above the opening viewport may still be usable.
-            for _ in range(PRESET_LIMIT):
-                if '01' in slot_rows(task, self._list_frame()):
-                    break
-                self._scroll_list(30)
-        previous = None
-        for _ in range(PRESET_LIMIT + 2):
+    def _last_row(self, frame, icons=None, core=None):
+        """The last card sits just above the footer, one row below 07."""
+        rows = slot_rows(self.task, frame)
+        y = rows.get(LAST_SLOT)
+        previous = rows.get(f'{PRESET_LIMIT-1:02d}')
+        if (not y or not previous or max(rows) != LAST_SLOT or max(rows.values()) != y
+                or not .80 < y < ROW_BOTTOM or not .18 < y - previous < .22
+                or self._find(NEW, '空白方案', frame, exact=True)):
+            return None
+        if icons is not None and (not same_icons(frame, y, icons) or read_emblem(frame, y) != core):
+            return None
+        return y
+
+    def _remember_last(self, records, core, icons):
+        """Preserve the first recognised loadout, not a screenshot or the player's name."""
+        state = self.task.config.get('_duel_profiles', {}).get(self.profile, {})
+        if 'original08' in state:
+            return
+        original = dict(core=core, icons=icons)
+        for key, tab in (('dice', DICE_TAB), ('items', CURIO_TAB)):
+            self._open_tab(tab)
+            original[key] = [name for name, _, _, worn in self._cells() if worn]
+        self._open_tab(DICE_TAB)
+        if self._records() != records or self.pending:
+            raise _KeepCurrent('原方案变化，未保存')
+        self._store(records, original=original)
+
+    def _revise(self, current, records, plan, slot, edit, *, original=None):
+        """Edit the selected card in place, without a delete, rename or overwrite dialog."""
+        if self._records() != records or self.pending:
+            raise _KeepCurrent('旧方案记录已改变')
+        if original:
+            old, icons = original
+            action = f'方案已满 · 调整末位方案 {slot}'
+        else:
+            old = records[slot]['build'][0]
+            action = f'列表已满 · 调整脚本方案 {slot}'
+        self.task.info_set('配装', f'{action} · {old} → {plan.core}')
+        self._click(*edit.center(), after_sleep=1.04)
+        self._wait(MAIN, '完成调整', exact=True)
+        self.revising = slot
+        self._draft = True
+        if original:
+            self._remember_last(records, old, icons)
+        self._click(.93, .42, after_sleep=.96)
+        self._wait(PICKING, '选择残象徽记')
+        actual = self._new_build(plan)
+        if not self._draft or self._records() != records or self.pending or actual != plan:
+            raise _KeepCurrent('原方案变化，未保存')
+        save = self._wait(MAIN, '完成调整', exact=True)
+        self._click(*save.center(), after_sleep=1.14)
+        self._draft = False
+        self._wait(MAIN, '编辑', exact=True)
+        frame, y = self._saved_row(slot, current, actual.core)
+        icons = card_features(frame, y)
+        updated = dict(slot=slot, build=actual.saved(), icons=icons)
+        # Editing a player's last card keeps its custom name. It does not
+        # confer permission to change any other custom-named card.
+        verified = (self._last_row(frame, icons, actual.core) == y if original
+                    else self._original(frame, slot, updated))
+        if (not verified or not selected(frame, y)
+                or not has_curios(frame, self.required, self.unlocked, y)):
+            raise _KeepCurrent('保存后未核实调整结果')
+        records[slot] = updated
+        self._store(records)
+        self._reuse(current, slot, icons, actual.core)
+        return actual
+
+    def _replace_last(self, current, records, plan):
+        # _select already proved that two downward scrolls stopped at 08.
+        # Reacquire the exact same card after visiting other candidate slots.
+        frame, _ = self._locate(LAST_SLOT, current)
+        y = self._last_row(frame)
+        if not y:
+            raise _KeepCurrent('方案 08 未核实，保留当前配装')
+        core, icons = read_emblem(frame, y), card_features(frame, y)
+        if not core or not same_icons(frame, y, icons):
+            raise _KeepCurrent('方案 08 图标未核实，保留当前配装')
+        if not selected(frame, y):
+            self._click(.26, y - .072, after_sleep=.91)
+        for _ in range(2):
+            self.task.sleep(.17)
             frame = self._list_frame()
-            rows = slot_rows(task, frame)
-            if self._blank(frame, rows) or any(
-                    slot in records and self._original(frame, slot, records[slot]) for slot in rows):
-                task._duel_slots_checked = True
-                task.duel_slots_full = False
-                return
-            y = rows.get('08')
-            if y and ROW_TOP < y < ROW_BOTTOM and read_emblem(frame, y):
-                if previous and same_icons(frame, y, previous):
-                    task._duel_slots_checked = task.duel_slots_full = True
-                    return
-                previous = card_features(frame, y)
-                task.sleep(.22)
-                continue
-            # A partially visible slot is not proof of capacity. Only scroll
-            # inside a confirmed list, never inspect a player's editor.
-            previous = None
-            self._scroll_list(-22)
-        # Normal selection still checks for a real blank or a safe fallback.
-        task.info_set('配装', '未能核实剩余方案位，按实际可用方案准备')
+            y = self._last_row(frame, icons, core)
+            edit = self._find(MAIN, '编辑', frame, exact=True)
+            if not y or not edit or not selected(frame, y):
+                raise _KeepCurrent('方案 08 选中状态未核实，保留当前配装')
+        return self._revise(current, records, plan, LAST_SLOT, edit, original=(core, icons))
 
     def _recycle(self,current,records,plan):
         reserve=getattr(self.task,'duel_reserved',None)
-        if self.pending or not isinstance(reserve,frozenset) or len(plan.items)!=self.unlocked:
+        if self.pending or not self.full or len(plan.items)!=self.unlocked:
             raise _KeepCurrent('未确认可调整的旧方案')
         def changes(slot):
             old=Plan.restore(records[slot]['build'])
@@ -723,7 +782,8 @@ class Gear:
             # can cover the job. It also handles the extra collection fights.
             from .. import routes
             return old==routes.library().fills['full'].build,count,slot!=current,slot
-        candidates=[k for k,v in records.items() if v.get('icons')
+        candidates=[k for k,v in records.items() if isinstance(reserve,frozenset) and v.get('icons')
+                    and '01' <= k < LAST_SLOT
                     and (old:=Plan.restore(v['build'])) and old!=plan and old not in reserve]
         for slot in sorted(candidates,key=changes):
             row=records[slot]
@@ -745,112 +805,85 @@ class Gear:
                     break
                 self.task.sleep(.15)
             else:
-                if self._records().get(slot)!=row or self.pending:
-                    raise _KeepCurrent('旧方案记录已改变')
-                self.task.info_set('配装',f'列表已满 · 调整脚本方案 {slot} · {row["build"][0]} → {plan.core}')
-                self._click(*edit.center(),after_sleep=1.04)
-                self._wait(MAIN,'完成调整',exact=True)
-                self.revising=slot
-                self._draft=True
-                self._click(.93,.42,after_sleep=.96)
-                self._wait(PICKING,'选择残象徽记')
-                actual=self._new_build(plan)
-                if not self._draft or self._records().get(slot)!=row or self.pending:
-                    raise _KeepCurrent('原方案变化，未保存')
-                save=self._wait(MAIN,'完成调整',exact=True)
-                self._click(*save.center(),after_sleep=1.14)
-                self._draft=False
-                self._wait(MAIN,'编辑',exact=True)
-                frame,y=self._saved_row(slot,current,actual.core)
-                icons=card_features(frame,y)
-                updated=dict(slot=slot,build=actual.saved(),icons=icons)
-                if (not selected(frame,y) or not self._original(frame,slot,updated)
-                        or not has_curios(frame,self.required,self.unlocked,y)):
-                    raise _KeepCurrent('保存后未核实调整结果')
-                # Keep the previous signature until the new card is read back.
-                # A power cut leaves a mismatch, never an editable unknown card.
-                records[slot]=updated
-                self._store(records)
-                self._reuse(current,slot,icons,actual.core)
-                return actual
-        raise _KeepCurrent('没有可安全调整的脚本方案，保留已有方案')
+                return self._revise(current, records, plan, slot, edit)
+        return self._replace_last(current, records, plan)
 
     def _select(self, current, records, plan):
         """Prefer exact builds. A fallback must also fit the current rank."""
-        exact = next((r for r in records.values() if Plan.restore(r['build']) == plan), None)
-        if exact and exact.get('icons'):
+        for row in records.values():
+            if not row.get('icons') or Plan.restore(row['build']) != plan:
+                continue
             try:
-                self._reuse(current, exact['slot'], exact['icons'], plan.core)
+                self._reuse(current, row['slot'], row['icons'], plan.core)
                 return plan
             except _KeepCurrent:
-                # A deleted or edited slot is not proof of ownership. Scan for
-                # a usable badge and do not duplicate the disputed plan.
-                pass
-        if current != '01' or exact or self.check_capacity:
-            # The list opens around the active card, often near the very end.
-            # Search the earlier presets too before deciding a new one is needed.
+                # A moved or edited card is not proof of ownership.
+                continue
+        strict = getattr(self.task, 'require_emblem', False)
+        reuse_only = strict and getattr(self.task, 'duel_badge_reuse_only', False)
+        full_target = bool(self.required and not reuse_only and len(plan.items) == self.unlocked)
+        seek_existing = not full_target or plan.core == '命运徽记'
+        # A planned build with no verified match only needs the end of the
+        # list. A reuse-only probe must also inspect rows above the active one.
+        if seek_existing or self.pending:
             for _ in range(PRESET_LIMIT):
-                if '01' in slot_rows(self.task,self._list_frame()):
+                if '01' in slot_rows(self.task, self._list_frame()):
                     break
                 self._scroll_list(30)
         fallback = None
-        strict = getattr(self.task, 'require_emblem', False)
-        reuse_only = strict and getattr(self.task, 'duel_badge_reuse_only', False)
         last_view = None
         still = 0
-        for attempt in range(PRESET_LIMIT+1):
+        self.task.info_set('配装', '检查可用方案位')
+        for attempt in range(PRESET_LIMIT + 1):
             frame = self._list_frame()
             rows = slot_rows(self.task, frame)
             blank = self._blank(frame, rows)
-            if blank:
-                self.task.duel_slots_full = False
-                self.task._duel_slots_checked = True
             self._recover(records, frame, rows, blank)
-            recorded = any(Plan.restore(r['build']) == plan for r in records.values())
-            can_create = (not reuse_only and not recorded and not self.pending and len(records) < PRESET_LIMIT
-                          and (self.required > 0 or plan.core != '命运徽记'))
-            for slot, y in rows.items():
-                if not ROW_TOP < y < ROW_BOTTOM:
-                    continue
-                core = read_emblem(frame, y)
-                if not core or (core != plan.core and (strict or not self.required)):
-                    continue
-                if self.required and not has_curios(frame, self.required, self.unlocked, y):
-                    continue
-                icons = card_features(frame, y)
-                priority = (core == plan.core, slot == current)
-                if same_icons(frame, y, icons) and (not fallback or priority > fallback[0]):
-                    fallback = (priority, slot, icons, core)
-            if (fallback and fallback[3] == plan.core and not self.pending
-                    and (not can_create or (strict and not self.required)
-                         or plan.core == '命运徽记')):
-                break
+            if seek_existing and not self.pending:
+                for slot, y in rows.items():
+                    if not ROW_TOP < y < ROW_BOTTOM or read_emblem(frame, y) != plan.core:
+                        continue
+                    if self.required and not has_curios(frame, self.required, self.unlocked, y):
+                        continue
+                    icons = card_features(frame, y)
+                    if same_icons(frame, y, icons):
+                        fallback = (slot, icons)
+                        break
+                if fallback and (reuse_only or strict and not self.required or plan.core == '命运徽记'):
+                    break
             if blank:
-                if (can_create and not (fallback and plan.core == '命运徽记')
-                        and blank[1]['slot'] not in records and blank[1]['slot'] != current):
+                slot = blank[1]['slot']
+                if (not reuse_only and not self.pending and slot != current
+                        and (self.required or plan.core != '命运徽记')):
                     self.blank = blank[1]
                     actual = self._new_build(plan)
-                    self._save(current, actual, records)
+                    # _new_slot verified a blank and its preceding card twice.
+                    # Local entries at or after that blank are stale after a
+                    # manual deletion. Do not let them block a verified free slot.
+                    live = {k: v for k, v in records.items() if k < slot}
+                    self._save(current, actual, live)
                     return actual
                 break
-            view=max(rows.items()) if rows else None
-            still=(still+1 if view and last_view and view[0]==last_view[0]
-                   and abs(view[1]-last_view[1])<.009 else 0)
+            view = max(rows.items()) if rows else None
+            still = (still + 1 if view and last_view and view[0] == last_view[0]
+                     and abs(view[1] - last_view[1]) < .009 else 0)
             if still >= 2:
                 break
             last_view = view
             if attempt < PRESET_LIMIT:
                 self._scroll_list(-22)
         if fallback:
-            _, slot, icons, core = fallback
-            # This is an observed card, not evidence of the planned dice tier.
-            self._reuse(current, slot, icons, core)
+            # A same-badge fallback satisfies a reuse-only probe but does not
+            # establish that the planned dice and curios are equipped.
+            self._reuse(current, *fallback, plan.core)
             return None
         if self.pending:
             raise _KeepCurrent('上次保存尚未核实')
-        if (not reuse_only and not blank and not recorded and still>=2 and rows and int(max(rows))==PRESET_LIMIT
-                and self.required and plan.core!='命运徽记'):
-            return self._recycle(current,records,plan)
+        if full_target and not blank:
+            self.full = True
+            if still < 2 or not rows or max(rows) != LAST_SLOT:
+                raise _KeepCurrent('方案列表末位未核实，保留当前配装')
+            return self._recycle(current, records, plan)
         raise _KeepCurrent('未找到可复用的同徽记方案或可用空位')
 
     def _new_build(self, plan):
@@ -937,7 +970,7 @@ class Gear:
                 raise SetupError('路线配装与应携带的收藏品数量不符')
             records = self._records()
             active = getattr(task, '_duel_active', None)
-            if not self.check_capacity and active and len(active) == 3 and active[:2] == (self.profile, plan):
+            if active and len(active) == 3 and active[:2] == (self.profile, plan):
                 frame = self._shot()
                 if (same_challenge(frame, active[2], self.unlocked or 3)
                         and read_emblem(frame) == plan.core and page.slots_ok):
@@ -945,7 +978,7 @@ class Gear:
                     task.info_set('配装', f'沿用已核对的{plan.core}方案')
                     return False
             task._duel_active = None
-            if (not self.check_capacity and page.emblem == plan.core and page.slots_ok and
+            if (page.emblem == plan.core and page.slots_ok and
                     ((not self.required and getattr(task, 'require_emblem', False))
                      or getattr(task, 'duel_badge_reuse_only', False)
                      or plan.core == '命运徽记') and not self.pending
@@ -962,20 +995,14 @@ class Gear:
             self._wait(MAIN, '编辑', exact=True)
             opened = True
             current = self._current_slot()
-            if not current:
-                raise _KeepCurrent('无法核对当前方案编号')
-            if self.check_capacity:
-                self._capacity(records)
-                if getattr(task,'duel_slots_full',False):
-                    # Offer a free slot before changing even the selected
-                    # player preset. Recheck the list after the user resumes.
-                    task._duel_slots_checked=False
-                    self._close_list()
-                    raise SetupError(SLOTS_FULL)
+            if not current or current > LAST_SLOT:
+                self._close_list()
+                raise SetupError('配装未核实 · 无法核对当前方案编号')
             confirmed = self._select(current, records, plan)
         except (_KeepCurrent, InvalidPlan) as exc:
-            if self.revising and self._draft:
-                task.duel_retry_gear=True
+            if self.full or (opened and self.required and self.pending):
+                self._close_list()
+                raise SetupError(f'配装未核实 · {exc}') from exc
             task.info_set('配装', f'{exc}，回到详情复核装备' if self.required else f'{exc}，沿用当前方案')
         if opened:
             self._close_list()
@@ -990,4 +1017,6 @@ class Gear:
                         (not self.required or has_curios(frame, self.required, self.unlocked))):
                     task._duel_active = (self.profile, confirmed, challenge_features(frame, self.unlocked or 3))
                     task._verified_build = confirmed
+                elif self.full:
+                    raise SetupError('配装未核实 · 未确认调整后的徽记和收藏品')
         return opened

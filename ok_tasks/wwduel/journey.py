@@ -282,7 +282,7 @@ class Journey:
                 if self.blocked:
                     keys=sorted(self.blocked)
                     targets='、'.join(dict.fromkeys(k.split('/')[0] for k in keys))
-                    raise Unfinished('配装未核实 · '+targets+'，请检查徽记、收藏品和方案空位')
+                    raise Unfinished('配装未核实 · '+targets+'，请检查徽记、方块和收藏品')
                 stuck=[k.split('/')[0] for k,v in self.missed.items() if v>=4]
                 if stuck:
                     raise Unfinished('未能走到 · '+stuck[0]+'，请走到对手身边后按 F9')
@@ -325,8 +325,7 @@ class Journey:
                 upcoming=self._ordinary(view.won(step),after)
                 if upcoming and upcoming.name!=step.name:
                     self.following=upcoming.name
-            # A full list may recycle a script-created card only when no
-            # outstanding encounter on this route needs the original build.
+            # Prefer a disposable assistant preset over replacing slot 08.
             path=routes.library().plans[routes.scenario(self.goal,self.six)]
             badges=stash.badges if stash else None
             self.reserved=frozenset(s.build for s in path if s.key!=step.key and
@@ -371,6 +370,19 @@ class Journey:
             if getattr(io,'owned',None):
                 view=replace(view,owned=dict(Counter(view.owned or {})|Counter(io.owned)))
                 after=_credit(stash,view,step)
+            if outcome=='reselect':
+                # Equipment and a missed start cannot change the map. F9
+                # returns to the actual table, not to the seven-page scan.
+                held=exclude=None
+                retry=step.key
+                io.save(self,view,'原地复核牌桌',step)
+                continue
+            if outcome=='@rescan':
+                # A different, manually started game actually settled.
+                self.played+=1
+                view=stash=held=exclude=retry=waiting=None
+                reviewed=badge_probe=False
+                continue
             if outcome=='blocked':
                 # A newly saved card can still be dimmed by the list animation.
                 # Read the same table once more before buying a long detour
@@ -384,8 +396,6 @@ class Journey:
                 if manual and hasattr(io,'message'):
                     io.message('当前桌',step.name+' · 配装未核实')
                 io.save(self,view,'装备未能核实',step)
-                if not step.emblem and not manual:
-                    view=None
                 continue
             self.played+=1
             self.current=step.build
@@ -417,7 +427,7 @@ class Journey:
                     raise Unfinished('连续落败 3 次 · '+step.name+'，请检查配装后按 F9')
                 if n in (4,8,12):
                     self.delayed[step.key]=self.played+2
-                if n%2==0 and not step.emblem:
+                if not manual and n%2==0 and not step.emblem:
                     view=None
                 else:
                     retry=step.key

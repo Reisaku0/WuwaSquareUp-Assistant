@@ -7,8 +7,9 @@ from collections import Counter
 from dataclasses import dataclass
 import re
 
+from .cube.engine.models import BattlePhase
 from .rivals import BOSSES, match_name
-from .wardrobe import Gear, MAIN, RISK, SLOTS_FULL, SetupError, has_dialog, slot_requirements
+from .wardrobe import Gear, MAIN, RISK, SetupError, has_dialog, slot_requirements
 from .wardrobe.cards import (challenge_features, detail_curios, has_curios, read_emblem,
                              same_challenge, slot_rows)
 from .wardrobe.loadout import InvalidPlan, Plan
@@ -298,43 +299,91 @@ def _enter(task, difficulty, page, profile):
         raise SetupError(f'未能连续核实{wanted or "目标徽记"}，保留在挑战详情')
     if task._verified_build and task.duel_emblem != task._verified_build.core:
         raise SetupError('开局前配装发生变化')
+    _start_and_wait(task, difficulty, profile, latest, count, unlocked)
+
+
+def _start_and_wait(task, difficulty, profile, page, count, unlocked):
+    """Retry only a positively unchanged button, never a disappearing one."""
+    icons = challenge_features(task.frame, unlocked or 3)
     task.executor.check_enabled()
-    if not task.click(*latest.start, down_time=.09, after_sleep=1.3):
-        raise SetupError('开始挑战点击未送达')
-    confirmed = False
-    for _ in range(8):
+    task._start_sent = True
+    task.click(*page.start, down_time=.09, after_sleep=1.3)
+    confirmed = retried = transitioning = False
+    retryable = bool(profile and page.emblem and icons)
+    stayed = 0
+    # Wait through a slow VS animation without treating a blank frame as a
+    # game. Only a recognised board or its opening tutorial costs a match.
+    for _ in range(48):
         frame = task.next_frame()
-        if frame is not None:
-            message = _text(task, frame, (.28, .415, .72, .54))
-            if RISK.search(message):
-                raise SetupError('检测到消耗确认，已停止')
-            button = _button(task, frame, (.56, .56, .80, .71), '确定')
-            if button:
-                if confirmed or '槽位' not in message or '开始挑战' not in message:
-                    raise SetupError('出现未识别的确认框')
-                if count and count == unlocked:
-                    # A full plan cannot legitimately produce this warning.
-                    # Do not suppress it. Only tell the route to move on after
-                    # confirming we have returned to the same challenge page.
-                    task.executor.check_enabled()
-                    task.send_key('esc', down_time=.08, after_sleep=.8)
-                    _choose(task, difficulty, page.name)
-                    task.duel_build_blocked = True
-                    raise SetupError('游戏提示有未装备的收藏品槽位，已取消挑战')
-                from .sense import once
-                if once(task,frame):
-                    frame=task.next_frame()
-                    message=_text(task,frame,(.28,.415,.72,.54))
-                    button=_button(task,frame,(.56,.56,.80,.71),'确定')
-                    if not button or RISK.search(message) or '槽位' not in message or '开始挑战' not in message:
-                        raise SetupError('勾选后空位提示已变化，未确认')
+        if frame is None:
+            retryable = False
+            stayed = 0
+            task.sleep(.35)
+            continue
+        if profile != getattr(task, 'duel_profile', ''):
+            raise SetupError('开局前角色发生变化')
+        start = _button(task, frame, START, '开始挑战')
+        if not start and task._battle_phase(joining=True) in (
+                BattlePhase.PLAYER_ROLL, BattlePhase.PLAYER_SELECT, BattlePhase.ENEMY_TURN,
+                BattlePhase.ANIMATION_WAIT, BattlePhase.POPUP_CLICK_CONTINUE, BattlePhase.POPUP_TUTORIAL):
+            return
+        message = _text(task, frame, (.28, .415, .72, .54))
+        if RISK.search(message):
+            raise SetupError('检测到消耗确认，已停止')
+        button = _button(task, frame, (.56, .56, .80, .71), '确定')
+        if button:
+            if confirmed or '槽位' not in message or '开始挑战' not in message:
+                raise SetupError('出现未识别的确认框')
+            if count and count == unlocked:
+                # A full plan cannot legitimately produce this warning.
                 task.executor.check_enabled()
-                task.click(*button.center(), down_time=.08, after_sleep=1)
-                confirmed = True
-            elif '挑战详情' not in _text(task, frame, TITLE) and not _button(task, frame, START, '开始挑战'):
-                return
-        task.sleep(.4)
-    raise SetupError('未确认进入对局，未重复点击')
+                task.send_key('esc', down_time=.08, after_sleep=.8)
+                _choose(task, difficulty, page.name)
+                task.duel_build_blocked = True
+                raise SetupError('游戏提示有未装备的收藏品槽位，已取消挑战')
+            from .sense import once
+            if once(task,frame):
+                frame=task.next_frame()
+                message=_text(task,frame,(.28,.415,.72,.54))
+                button=_button(task,frame,(.56,.56,.80,.71),'确定')
+                if not button or RISK.search(message) or '槽位' not in message or '开始挑战' not in message:
+                    raise SetupError('勾选后空位提示已变化，未确认')
+            task.executor.check_enabled()
+            task.click(*button.center(), down_time=.08, after_sleep=1)
+            confirmed, retryable = True, False
+        elif not start or has_dialog(frame) or '挑战详情' not in _text(task, frame, TITLE):
+            retryable = False
+            stayed = 0
+            if not transitioning:
+                task.info_set('开局', '等待棋局 · 画面切换中')
+                transitioning = True
+        else:
+            stayed += 1
+            if retryable and not retried:
+                try:
+                    current = _inspect(task, difficulty, page.name, frame=frame)
+                except SetupError:
+                    # A fading label must not trigger a second click, but a
+                    # valid board may still appear on the next frame.
+                    current = None
+                if (not current or current.selected != difficulty or not current.slots_ok
+                        or current.emblem != page.emblem or not same_challenge(frame, icons, unlocked or 3)):
+                    retryable = False
+                elif stayed == 3:
+                    # Restoring focus can itself change the scene. Re-read
+                    # everything on the next frame before clicking again.
+                    focus = getattr(getattr(task.executor, 'interaction', None), 'restore_game_input', None)
+                    if focus and focus() is False:
+                        retryable = False
+                elif stayed >= 4:
+                    task.info_set('开局', '仍在原桌 · 已核对配装，补点一次')
+                    task.executor.check_enabled()
+                    task.click(*current.start, down_time=.14, after_sleep=1.3)
+                    retried, stayed = True, 0
+            if stayed >= 7:
+                break
+        task.sleep(.35)
+    raise SetupError('未确认进入对局，请留在挑战详情或已打开的棋局')
 
 
 class SetupMixin:
@@ -355,6 +404,7 @@ class SetupMixin:
 
     def start_challenge(self, difficulty: str, *, auto_equip: bool) -> bool:
         self._verified_build = None
+        self._start_sent = False
         self.duel_build_blocked = False
         self.duel_emblem = ''
         profile = getattr(self, 'duel_profile', '')
@@ -369,26 +419,16 @@ class SetupMixin:
             if auto_equip and profile and self.duel_build is not None:
                 # A freshly saved row may still be scrolling when first read.
                 # Re-enter once to resolve the save journal and activate it.
-                for attempt in range(2):
+                for _ in range(2):
                     gear = Gear(self)
-                    self.duel_retry_gear=False
                     if gear.prepare(page):
                         page = _choose(self, difficulty, page.name)
-                    if self.duel_retry_gear and not attempt:
-                        self.info_set('配装','调整未生效 · 留在当前对手重试一次')
-                        continue
                     if page.slots_ok and not (gear.required and gear.pending):
                         break
             self.info_set('开局', f'{page.name} · {difficulty}')
             _enter(self, difficulty, page, profile)
             return True
         except SetupError as err:
-            if self.duel_build_blocked and getattr(self, 'duel_slots_full', False):
-                # No viable card and no writable slot. Let the player free a
-                # slot before retrying instead of silently skipping this task.
-                self.duel_build_blocked = False
-                self._duel_slots_checked = False
-                err = SetupError(SLOTS_FULL)
             self.info_set('开局', str(err))
             self.log_info(f'方块对决已暂停，{err}')
             return False

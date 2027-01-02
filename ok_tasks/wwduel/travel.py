@@ -11,6 +11,10 @@ class Paused(RuntimeError):
     pass
 
 
+class DialogueInterrupted(Paused):
+    """The current interaction failed before a match could begin."""
+
+
 class NavigationMiss(Paused):
     """Only raised in a stable overworld where re-opening the map is safe."""
 
@@ -199,9 +203,9 @@ def converse(t, name, after=False):
         popup=see.confirm(t,f)
         if popup:
             if popup!='skip' or not last_skip or time.monotonic()-last_skip>=5:
-                raise Paused('对话中出现非预期确认框，未点击')
+                raise DialogueInterrupted('对话中出现非预期确认框，未点击')
             if see.once(t,f) and see.confirm(t,shot(t))!='skip':
-                raise Paused('勾选后对话提示发生变化')
+                raise DialogueInterrupted('勾选后对话提示发生变化')
             t.click(.655,.629,down_time=.08,after_sleep=.65)
             last_skip=0
             continue
@@ -223,7 +227,7 @@ def converse(t, name, after=False):
                 and see.near_target(t,f,name,None)):
             # An F press can be swallowed just after the result animation.
             # Only retry at a positively identified table, never in a dialog.
-            if taps:
+            if taps or name=='弗朗索瓦兹':
                 restore_focus(t)
             t.sleep(.22)
             check=shot(t)
@@ -253,7 +257,7 @@ def converse(t, name, after=False):
                     last_skip=0
                     continue
             if speaker and name and speaker!=name:
-                raise Paused(f'对话对象是{speaker}，与目标{name}不同')
+                raise DialogueInterrupted(f'对话对象是{speaker}，与目标{name}不同')
             if speaker or (name and not after and
                     '命运博弈' in see.text(t,f,(.16,.805,.84,.915))):
                 known=True
@@ -270,7 +274,7 @@ def converse(t, name, after=False):
         t.sleep(.32)
     if after:
         raise Paused('对局结束后尚未回到大世界')
-    raise Paused('未进入挑战详情，已停止。可在挑战详情直接重新运行')
+    raise DialogueInterrupted('未进入挑战详情，请回到牌桌或打开挑战详情')
 
 
 class _QuestMotion:
@@ -461,6 +465,17 @@ def _dylan_far(t,f,marker,distance):
     return metres is not None and 390<=metres<=410 and abs(metres-distance)<=3
 
 
+_LOW_TABLES={'弗朗索瓦兹':(11661,-5184,458),'逆刃':(12011,-4640,288)}
+
+
+def _table_floor(t,f,goal):
+    """A terrace or sign can be directly above the interaction position."""
+    pos=see.labelled_position(t,f)
+    if pos and dist(pos[:2],goal[:2])<=6 and -1<=pos[2]-goal[2]<=16:
+        return pos
+    return None
+
+
 def approach(t, name, *, timeout=165, from_beacon=False):
     """Use only a verified die target or the expected gold name. No blind movement."""
     from . import flight,hall,station
@@ -506,6 +521,9 @@ def approach(t, name, *, timeout=165, from_beacon=False):
     guided=tried_coords=checked_table=checked_ambush=checked_entry=False
     seat_hop=False
     seat_position=None
+    ledge_steps=stool_steps=0
+    stool_origin=None
+    lower=_LOW_TABLES.get(name)
     wall_side='a' if (attempt%2==1) != (name=='芙蕾雅') else 'd'
     while time.monotonic()<end:
         f=shot(t)
@@ -525,6 +543,14 @@ def approach(t, name, *, timeout=165, from_beacon=False):
         blank=0
         marker=locate_marker(f)
         recent=time.monotonic()<near_until
+        place=None
+        if lower and (not marker or marker.y/t.height>.64
+                or last_distance is not None and last_distance<=10):
+            place=_table_floor(t,f,lower)
+            if place and abs(place[2]-lower[2])<=1 and dist(place,lower)<=3.2:
+                t._close_walk=name
+                recent=True
+                near_until=time.monotonic()+4
         # The party portraits can cover the seated NPC after a direct
         # landing. Keep both challenge-prompt checks and the name check
         # in the opened detail, even when the tracker has disappeared.
@@ -618,6 +644,30 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             progress=time.monotonic()
             if guided:
                 continue
+        above_table=(place and place[2]>=lower[2]+2 and (not marker or marker.y/t.height>.66))
+        close_below=(not place and marker and marker.y/t.height>.67
+                     and last_distance is not None and last_distance<=7)
+        if (lower and (above_table or close_below) and ledge_steps<3 and native
+                and native.on_wall(f) and not see.prompt(t,f) and flight.mode(f)!='pilot'):
+            # The first frame after landing may have only a downward arrow
+            # and no distance. The floor itself is independent evidence.
+            ledge_steps+=1
+            t.info_set('阶段',f'{name} · 松开攀爬，落地复核桌位')
+            t.send_key('x',down_time=.12,after_sleep=.75)
+            progress=time.monotonic()
+            wall_since=wall_distance=None
+            edge_count=wall_steps=below=stagnant=0
+            continue
+        if (name=='弗朗索瓦兹' and place and 461<=place[2]<=464 and ledge_steps<3 and native
+                and abs(place[0]-11661)<=1 and -5182<=place[1]<=-5179
+                and marker and marker.y/t.height>.66 and abs(marker.x/t.width-.5)<.07
+                and not see.prompt(t,f) and flight.mode(f)!='pilot'):
+            # The normal backstep and strafe climb back onto the terrace.
+            ledge_steps+=1
+            t.info_set('阶段',f'{name} · 从露台下到桌旁')
+            walk(t,'w',min(.4,max(.14,(place[1]+5183)/7)))
+            t.sleep(.35)
+            continue
         if recent and not close_waited:
             close_waited=True
             t.sleep(.28)
@@ -640,6 +690,21 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             tag=see.npc(t,f,name)
             prompted=see.prompt(t,f)
             close=recent or (last_distance is not None and last_distance<=10)
+            if (place and abs(place[2]-lower[2])<=1 and not prompted
+                    and not tag and stool_steps<4 and native and not native.on_wall(f)
+                    and flight.mode(f)!='pilot'):
+                # Once below the lip the tracker vanishes. Use the same short
+                # measured steps as the station rescue, stopping at the stool.
+                stool_steps+=1
+                t.info_set('阶段',f'{name} · 已到下层，靠近桌旁')
+                if (stool_steps==1 and seen and abs(last_x-.5)<=.075
+                        and last_distance is not None and last_distance<=4
+                        and dist(place[:2],lower[:2])==1):
+                    walk(t,'w',.13)
+                else:
+                    station._step(t,place[:2],lower[:2],stool_origin,stool_steps)
+                stool_origin=place[:2]
+                continue
             if (native and name=='沉默的男人' and (from_beacon or flown) and not checked_ambush and lost>=2
                     and not tag and not prompted and
                     (last_distance is not None and last_distance<=35 or station.position(t,f))):
@@ -688,7 +753,8 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                     else:
                         t.sleep(.32)
                     continue
-            if recent and lost==5 and approach_steps and not prompted and not tag and not pier_checked:
+            if (recent and lost==5 and approach_steps and not prompted and not tag and not pier_checked
+                    and not place and not stool_steps):
                 t.info_set('阶段',f'{name} · 退半步复核挑战键')
                 walk(t,'s',.36)
                 continue
@@ -739,7 +805,7 @@ def approach(t, name, *, timeout=165, from_beacon=False):
                 turn(t,round(.33*t.width),0)
             else:
                 t.sleep(.35)
-            if lost>=12:
+            if lost>=12 and not (lower and (tag or prompted) and lost<17):
                 _miss(t,f'{name} 的追踪标记已消失，未识别到挑战键')
             continue
         seen+=1
@@ -1165,7 +1231,8 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             else:
                 yaw=round(dx*1920*.86)
             turn(t,round(yaw*t.width/1920),round(pitch*t.height/1080))
-            if abs(dx)<.062 and edge_count>=3 and (y<.4 or last_distance is not None):
+            if (abs(dx)<.062 and edge_count>=3 and (y<.4 or last_distance is not None)
+                    and not (lower and (place or last_distance is not None and last_distance<=7))):
                 f2=shot(t)
                 again=locate_marker(f2)
                 if (again and again.edge and see.hud(f2) and not see.confirm(t,f2)

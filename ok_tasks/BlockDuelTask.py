@@ -65,7 +65,6 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
 
     def run(self):
         self.duel_owned = {}
-        self.duel_slots_full = self._duel_slots_checked = False
         self.duel_badge_reuse_only = False
         self.duel_match = None
         self.duel_follow = ''

@@ -28,7 +28,7 @@ PANEL=HERE/'ui/panel.html'
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 LOGDIR=HOME/'logs'
 APP_NAME='掷个大的！'
-VERSION='v1.2.3'
+VERSION='v1.2.4'
 GOALS={'fast':'快速拿满奖励','clear':'全图首胜','all':'全部任务'}
 RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
           '@retained page':'奖励已领，未确认回到大世界。云游戏窗口已保留。',
@@ -509,16 +509,23 @@ class Engine(QObject):
         if tag=='阶段' and text.startswith('请自行选择排队队列'):
             self.state.update(phase='请选择排队队列',hint=text)
             self.panel.alert('请选择排队队列','请在云鸣潮窗口选择队列，选完自动继续。',important=True)
-        elif tag=='提示' and ('时长可能不足' in text or '8 个方案位已满' in text):
-            self.panel.alert('方案位已满' if '方案位' in text else '免费时长可能不足',text,important=True)
+        elif tag=='提示' and '时长可能不足' in text:
+            self.panel.alert('免费时长可能不足',text,important=True)
             self.send(toast=text)
         elif tag=='带路' and text.startswith('手动 · '):
             self.state.update(phase='手动带路',hint='请靠近'+text.split(' · ',1)[1]+'，识别到挑战提示后自动继续。按 F9 恢复自动。')
+        elif tag=='带路' and text.startswith(('挑战未响应','选择再战')):
+            again=text.startswith('选择再战')
+            self.state.update(phase='请选「再次挑战」' if again else '挑战键没响应',
+                              hint='打开挑战详情后会自动接手。' if again else '请按 F 打开挑战，助手会自动接手。')
         elif tag=='阶段' and text.startswith('已松键并保留云游戏'):
             reason=text.split(' · ',3)[-1]
             self.issue=reason
-            self.state.update(phase='等待重新核对',hint=text)
-            self.panel.alert('自动操作已暂停',reason+('' if 'F9' in reason else '。处理后按 F9 重新核对。'),important=True)
+            local='F9 原地继续' in text
+            self.state.update(phase='等待原地继续' if local else '等待重新核对',hint=text)
+            action='原地继续' if local else '重新核对'
+            self.panel.alert('牌桌已暂停' if local else '自动操作已暂停',
+                             reason+('' if 'F9' in reason else f'。处理后按 F9 {action}。'),important=True)
         elif tag in ('阶段','提示','异常','进度','徽记进度','对手','追踪','开局','配装','复盘','秘藏','重试','地图识别'):
             self.state['hint']=text
             if self.current in GOALS:

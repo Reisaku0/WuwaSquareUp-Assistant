@@ -1,5 +1,6 @@
 """Link the pure planner to positively identified Chinese game screens."""
 import threading
+import time
 from math import dist
 from . import menu, sense, stash, records, prep, routes
 from .battle import BattleTimeout
@@ -7,7 +8,7 @@ from .cube.engine.models import BattlePhase
 from .journey import MissedTarget, QuestOccupied, Unfinished
 from .records import trace
 from .routes import Map, MAP_KEYS, maxed
-from .travel import Paused, NavigationMiss, GuideRequested, approach, converse, shot, speaker_name, _frame
+from .travel import Paused, DialogueInterrupted, NavigationMiss, GuideRequested, approach, converse, shot, speaker_name, _frame
 
 
 class ScreenPort:
@@ -21,6 +22,9 @@ class ScreenPort:
         self.nearby = None
         self.last_table = None
         self._interrupted = None
+        self._arrival = None
+        self._f_attempts = 0
+        self._f_time = 0
 
     def check(self):
         self.t.executor.check_enabled()
@@ -253,9 +257,14 @@ class ScreenPort:
         if sense.confirm(t,f):
             return 'busy',None
         if sense.hud(f):
-            if not sense.prompt(t,f):
+            row=sense.prompt_row(t,f)
+            if row is None:
                 return 'away',None
-            name=sense.table_name(t,f)
+            name=sense.table_name(t,f,prompt_checked=True)
+            if not name and self.manual:
+                # The dice identify the activity, never an opponent. Read
+                # the speaker or detail instead of guessing from the route.
+                return ('dice' if sense.duel_icon(f,row) else 'obscured'),None
             # In the hall the avatar may cover the entire nameplate. Only use
             # a precise three-dimensional table position plus the challenge key.
             if not name:
@@ -307,11 +316,31 @@ class ScreenPort:
             self.t,f,(.66,.48,.865,.706),target_height=1440)}
         return '再次挑战' in options and '离开' in options
 
+    def _open_local(self,name):
+        """Interact once. Only a fresh pair of observations can authorize a retry."""
+        t=self.t
+        self.check()
+        if not self.manual or self._f_attempts>=2:
+            return False
+        if self._f_attempts:
+            focus=getattr(t.executor.interaction,'restore_game_input',None)
+            if focus:
+                focus()
+            expected=('near',name) if name else ('dice',None)
+            if self._table_state(_frame(t))!=expected or not self.manual:
+                return False
+        self._f_attempts+=1
+        self._f_time=time.monotonic()
+        t.info_set('阶段',f'与{name}交互' if name else '已看到挑战 · 确认对手')
+        t.send_key('f',down_time=.12,after_sleep=.62)
+        return True
+
     def wait_table(self,recommended_name,exclude=None):
         """The recommendation never authorizes input or constrains the player's choice."""
         t=self.t
         t.duel_follow=''
         t._guard_entry=False
+        self._arrival=None
         if not self.manual:
             return None
         previous=None
@@ -325,8 +354,21 @@ class ScreenPort:
                 if kind=='other' and t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE:
                     kind='battle'
                 if (kind,name)==previous and self.manual:
+                    if kind in ('away','detail','dialogue','battle'):
+                        self._f_attempts=0
                     if kind=='away':
                         exclude=None
+                        self.message('带路',waiting)
+                    elif kind in ('dice','near') and self._f_attempts and time.monotonic()-self._f_time<2.5:
+                        # Keep polling through the cloud's input delay.
+                        pass
+                    elif kind in ('dice','near') and self._f_attempts>=2:
+                        self.message('带路','挑战未响应 · '+(name or ''))
+                    elif kind=='dice':
+                        if not exclude and self._open_local(None):
+                            previous=None
+                            f=_frame(t)
+                            continue
                         self.message('带路',waiting)
                     elif kind=='obscured':
                         # Standing on the previous NPC hides the nameplate
@@ -335,7 +377,13 @@ class ScreenPort:
                     elif kind=='battle':
                         if self._join_local():
                             return '@rescan'
+                    elif (kind=='dialogue' and name!=exclude and self._repeat_menu(f)
+                          and sense._white(f,(.598,.557,.612,.582))<.3):
+                        self.message('带路','选择再战 · '+name)
                     elif name and name!=exclude:
+                        # Transfer the confirmed observation to the planner
+                        # once. No second round of OCR before pressing F.
+                        self._arrival=(time.monotonic(),kind,name,f)
                         return name
                     elif name and kind=='detail':
                         # The player entered an unnecessary or locked table.
@@ -346,7 +394,7 @@ class ScreenPort:
                     elif name and name==exclude:
                         self.message('带路',waiting)
                 previous=(kind,name)
-                t.sleep(.23 if name or kind=='battle' else .45)
+                t.sleep(.18 if name or kind in ('dice','battle') else .35)
                 f=_frame(t)
             return None
         finally:
@@ -357,56 +405,79 @@ class ScreenPort:
         t=self.t
         t.duel_follow=''
         self._repeated=repeated
+        arrival,self._arrival=self._arrival,None
         if not self.manual:
             return False
-        f=self._local_frame()
-        kind,name=self._table_state(f)
-        if repeated or retry:
+        if arrival and arrival[2]==step.name and time.monotonic()-arrival[0]<.5:
+            _,kind,name,f=arrival
+        else:
+            f=self._local_frame()
+            kind,name=self._table_state(f)
             # The F key and nameplate can lag the HUD at settlement. No
             # walking, turning or chasing if the player has left the table.
-            for _ in range(4):
+            for _ in range(4 if repeated or retry else 0):
                 if kind not in ('away','obscured') or not self.manual:
                     break
                 t.sleep(.22)
-                kind,name=self._table_state(_frame(t))
-        if name!=step.name:
-            return False
-        t.sleep(.22)
-        f=_frame(t)
-        if self._table_state(f)!=(kind,name) or not self.manual:
+                f=_frame(t)
+                kind,name=self._table_state(f)
+            if name!=step.name:
+                return False
+            t.sleep(.18)
+            f=_frame(t)
+            if self._table_state(f)!=(kind,name):
+                return False
+        if not self.manual:
             return False
         if kind=='detail':
+            self._f_attempts=0
             return True
-        if kind=='dialogue' and self._repeat_menu(f):
-            t.info_set('阶段',f'与{name}交互')
-            # Only confirm a highlighted rematch choice, never an unknown
-            # dialogue or a second selection the player has moved onto.
-            if sense._white(f,(.598,.557,.612,.582))<.3:
-                return False
-            t.send_key('f',down_time=.12,after_sleep=.65)
         if kind=='near':
-            self.check()
-            t.info_set('阶段',f'与{name}交互')
-            t.send_key('f',down_time=.12,after_sleep=.58)
+            if not self._open_local(name):
+                return False
             for _ in range(10):
                 frame=_frame(t)
+                if not self.manual:
+                    return False
                 if sense.confirm(t,frame):
-                    raise Paused('挑战前出现确认框，未点击')
+                    self._hold_table('挑战前出现确认框，请处理后回到桌边')
+                    return False
                 rival=prep._rival(t,frame)
                 if rival:
+                    self._f_attempts=0
                     if rival!=name:
-                        raise Paused('交互后对手变化，未开局，请返回大世界重新核对')
+                        t.info_set('当前桌',rival+' · 已换桌，重新选人')
+                        return False
                     return True
                 if sense.dialogue_icons(frame):
                     speaker=speaker_name(t,frame)
                     if speaker and speaker!=name:
-                        raise Paused('交互后对话对象变化，请返回大世界重新核对')
+                        t.info_set('当前桌',speaker+' · 已换桌，重新选人')
+                        return False
                     if speaker==name or (not speaker and sense.title(sense.text(t,frame,(.16,.805,.84,.915)))):
+                        f=frame
                         break
                 t.sleep(.28)
             else:
                 return False
-        converse(t,name)
+        self._f_attempts=0
+        if self._repeat_menu(f):
+            # Only the highlighted rematch is safe, never the exit option.
+            if sense._white(f,(.598,.557,.612,.582))<.3:
+                self.message('带路','选择再战 · '+name)
+                return False
+            if not self.manual:
+                return False
+            t.send_key('f',down_time=.12,after_sleep=.65)
+        try:
+            converse(t,name)
+        except DialogueInterrupted as exc:
+            if not self.manual:
+                raise
+            kind,who=self._table_state(_frame(t))
+            if kind=='busy' or (kind=='dialogue' and who==name) or kind=='other':
+                self._hold_table(str(exc))
+            return False
         return t.challenge_name()==name
 
     def select(self,step,repeated,retry):
@@ -612,6 +683,39 @@ class ScreenPort:
             t.info_set('阶段',f'{step.name}重新定位 · {error}')
             raise MissedTarget(str(error)) from error
 
+    def _hold_table(self,reason):
+        hold=getattr(self.t,'hold_table',None)
+        if not hold:
+            raise Paused(reason)
+        hold(reason)
+
+    def _recover_table(self,step,reason):
+        """Keep the live route, including the player's actual table and all counters."""
+        t=self.t
+        profile=t.duel_profile
+        t._battle_reset()
+        while True:
+            self._hold_table(reason)
+            # F9 may arrive in a list after the player finished editing.
+            # Never save/discard a draft or dismiss a confirmation for them.
+            prep.leave_list_if_confirmed(t)
+            f=_frame(t)
+            if t.duel_profile!=profile:
+                raise Paused('角色发生变化，未复用原角色进度')
+            kind,who=self._table_state(f)
+            if kind in ('near','dice','away','obscured','dialogue','detail'):
+                # Selection below reads the actual table again. A manual
+                # player may already have gone to another useful opponent.
+                self.last_table=step.name if who==step.name else None
+                return 'reselect'
+            if kind=='other' and t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE:
+                t.sleep(.2)
+                _frame(t)
+                if t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE and self._join_local():
+                    # An independently started match has no reliable target.
+                    return '@rescan'
+            reason='请先处理弹窗或结束配装编辑，回到挑战详情再按 F9'
+
     def play(self,step,level):
         self._entry_stash=None
         self._checked=None
@@ -624,19 +728,38 @@ class ScreenPort:
             t.sleep(.22)
             name=t.challenge_name()
         if name!=step.name:
+            if self.manual:
+                return 'reselect'
             raise Paused('开局前对手变化，未启动挑战')
         step.assign(t,level)
         t.duel_rematch=bool(step.emblem and self._repeated)
         t.info_set('阶段',f'核对挑战 · {step.name} · {step.mode}')
         equip=t.duel_build is not None and t.config.get('新建推荐配装',True)
         t.duel_build_blocked=False
-        if not t.start_challenge(step.mode,auto_equip=equip):
+        for attempt in range(2):
+            if t.start_challenge(step.mode,auto_equip=equip):
+                break
+            reason=t.info_get('开局') or '未确认开局'
+            if '角色' in reason:
+                raise Paused(reason)
+            # A transient OCR miss before clicking start is cheap to check
+            # here. A sent click is retried exclusively by prep on the same UI.
+            if (not attempt and not t._start_sent and (t.duel_build_blocked
+                    or reason.startswith('配装未核实 · ') or reason in (
+                    '对手姓名不清楚或已切换','未同时确认装备调整和开始挑战','无法确认难度选中状态',
+                    '开局前难度发生变化','开局前配装发生变化','挑战详情发生变化，未打开配装',
+                    '挑战画面尚未稳定','配装点击未送达'))):
+                t.sleep(.4)
+                if self._table_state(_frame(t))==('detail',step.name) and t.challenge_name()==step.name:
+                    t.info_set('阶段','原地复核牌桌 · '+step.name)
+                    continue
             if t.duel_build_blocked:
                 # The challenge has not started. A different missing badge
                 # can be prepared on this same, positively identified page.
-                self.last_table=step.name
-                return 'blocked'
-            raise Paused(t.info_get('开局') or '未确认开局')
+                if step.emblem or not self.manual:
+                    self.last_table=step.name
+                    return 'blocked'
+            return self._recover_table(step,reason)
         t.info_set('阶段',f'对局中 · {step.name}')
         t.duel_review=records.Review()
         try:

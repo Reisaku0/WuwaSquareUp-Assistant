@@ -1,6 +1,5 @@
 """Local recovery for the gas station ambush that blocks 沉默的男人."""
 import math
-import re
 import time
 
 from . import sense
@@ -84,20 +83,7 @@ def from_plateau(t,f):
 
 def position(t,f,*,at_table=False):
     """Only read the in-game coordinate label, and stay inside this station."""
-    if not sense.hud(f):
-        return None
-    point=None
-    reader=getattr(t.executor,'reader',None)
-    if reader:
-        # Text detection can split the coordinate at a comma on the bright
-        # forecourt. The tight single-line crop excludes the adjacent clock.
-        result=reader.ocr(sense.crop(f,(.019,.971,.119,.998)),det=False,cls=False)
-        if result and result[0]:
-            label,confidence=result[0][0]
-            hit=re.fullmatch(r'(\d{5})[,，](-\d{4})[,，](\d{3})',label.replace(' ',''))
-            if hit and confidence>=.88:
-                point=tuple(map(int,hit.groups()))
-    point=point or sense.coordinates(t,f)
+    point=sense.labelled_position(t,f)
     if point:
         x,y,z=point
         if at_table:

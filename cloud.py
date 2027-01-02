@@ -915,7 +915,7 @@ _RETRYABLE=_UNRESPONSIVE | {
     '目标详情与地图反复不符','对手地图分页或选中对象不稳定',
     '无法核对活动地图','看不清当前命运等级','命运等级与挑战赛进度矛盾',
     '未能从对手地图返回方块对决活动页','离开挑战详情后未能核实当前画面',
-    '未进入挑战详情，已停止。可在挑战详情直接重新运行','对局结束后尚未回到大世界',
+    '未进入挑战详情，请回到牌桌或打开挑战详情','对局结束后尚未回到大世界',
     '接管对局结束，尚未确认游戏返回位置','退出活动地图后未能回到大世界',
     '传送超时或未进入大世界','未检测到大世界画面，未发送移动键',
     '未能复核载具已收起','未能复核载具已收起，当前不在可操作的大世界',
@@ -928,15 +928,17 @@ _RETRYABLE=_UNRESPONSIVE | {
 }
 
 
-def _hold_page(page,event,reason):
+def _hold_page(page,event,reason,*,at_table=False):
     """Keep the existing window alive without input until the user rechecks or stops."""
     resume=threading.Event()
     event.guide=resume
-    print('  阶段   已松键并保留云游戏 · F9 重新核对 · F8 停止 · '+reason,flush=True)
+    action='原地继续' if at_table else '重新核对'
+    print(f'  阶段   已松键并保留云游戏 · F9 {action} · F8 停止 · '+reason,flush=True)
     try:
         while not event.is_set() and not page.is_closed() and page.url.startswith(CLOUD):
             if resume.is_set():
-                print('  阶段   正在重新核对当前目标',flush=True)
+                print('  阶段   原地复核牌桌 · 保留地图和任务进度' if at_table else
+                      '  阶段   正在重新核对当前目标',flush=True)
                 return True
             # Pump Playwright events, including explicit window closure.
             page.wait_for_timeout(350)
@@ -1052,6 +1054,14 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
 
     class LiveTask(BlockDuelTask):
         receipt=False
+
+        def hold_table(self, reason):
+            """F9 before a match must not tear down the current Journey."""
+            host=self.executor
+            host.interaction.release()
+            if not _hold_page(host.p,event,reason,at_table=True):
+                raise Stopped('云游戏页面已离开或收到停止指令')
+            host.guard_input()
 
         def next_frame(self):
             if getattr(event,'manual',None) and event.manual.is_set():

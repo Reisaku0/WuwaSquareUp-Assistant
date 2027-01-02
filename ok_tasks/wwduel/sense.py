@@ -54,6 +54,21 @@ def coordinates(t,f):
     return None
 
 
+def labelled_position(t,f):
+    """Read the single-line HUD position including the floor, without the clock."""
+    if not hud(f):
+        return None
+    reader=getattr(t.executor,'reader',None)
+    if reader:
+        result=reader.ocr(crop(f,(.019,.971,.119,.998)),det=False,cls=False)
+        if result and result[0]:
+            label,confidence=result[0][0]
+            hit=re.fullmatch(r'(\d{5})[,，](-\d{4})[,，](\d{3})',label.replace(' ',''))
+            if hit and confidence>=.88:
+                return tuple(map(int,hit.groups()))
+    return coordinates(t,f)
+
+
 def ground_xy(t,f):
     """World coordinates for short displacement checks. Ignore height and clock."""
     if not hud(f):
@@ -107,9 +122,9 @@ def npc(t,f,goal):
     positions=((x,y) for name,x,y in _tags(t,f) if name==goal)
     return min(positions,key=lambda p:abs(p[0]-.5),default=None)
 
-def table_name(t,f):
+def table_name(t,f,*,prompt_checked=False):
     """Disambiguate a challenge prompt in the hall using the physical table."""
-    if not prompt(t,f):
+    if not prompt_checked and not prompt(t,f):
         return None
     tags={n for n,_,_ in _tags(t,f,at_table=True)}
     if len(tags)>1:
@@ -143,8 +158,12 @@ def near_target(t,f,goal,mark,*,tracked_close=False):
 
 def prompt(t,f):
     """Require the actual F challenge line rather than any nearby character."""
+    return prompt_row(t,f) is not None
+
+
+def prompt_row(t,f):
     if not hud(f):
-        return False
+        return None
     labels=boxes(t,f,(.663,.382,.869,.645),target_height=1440)
     for box in labels:
         if clean(box.name) not in ('挑战','再次挑战','发起挑战','方块对决','命运博弈','开始挑战','开始对决','再次对决','发起对决'):
@@ -155,8 +174,25 @@ def prompt(t,f):
         ypos=y/f.shape[0]
         key=crop(f,(.631,ypos-.017,.652,ypos+.017))
         if np.mean(key.min(axis=2)>190)>.27:
-            return True
-    return False
+            return ypos
+    return None
+
+
+def duel_icon(f,row):
+    """Three bright faces separated by a dark Y, beside the selected F line."""
+    # A talk bubble has the same hexagonal rim. Check both the shape and
+    # the contrast of the inner gaps, allowing for small label OCR offsets.
+    area=crop(f,(.682-14/1920,row-18/1080,.682+14/1920,row+18/1080))
+    icon=cv2.resize(area.min(axis=2),(28,36))
+    faces=np.zeros((22,22),'uint8')
+    for face in ([(10,0),(19,4),(10,9),(2,4)],[(1,7),(8,12),(8,20),(1,16)],
+                 [(20,7),(13,12),(13,20),(20,16)]):
+        cv2.fillConvexPoly(faces,np.array(face),255)
+    cv2.circle(faces,(10,4),2,0,-1)
+    _,score,_,(x,y)=cv2.minMaxLoc(cv2.matchTemplate(icon,faces,cv2.TM_CCOEFF_NORMED))
+    cut=icon[y:y+22,x:x+22]
+    white=cut[faces==255].mean()
+    return score>.47 and white>150 and white-cut[faces==0].mean()>49
 
 def _white(f, area):
     return float(np.mean(crop(f,area).min(axis=2)>195))

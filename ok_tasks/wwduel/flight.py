@@ -909,6 +909,12 @@ def fly(t,name,f,attempt,*,short_hop=None,terrace=False,hall_entry=False):
                     t.info_set('阶段','雷迪欧 · 在脚手架前降落，沿公路步行')
                     break
                 if dist<=14:
+                    if name=='逆刃':
+                        # The last boost can leave the suit on the neon sign
+                        # above the table. Dismount at the wall, as on the
+                        # successful 12 m approach, instead of crossing it.
+                        t.info_set('阶段','逆刃 · 在招牌前收铠，步行靠近')
+                        break
                     if name=='威吉老妈':
                         # The dock extends around the table. Flying all the
                         # way to the die passes over it and inverts the arrow.

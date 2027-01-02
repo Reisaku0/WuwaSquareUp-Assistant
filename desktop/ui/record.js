@@ -60,16 +60,18 @@ function recommend(who,why=''){
     detail:(why?why+'\n':'')+'也可以先打其他对手\n走到桌旁，助手会自动接手',
     full:'推荐先打'+who+(why?'，'+why:'')+'。也可以先打其他对手，走到桌旁就会自动接手。'};
 }
-function paused(reason){
+function paused(reason,local=false){
   const item=[
     [/游玩时间已全部耗尽/,'游玩时间已全部耗尽','请自行补充时长或按 F8 停止'],
     [/未能核实免费时长/,'请确认免费时长','请核实免费权益后按 F9 重新检查'],
     [/免费时长已用完|时长不足/,'免费时长不足','请核实剩余时长，助手不会用库币'],
     [/付费|库币/,'请确认付费提示','请自行处理，助手不会用库币'],
-    [/8 个方案位已满/,'方案位已满','请手动空出一个方案位'],
+    [/未确认进入对局|未确认开局/,'还没进入棋局','留在挑战详情或棋局，按 F9 继续'],
+    [/弹窗或结束配装编辑/,'等待返回牌桌','请先处理弹窗或结束编辑'],
+    [/方案 08|方案列表末位/,'末位方案未核实','回到挑战详情，再按 F9 继续'],
     [/走到|无法抵达|寻路|未能找到|前往.*失败/,'没走到对手身边','请走到对手身边再重新核对'],
     [/连续落败|同一目标多次失败/,'连续挑战失利','请检查当前配装后再试'],
-    [/配装|装备|方案|收藏品|槽位/,'配装未核实','请检查徽记、收藏品和方案空位'],
+    [/配装|装备|方案|收藏品|槽位/,'配装未核实','请检查徽记、方块和收藏品'],
     [/徽记.*未核实/,'徽记任务待核对','请检查「命运挑战」后回到大世界'],
     [/任务占用/,'对手被任务占用','请完成前置任务后再试'],
     [/角色|别处登录|登录冲突/,'请核对登录角色','确认角色后再重新核对'],
@@ -77,9 +79,10 @@ function paused(reason){
     [/弹窗|提示|确认框/,'游戏内有提示','请自行处理云游戏中的提示'],
   ].find(([test])=>test.test(reason));
   const [,action,detail]=item||[null,'操作已暂停',reason.length<=24?reason:'请查看主窗口中的具体原因'];
-  const full=reason+(/F9/.test(reason)?'。':/请/.test(reason)?'。处理后按 F9 重新核对。':'。'+detail+'，处理后按 F9 重新核对。');
-  const person=reason.match(/^(?:未能走到|配装未核实|连续落败 3 次) · ([^，、 ]+)/)?.[1];
-  return {kind:'need',action,detail,full,recheck:true,reason,who:person};
+  const full=local?reason+(/F9/.test(reason)?'。':'。处理后按 F9 原地继续。'):
+    reason+(/F9/.test(reason)?'。':/请/.test(reason)?'。处理后按 F9 重新核对。':'。'+detail+'，处理后按 F9 重新核对。');
+  const person=local?undefined:reason.match(/^(?:未能走到|配装未核实|连续落败 3 次) · ([^，、 ]+)/)?.[1];
+  return {kind:'need',action,detail,full,recheck:true,local,reason,who:person};
 }
 // kind：travel 赶路，battle 对局，result 结算，need 要本人动手，work 其他。who 是对手名字。
 // 返回 null 表示玩家看到的画面不用变。
@@ -91,7 +94,6 @@ function explain({tag,text}){
     case '当前桌':return work(level,name,{who:''});
     case '建议对手':return recommend(name,level);
     case '提示':
-      if(text.startsWith('8 个方案位已满'))return work('方案位已满','请手动空出一个方案位',{full:text});
       if(text.includes('时长可能不足'))return work('免费时长可能不足',name,{full:text});
       return null;
     case '首胜进度':
@@ -104,6 +106,8 @@ function explain({tag,text}){
     case '带路':
       if(name==='等待选桌')return recommend(level);
       if(name==='调整视角')return {kind:'need',action:'看不清对手',who:level,detail:'请转动视角或按 F 进入挑战详情'};
+      if(name==='挑战未响应')return {kind:'need',action:'挑战键没响应',who:level,detail:'请按 F 打开挑战，助手会自动接手'};
+      if(name==='选择再战')return {kind:'need',action:'请选「再次挑战」',who:level,detail:'打开挑战详情后会自动接手'};
       if(name==='退出详情')return {kind:'need',action:'此桌无需再打',who:level,detail:'请退出详情，可自行选择下一位'};
       if(name==='离开对话')return {kind:'need',action:'此桌无需再打',who:level,detail:'请选择「离开」，再去找其他对手'};
       if(name==='手动')return {kind:'need',who:level,action:'请走到对手旁边',detail:'看到挑战提示就松手，不用开局'};
@@ -112,8 +116,13 @@ function explain({tag,text}){
       if(name==='自动')return {kind:'travel',who:level,action:'正在重新找路'};
       if(name==='建议接管')return {kind:'travel',who:level,action:'一直没走到',urge:true};
       return null;
-    case '开局': return work('正在准备对局','',level?{who:name,level}:{});
-    case '配装': return work('正在换配装');
+    case '开局':
+      if(name==='仍在原桌')return work('原地重试开局','对手、难度和配装已核对');
+      if(name==='等待棋局')return work('正在进入棋局','等待画面切换');
+      return work('正在准备对局','',/^(简单|困难|挑战赛)$/.test(level)?{who:name,level}:{});
+    case '配装':
+      if(name==='方案已满'||name==='列表已满')return work('正在调整配装',level,{full:text});
+      return work('正在换配装');
     case '对话': return work('正在对话','会自动跳过');
     case '当前决策':
     case '战况': return {kind:'battle'};
@@ -129,8 +138,10 @@ function explain({tag,text}){
     case '阶段':
       if(name==='已松键并保留云游戏'){
         const reason=text.split(' · ').slice(3).join(' · ')||'请查看运行记录';
-        return paused(reason);
+        return paused(reason,text.includes('F9 原地继续'));
       }
+      if(name==='原地复核牌桌')return work('正在核对牌桌','沿用地图和任务进度',{recheck:false});
+      if(name==='已看到挑战')return work('正在确认对手','确认后会自动配装和开局',{who:''});
       if(name==='正在重新核对当前目标')return work('正在重新核对','保留本次战绩',{who:'',recheck:false});
       if(/^已暂停|退出/.test(text))return null;
       if(name==='正在排队')return work('正在排队','排到后会自动进入游戏',{who:''});

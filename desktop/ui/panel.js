@@ -168,7 +168,7 @@ function record(row){
   if(tag==='带路'&&step.recommend&&suggestion?.who===step.who)step=suggestion;
   waiting=step.recheck?'已暂停':step.recommend?'等你到桌':step.kind==='need'?'等你操作':
     step.action==='正在排队'?'排队中':'';
-  if(tag==='提示'&&text.includes('方案位已满'))note(time,'方案位已满','请空出 1 个','warn');
+  if(tag==='配装'&&text.startsWith('方案已满 · '))note(time,'调整末位方案','08');
   if(tag==='提示'&&text.includes('时长可能不足'))note(time,'时长可能不足',text.split(' · ')[0],'warn');
   if(tag==='当前桌'||tag==='建议对手'){
     const [person,why]=text.split(' · ');
@@ -178,10 +178,10 @@ function record(row){
   if(step.recheck||step.recommend||step.action==='请选择排队队列')canGuide=Boolean(step.recheck);
   if(step.recheck!==undefined){
     canGuide=step.recheck;
-    put('guideLabel',canGuide?'重新核对':'手动带路');
+    put('guideLabel',canGuide?(step.local?'原地继续':'重新核对'):'手动带路');
     node('guide').setAttribute('aria-pressed','false');
     node('guide').removeAttribute('data-urge');
-    if(canGuide)note(time,'等待处理','按 F9 重新核对','warn');
+    if(canGuide)note(time,'等待处理',step.local?'按 F9 原地继续':'按 F9 重新核对','warn');
   }
   if(tag==='徽记进度')note(time,'徽记任务',text.split(' · ')[0]);
   if(step.who!==undefined)opponent(step.who,step.level);
