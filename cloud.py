@@ -361,10 +361,11 @@ def dedicated_page(pw,event,*,manual=False,browser_installer=None):
 
     def open_chrome(background):
         return pw.chromium.launch_persistent_context(
-            user_data_dir=profile,executable_path=exe,headless=background,chromium_sandbox=True,
+            user_data_dir=profile,executable_path=exe,headless=False,chromium_sandbox=True,
             no_viewport=True,locale='zh-CN',accept_downloads=False,
             ignore_default_args=['--password-store=basic','--use-mock-keychain'],
-            args=[factory.size() if background else '--start-maximized','--no-default-browser-check','--no-first-run',
+            args=[*(factory.launch_args() if background else ['--start-maximized']),
+                  '--no-default-browser-check','--no-first-run',
                   '--disable-extensions','--disable-sync','--force-device-scale-factor=1',
                   '--force-color-profile=srgb','--disable-direct-composition',
                   '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows',
