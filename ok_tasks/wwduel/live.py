@@ -128,10 +128,8 @@ class ScreenPort:
         # A player moving their own character retains control of those actions.
         t._guard_entry=not self.manual
         f=shot(t)
-        if sense.confirm(t,f)=='travel':
-            # The opening map scan cancels an old travel request and
-            # verifies this account before selecting a fresh destination.
-            return False
+        # No pending confirmation belongs to this fresh task.
+        menu._check_popup(t,f)
         if sense.hud(f):
             t.sleep(.18)
             shot(t)  # corroborate the profile on a second HUD frame

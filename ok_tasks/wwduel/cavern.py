@@ -4,9 +4,9 @@ from math import atan2,dist,pi,remainder
 import numpy as np
 import cv2
 
-from . import sense
+from . import menu, sense
 from .marker import locate_marker
-from .travel import Paused, _miss, shot, turn, walk
+from .travel import NavigationMiss, Paused, _miss, _walk_check, shot, turn, walk
 
 
 def _hub(t,f,ruins=False):
@@ -39,7 +39,7 @@ def _hub(t,f,ruins=False):
 def _map(t,f,region='布法罗南脉'):
     return (not sense.hud(f) and not sense.confirm(t,f)
             and region in sense.text(t,f,(.002,.022,.202,.14))
-            and '切换地图' in sense.text(t,f,(.637,.859,.926,.975)))
+            and '切换地图' in sense.text(t,f,menu._MAP_FOOTER))
 
 
 def _palace(t,f):
@@ -63,8 +63,45 @@ def _palace(t,f):
     return points[0] if len(points)==1 else None
 
 
+class _MapMiss(Exception):
+    """Navigation failed while a world-map layer may still be open."""
+
+
+def _travel_button(t,hub,place,beacon_type):
+    """A picker can sit over the marker. Never select an adjacent rival."""
+    reason=f'未核实{place}{beacon_type}，未传送'
+    for selected in (False,True):
+        pick=go=None
+        for _ in range(2):
+            f=shot(t)
+            if sense.hud(f):
+                raise _MapMiss(reason)
+            if menu._map_blocked(t,f):
+                raise Paused('信标选择遇到弹窗、对话或对局，未操作')
+            title=sense.text(t,f,menu._BEACON_TITLE)
+            travel=menu.button(t,f,menu._TRAVEL_BUTTON,'快速旅行')
+            if title in menu._BEACONS or travel:
+                if (pick or title!=beacon_type or not travel
+                        or place not in sense.text(t,f,menu._BEACON_LOCATION)):
+                    raise _MapMiss(reason)
+                go=travel
+            else:
+                if selected or go or not menu._world_map(t,f):
+                    raise _MapMiss(reason)
+                matches=[b for b in menu._beacon_rows(t,f,hub) if b.name.strip()==beacon_type]
+                if len(matches)!=1 or (pick and dist(pick,matches[0].center())>.015*f.shape[0]):
+                    raise _MapMiss(reason)
+                pick=matches[0].center()
+            t.sleep(.16)
+        t.executor.check_enabled()
+        _walk_check(t)
+        if go:
+            return go
+        t.info_set('阶段',f'图标重叠 · 选择{place}{beacon_type}')
+        t.click(*pick,down_time=.11,after_sleep=.93)
+
+
 def beacon(t,ruins=False,*,palace=False):
-    from .menu import button
     region,place=('荒弃平原','战争遗址') if ruins else ('布法罗南脉','水牛岩')
     if palace:
         region,place='沉落海','卡文迪什公馆'
@@ -73,7 +110,15 @@ def beacon(t,ruins=False,*,palace=False):
     if not sense.hud(f) or not locate_marker(f) or sense.confirm(t,f):
         raise Paused('未核实洞窟追踪标记')
     t.info_set('阶段','从卡文迪什公馆露台飞越中庭' if palace else
-               '从战争遗址西侧进入弃梦隧道' if ruins else '从水牛岩南侧进入穹泉山')
+               '从战争遗址西侧进入弃梦隧道' if ruins else '前往水牛岩中枢信标')
+    try:
+        return _via_map(t,region,place,beacon_type,ruins,palace)
+    except _MapMiss as exc:
+        menu._return_to_world(t)
+        raise NavigationMiss(str(exc)) from exc
+
+
+def _via_map(t,region,place,beacon_type,ruins,palace):
     io=t.executor.interaction
     # The first healthy HUD can appear several seconds before the teleport
     # releases input. Reopen only while the same tracked overworld is visible.
@@ -100,25 +145,21 @@ def beacon(t,ruins=False,*,palace=False):
         for _ in range(6):
             f=shot(t)
             if _map(t,f,region):
+                if menu._map_blocked(t,f):
+                    raise Paused('打开地图后出现弹窗、对话或对局，未操作')
                 break
             if sense.confirm(t,f):
                 raise Paused('打开地图后出现其他确认，未继续')
             t.sleep(.45)
         else:
-            if sense.hud(f):
-                _miss(t,'地图未就绪，重新确认落点')
-            if ('切换地图' in sense.text(t,f,(.637,.859,.926,.975)) and
-                    '切换地图' in sense.text(t,shot(t),(.637,.859,.926,.975))):
-                t.send_key('esc',after_sleep=1.2)
-                _miss(t,'未核实所选区域，返回后重新定位')
-            raise Paused(f'未能核实{region}地图')
+            raise _MapMiss(f'未能核实{region}地图')
         hub=_palace(t,f) if palace else _hub(t,f,ruins)
         if hub:
             break
         if count==3 or ruins or palace:
-            t.send_key('esc',after_sleep=1.1)
-            _miss(t,f'未找到{place}{beacon_type}')
+            raise _MapMiss(f'未找到{place}{beacon_type}')
         # Pan south without modifying the player's zoom or map markers.
+        _walk_check(t)
         try:
             io.mouse_down(round(.645*t.width),round(.766*t.height))
             t.sleep(.12)
@@ -130,15 +171,9 @@ def beacon(t,ruins=False,*,palace=False):
         t.sleep(.74)
     io.move(*hub)
     t.sleep(.30)
+    _walk_check(t)
     t.click(*hub,down_time=.11,after_sleep=.93)
-    for _ in range(2):
-        f=shot(t)
-        go=button(t,f,(.672,.872,.988,.974),'快速旅行')
-        if (sense.text(t,f,(.671,.012,.922,.112))!=beacon_type
-                or place not in sense.text(t,f,(.67,.116,.989,.182))
-                or not go or sense.confirm(t,f)):
-            raise Paused(f'未核实{place}{beacon_type}，未传送')
-        t.sleep(.16)
+    go=_travel_button(t,hub,place,beacon_type)
     t.click(*go.center(),down_time=.12,after_sleep=2.05)
     until=time.monotonic()+55
     while time.monotonic()<until:
@@ -149,7 +184,7 @@ def beacon(t,ruins=False,*,palace=False):
             t.sleep(.81)
             return shot(t)
         t.sleep(.4)
-    raise Paused(f'{place}传送后未核实追踪标记')
+    raise _MapMiss(f'{place}传送后未核实追踪标记')
 
 
 def _side_door(t,name):

@@ -34,7 +34,29 @@ rem Windows PowerShell reads the plain script below. No extracted script or poli
     $programs = @()
     $launchers = @()
     $files = @()
+    $documents = @()
     $scripts = @()
+
+    # Only byte-for-byte release copies belong to the assistant. Add the
+    # digest of each changed document when preparing the next ZIP.
+    $bundledText = @{
+        '先看这里.txt' = @(
+            'f0cff00503ebbade16ea6777d7ab45fa6b5cc7f55857c54bcc8333cb884736be'  # 1.2.3
+            'dac37e0fe2f8d2a45afbdc1a9865eb26e3fb0871deb7eda5927ded9ef5c58c2c'  # 1.2.4
+            '6dda121c2f7b48ab440ac21323d4ae5c77316588587e687a3c231e0487ac537b'  # 1.2.5
+            '6083eda1664423cfdd85d4e970ebdce1cbe21d9c3d8f8189119bdb5c023f8057'  # 1.2.6
+            '188e613af7d3cc9990e36c882a810396d671049ec7bc7a7c685f5817b7341304'  # 1.2.7
+            '6db270d0721e247135476205810af914ba8ce2f0fa55338f924e3a36e38100ad'  # 1.2.8
+            'a06de7985a3cbb632a20850fad3d670ae36d808b7b5bf46baf4e868bcb99cfdb'  # 1.2.9
+        )
+        '开源许可与致谢.txt' = @(
+            '4ce763f2b5fef8a3480a6d1a8c6cc7b7dd837b095bd7d52c1d158319074685b9'  # 1.2.2 - 1.2.6
+            '32f01e6274a7d7cc894771cd442c07be57f54f38e4618d9edd2f4b85b1f51104'  # 1.2.7 - 1.2.9
+        )
+        'LICENSE.txt' = @(
+            '8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef'  # 1.2.2 - 1.2.9
+        )
+    }
 
     # Check parents before looking at a child. Reject UNC, device paths, aliases
     # with dots/spaces and any redirected path, including the user-data root.
@@ -189,6 +211,9 @@ rem Windows PowerShell reads the plain script below. No extracted script or poli
             if ($launcherOK) {$launchers += $exe}
             foreach ($owned in $versions + $browsers) {$targets[$owned] = $true}
             if ($versions -or $launcherOK) {
+                foreach ($item in [IO.Directory]::EnumerateFiles($base,'*.txt')) {
+                    if ([IO.Path]::GetFileName($item) -cin $bundledText.Keys) {$documents += $item}
+                }
                 foreach ($item in [IO.Directory]::EnumerateFiles($base,'*.pdf')) {
                     if ([IO.Path]::GetFileName($item) -match '^先看这里 - 掷个大的！\d+\.\d+\.\d+ 图文指引\.pdf$') {
                         $files += $item
@@ -229,6 +254,19 @@ rem Windows PowerShell reads the plain script below. No extracted script or poli
             if ($tag -cmatch '\AWuwaBlockDuel SHA256:([0-9a-f]{64})\z' -and (Get-FileDigest $package) -eq $Matches[1]) {
                 Remove-Item -LiteralPath $package -Force
             }
+        }
+        foreach ($file in $documents) {
+            $where = [IO.Path]::GetDirectoryName($file)
+            if (-not (Test-LocalPath $file)) {continue}
+            try {
+                $entry = Get-Item -LiteralPath $file -Force
+                if ($entry.LinkType -or $entry.Length -gt 65536) {continue}
+                $digest = Get-FileDigest $file
+            } catch [IO.IOException], [UnauthorizedAccessException], [Management.Automation.ItemNotFoundException] {
+                # An unreadable file cannot be identified as ours.
+                continue
+            }
+            if ($digest -in $bundledText[$entry.Name]) {Remove-Item -LiteralPath $file -Force}
         }
         foreach ($folder in @($data) + @($targets.Keys)) {
             if ($targets.ContainsKey($folder)) {

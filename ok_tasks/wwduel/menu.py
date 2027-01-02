@@ -4,7 +4,9 @@ import time
 from . import sense as see
 from .rivals import ROSTER, PAGES
 from .plan import entry, route
-from .travel import Paused, shot, terminal, approach, converse, activity_icon, restore_focus, station_dialogue
+from .travel import (Paused, shot, terminal, approach, converse, activity_icon, restore_focus,
+                     station_dialogue, manual_walk, _walk_check)
+from .cube.engine.models import BattlePhase
 from .records import trace
 
 
@@ -20,6 +22,73 @@ def button(t, f, area, label):
 def _check_popup(t,f):
     if see.confirm(t,f):
         raise Paused('进入地图时检测到确认框，未操作')
+
+
+_BEACONS=('中枢信标','小型信标')
+_MAP_FOOTER=(.637,.859,.926,.975)
+_BEACON_TITLE=(.671,.012,.922,.112)
+_BEACON_LOCATION=(.67,.116,.989,.182)
+_TRAVEL_BUTTON=(.672,.872,.988,.974)
+
+
+def _beacon_rows(t,f,hub=None):
+    """Overlap picker only. Do not strip punctuation or guess a partial name."""
+    h,w=f.shape[:2]
+    area=(.035,.132,.965,.87)
+    if hub:
+        x,y=hub[0]/w,hub[1]/h
+        # A left-opening picker has its labels at the far edge. Leave room
+        # for the entire row, including the first characters of 中枢信标.
+        area=(max(area[0],x-.28),max(area[1],y-.255),
+              min(area[2],x+.22),min(area[3],y+.255))
+    rows=see.boxes(t,f,area,target_height=1296)
+    beacons=[b for b in rows if b.name.strip() in _BEACONS]
+    if hub:
+        return beacons
+    # When the footer is obscured, require a second aligned entry before
+    # treating a floating label as a picker we can dismiss.
+    for b in beacons:
+        x,y=b.center()
+        for other in rows:
+            u,v=other.center()
+            if (abs(u-x)<.105*w and .028*h<abs(v-y)<.13*h
+                    and (other in beacons or see.match_name(other.name))):
+                return beacons
+    return []
+
+
+def _world_map(t,f):
+    """World map, beacon panel or an overlapping marker picker."""
+    footer=see.text(t,f,_MAP_FOOTER)
+    if '切换地图' in footer:
+        return True
+    title=see.text(t,f,_BEACON_TITLE) in _BEACONS
+    travel='快速旅行' in footer or button(t,f,_TRAVEL_BUTTON,'快速旅行')
+    if title or travel:
+        if title and travel:
+            return True
+        location=see.text(t,f,_BEACON_LOCATION)
+        return any(x in location for x in ('水牛岩','战争遗址','卡文迪什公馆'))
+    return bool(_beacon_rows(t,f))
+
+
+def _map_blocked(t,f):
+    """Never back out through a modal, a conversation or an active match."""
+    from .wardrobe import has_dialog
+    if see.confirm(t,f) or see.session_ended(t,f):
+        return True
+    if has_dialog(f):
+        body=see.text(t,f,(.235,.35,.765,.69))
+        if any(k in body for k in ('确认','确定','付费','购买','充值','支付','库币','消耗','时长')):
+            return True
+    if see.dialogue_icons(f):
+        # A fully open water-buffalo beacon has a solid white title bar
+        # under all three dialogue-icon probes.
+        if not (see._white(f,(.872,.033,.902,.082))>.75
+                and see.text(t,f,_BEACON_TITLE) in _BEACONS
+                and button(t,f,_TRAVEL_BUTTON,'快速旅行')):
+            return True
+    return t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE
 
 
 def _back(t,f):
@@ -74,23 +143,11 @@ def _open(t, want_map):
     last_list_action=None
     attempts=0
     reopened=False
+    left_map=False
     while time.monotonic()<end and actions<10:
         f=shot(t)
-        # A reconnect may restore the last "already closer" modal before
-        # the map. Do not accept a destination from a previous run.
-        if (want_map and not opens and actions<2 and getattr(t,'_guard_entry',False)
-                and see.confirm(t,f)=='travel'):
-            t.sleep(.21)
-            fresh=shot(t)
-            if see.confirm(t,fresh)!='travel':
-                continue
-            cancel=button(t,fresh,(.24,.58,.45,.69),'取消')
-            if not cancel:
-                raise Paused('传送提示未核实取消按钮，未操作')
-            t.info_set('阶段','取消上次未完成的快速旅行，重新核对对手')
-            t.click(*cancel.center(),down_time=.15,after_sleep=1.1)
-            actions+=1
-            continue
+        # A reconnect can restore an old confirmation. Only the active
+        # travel step owns its destination and may act on that prompt.
         _check_popup(t,f)
         if not actions and not opens and time.monotonic()<loading:
             end=time.monotonic()+33
@@ -146,6 +203,14 @@ def _open(t, want_map):
                 opens+=1
             else:
                 t.sleep(.38)
+            continue
+        if not left_map and not actions and not opens and _world_map(t,f):
+            if manual_walk(t):
+                raise Paused('手动跑图中，请先退出大地图再继续')
+            t.info_set('阶段','退出大地图 · 返回大世界核对对手')
+            _return_to_world(t)
+            left_map=True
+            end=time.monotonic()+33
             continue
         if (want_map and not actions and not opens and getattr(t,'_guard_entry',False)
                 and station_dialogue(t,f)):
@@ -481,11 +546,18 @@ def choose(t, specific, difficulty, finished):
     return None
 
 
-def _on_return_path(t,f):
+def _on_return_path(t,f,*,stopping=False):
     """Only panels that can be left safely after inspecting event progress."""
+    if see.hud(f):
+        return False
+    if _map_blocked(t,f):
+        if stopping:
+            raise Paused('发现弹窗、对话或对局，未退出当前页面')
+        return False
     label=see.text(t,f,(.006,.016,.29,.107))
     return bool(see.read_map(t,f) or _event_button(t,f,label) or terminal(t,f)
-                or any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览')))
+                or any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览'))
+                or (not manual_walk(t) and _world_map(t,f)))
 
 
 def _return_to_world(t):
@@ -502,14 +574,16 @@ def _return_to_world(t):
             _check_popup(t,f)
             if see.hud(f):
                 return f
-        if _on_return_path(t,f):
-            if backs>=9:
+        if _on_return_path(t,f,stopping=True):
+            if backs>=5:
                 break
             backs+=1
-            _back(t,f)
+            t.executor.check_enabled()
+            _walk_check(t)
+            t.send_key('esc',down_time=.13,after_sleep=1.1)
         else:
             t.sleep(.5)
-    raise Paused('退出活动地图后未能回到大世界')
+    raise Paused('无法安全返回大世界，请先退出当前页面再继续')
 
 
 def _resume_nearby(t,name):
