@@ -35,6 +35,11 @@ class ScreenPort:
         flag=getattr(stop,'manual',None)
         return flag is not None and flag.is_set()
 
+    def _player_walk(self,enabled):
+        switch=getattr(getattr(self.t.executor,'interaction',None),'player_walk',None)
+        if switch:
+            switch(enabled)
+
     @property
     def owned(self):
         return getattr(self.t,'duel_owned',None)
@@ -348,6 +353,7 @@ class ScreenPort:
         waiting='等待选桌 · '+(recommended_name or '')
         self._left_manual=True
         try:
+            self._player_walk(True)
             self.message('带路',waiting)
             while self.manual:
                 kind,name=self._table_state(f)
@@ -375,8 +381,10 @@ class ScreenPort:
                         # but leaves F visible. No request to interact again.
                         self.message('带路',waiting if exclude else '调整视角 · '+(recommended_name or ''))
                     elif kind=='battle':
+                        self._player_walk(False)
                         if self._join_local():
                             return '@rescan'
+                        self._player_walk(True)
                     elif (kind=='dialogue' and name!=exclude and self._repeat_menu(f)
                           and sense._white(f,(.598,.557,.612,.582))<.3):
                         self.message('带路','选择再战 · '+name)
@@ -398,6 +406,7 @@ class ScreenPort:
                 f=_frame(t)
             return None
         finally:
+            self._player_walk(False)
             self.message('带路','结束')
 
     def select_local(self,step,repeated,retry):
@@ -559,7 +568,7 @@ class ScreenPort:
             return False
         return t.challenge_name()==name
 
-    def _guided(self,name,request):
+    def _wait_guide(self,name,request):
         # Read-only until the requested table is confirmed twice. Do not
         # infer identity from proximity, a generic F prompt or a waypoint.
         t=self.t
@@ -592,9 +601,19 @@ class ScreenPort:
                     elif sense.dialogue_icons(f) and speaker_name(t,f)==name:
                         state='dialogue'
             if state and state==last:
-                break
+                return state
             last=state
             t.sleep(.42)
+
+    def _guided(self,name,request):
+        t=self.t
+        try:
+            self._player_walk(True)
+            state=self._wait_guide(name,request)
+        finally:
+            self._player_walk(False)
+        if not state:
+            return False
         t.executor.exit_event.guide=None
         request.clear()
         if self.manual:

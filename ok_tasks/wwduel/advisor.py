@@ -9,7 +9,9 @@ import os
 from pathlib import Path
 from queue import Queue,Empty
 import subprocess
-from threading import Thread
+from threading import Event,Lock,Thread
+from time import monotonic
+import zlib
 
 from .cube.engine.models import ActionType, BattleDecision, ARCHETYPE_BY_CORE_BADGE_ID, ARCHETYPE_BY_NAME
 from .plan import LABELS
@@ -149,40 +151,178 @@ def _add_decision_inputs(task,state,match,req):
     req.update(cut=cut,bars=len(match['hp']),heat2=round(heat),dice=dice,cap=cap)
 
 
+class PolicyUnavailable(RuntimeError):
+    """Safe to display. Never include paths, child output or game observations."""
+
+
+def _powershell():
+    # The packaged app must never launch pwsh.exe from the game directory,
+    # PATH or a Store stub. Use an already installed PowerShell 7 only.
+    if os.name!='nt':
+        import shutil
+        return shutil.which('pwsh')
+    import ctypes,re,winreg
+    buf=ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None,0x26,None,0,buf)!=0:return None
+    programs=Path(buf.value)
+    exe=programs/'PowerShell/7/pwsh.exe'
+    if exe.is_file():return str(exe)
+    # Store installs are not enumerable under WindowsApps. Use only the
+    # registered package name and construct the path under Program Files.
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                r'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages') as key:
+            for i in range(winreg.QueryInfoKey(key)[0]):
+                name=winreg.EnumKey(key,i)
+                if re.fullmatch(r'Microsoft\.PowerShell_7\.[0-9.]+_(x64|arm64|x86)__8wekyb3d8bbwe',name):
+                    exe=programs/'WindowsApps'/name/'pwsh.exe'
+                    if exe.is_file():return str(exe)
+    except OSError:
+        pass
+    return None
+
+
+_launch_lock=Lock()
+
+def _launch(command):
+    options=dict(cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                 env=dict(os.environ,POWERSHELL_TELEMETRY_OPTOUT='1',POWERSHELL_UPDATECHECK='Off'))
+    if os.name!='nt':return subprocess.Popen(command,**options)
+    import ctypes
+    # Child inherits this process error mode. Restore the worker's mode
+    # immediately, including when Windows refuses to start the executable.
+    kernel=ctypes.windll.kernel32
+    with _launch_lock:
+        previous=kernel.GetErrorMode()
+        kernel.SetErrorMode(previous|0x0001|0x0002|0x8000)
+        try:
+            return subprocess.Popen(command,creationflags=subprocess.CREATE_NO_WINDOW,**options)
+        finally:
+            kernel.SetErrorMode(previous)
+
+
+class _Channel:
+    """One request at a time. Bound creation and the large table write as well as the reply."""
+    def __init__(self,command):
+        self.proc=None
+        self.requests=Queue()
+        self.replies=Queue()
+        self.closed=Event()
+        self.thread=Thread(target=self._serve,args=(command,),daemon=True,name='duel-local-decisions')
+        try:self.thread.start()
+        except RuntimeError:raise PolicyUnavailable('服务线程无法启动') from None
+
+    def _serve(self,command):
+        p=None
+        try:
+            p=self.proc=_launch(command)
+            if self.closed.is_set():return  # Creation finished after cancellation.
+            while not self.closed.is_set():
+                raw=self.requests.get()
+                if raw is None:break
+                p.stdin.write(raw+b'\n')
+                p.stdin.flush()
+                line=p.stdout.readline(4096)
+                if not line:raise BrokenPipeError()
+                if not line.endswith(b'\n'):raise ValueError()
+                self.replies.put(json.loads(line))
+            # A healthy kernel exits cleanly on EOF.
+            p.stdin.close()
+            p.wait(timeout=.35)
+        except (ValueError,RecursionError):
+            self.replies.put(PolicyUnavailable('响应无效'))
+        except (OSError,subprocess.SubprocessError) as exc:
+            message='启动失败' if p is None else '通信中断'
+            code=getattr(exc,'winerror',None) or getattr(exc,'errno',None)
+            if code:message+=f' {code}'
+            if p:
+                try:message=f'退出 0x{p.wait(timeout=.15)&0xffffffff:08X}'
+                except (OSError,subprocess.TimeoutExpired):pass
+            self.replies.put(PolicyUnavailable(message))
+        finally:
+            if p:
+                self._stop()
+                try:p.wait(timeout=.5)
+                except (OSError,subprocess.TimeoutExpired):pass
+                for stream in (p.stdin,p.stdout):
+                    try:stream.close()
+                    except OSError:pass
+
+    def _stop(self):
+        p=self.proc
+        if p and p.poll() is None:
+            try:p.kill()
+            except OSError:pass
+
+    def close(self):
+        # Closing a buffered stdin from here can block on the writer's lock.
+        self.closed.set()
+        self.requests.put(None)
+        self.thread.join(.12)
+        if self.thread.is_alive():
+            self._stop()
+            self.thread.join(.48)
+
+    def call(self,raw,timeout,cancel=None):
+        self.requests.put(raw)
+        deadline=monotonic()+timeout
+        while True:
+            if cancel is not None and cancel.is_set():raise PolicyUnavailable('已停止')
+            left=deadline-monotonic()
+            if left<=0:raise PolicyUnavailable('响应超时')
+            try:
+                answer=self.replies.get(timeout=left if cancel is None else min(.1,left))
+                break
+            except Empty:pass
+        if isinstance(answer,PolicyUnavailable):raise answer
+        return answer
+
+
 class Advisor:
     """Use one child for the whole task. No network, screenshots, window handles or game commands."""
     def __init__(self):
-        self.proc=None
+        self._channel=None
         self.failed=False
-        self.out=Queue()
+        self.status=''
         self.warmed=set()
+    @property
+    def proc(self):
+        return self._channel.proc if self._channel else None
     def close(self):
-        p=self.proc
-        self.proc=None
-        if p and p.stdin:
-            try:p.stdin.close()
-            except OSError:pass
-    def start(self):
-        command=([str(POLICY_EXE)] if POLICY_EXE.is_file() else
-                 ['pwsh','-NoProfile','-NonInteractive','-File',str(ROOT/'run.ps1')])
-        p=self.proc=subprocess.Popen(command,
-          cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
-          env=dict(os.environ,POWERSHELL_TELEMETRY_OPTOUT='1',POWERSHELL_UPDATECHECK='Off'))
-        def receive():
+        if self._channel:
+            self._channel.close()
+            self._channel=None
+        self.warmed.clear()
+    def start(self,cancel=None):
+        self.close()
+        self.status=''
+        try:tables=gzip.decompress((ROOT/'values.json.gz').read_bytes())
+        except (OSError,EOFError,zlib.error):raise PolicyUnavailable('策略表读取失败') from None
+        issues=[]
+        for name in ('内置','备用'):
+            if cancel is not None and cancel.is_set():raise PolicyUnavailable('已停止')
             try:
-                for line in p.stdout:self.out.put(line)
-            finally:
-                p.stdout.close()
-                p.wait()
-                self.out.put(b'')
-        Thread(target=receive,daemon=True,name='duel-local-decisions').start()
-        tables=gzip.decompress((ROOT/'values.json.gz').read_bytes())
-        if self.call(tables,10)!='ready':raise ValueError('numeric engine did not initialise')
-    def call(self,raw,timeout):
-        self.proc.stdin.write(raw+b'\n')
-        self.proc.stdin.flush()
-        return json.loads(self.out.get(timeout=timeout))
+                if name=='内置':
+                    if not POLICY_EXE.is_file():raise PolicyUnavailable('文件缺失')
+                    command=[str(POLICY_EXE)]
+                else:
+                    pwsh=_powershell()
+                    if not pwsh or not (ROOT/'run.ps1').is_file():break
+                    command=[pwsh,'-NoLogo','-NoProfile','-NonInteractive','-File',str(ROOT/'run.ps1')]
+                self._channel=_Channel(command)
+                if self.call(tables,10,cancel)!='ready':raise PolicyUnavailable('初始化失败')
+                self.status='本地计算服务已响应' if not issues else f'备用计算服务已响应（{issues[0]}）'
+                self.failed=False
+                return
+            except (PolicyUnavailable,OSError) as error:
+                self.close()
+                issues.append(name+(str(error) if isinstance(error,PolicyUnavailable) else '文件不可读'))
+        raise PolicyUnavailable('，'.join(issues))
+    def call(self,raw,timeout,cancel=None):
+        try:return self._channel.call(raw,timeout,cancel)
+        except PolicyUnavailable:
+            self.close()
+            raise
     def advise(self,task,state,choices):
         match=getattr(task,'duel_match',None)
         if self.failed or not match or task.config.get('策略风格','按对手')!='按对手':return None
@@ -197,12 +337,15 @@ class Advisor:
             return None
         if req is None:return fallback('当前画面不足以核实对手策略')
         _add_decision_inputs(task,state,match,req)
+        cancel=getattr(getattr(task,'executor',None),'exit_event',None)
         try:
-            if not self.proc:self.start()
+            if not self.proc:
+                self.start(cancel)
+                if self.status.startswith('备用'):task.log_info(self.status)
             key=(req['weather'],req['core'],req['level'],tuple(sorted(req['dice'])),tuple(sorted(req['items'])))
             forecast=len(req['tune'])>=48
             timeout=8 if forecast and key not in self.warmed else 1.5
-            result=self.call(json.dumps(req,separators=(',',':'),allow_nan=False).encode('ascii'),timeout)
+            result=self.call(json.dumps(req,separators=(',',':'),allow_nan=False).encode('ascii'),timeout,cancel)
             if forecast:self.warmed.add(key)
             if not isinstance(result,list) or len(result)!=5 or not all(type(i)==int for i in result):
                 raise ValueError('malformed numeric advice')
@@ -226,9 +369,11 @@ class Advisor:
             text='重投' if reroll else '结算'
             return BattleDecision(action,tuple(choice.die_indices),state.turn_score+choice.gain_score,
                 f"{LABELS[task.duel_policy]} · {'+'.join(choice.combo_labels)} · {text}，预计结算 {settle}，直伤 {direct}")
-        except (OSError,Empty,ValueError,subprocess.SubprocessError) as error:
+        except (PolicyUnavailable,OSError,ValueError,subprocess.SubprocessError) as error:
             self.failed=True
             self.close()
+            if cancel is not None and cancel.is_set():task.executor.check_enabled()
             task.info_set('策略来源','本地推演不可用，改用常规重投计算')
-            task.log_info(f'数值推演不可用 {type(error).__name__}，保留画面合法性检查')
+            reason=str(error) if isinstance(error,PolicyUnavailable) else type(error).__name__
+            task.log_info(f'数值推演不可用（{reason}），改用常规重投计算，保留画面合法性检查')
             return None

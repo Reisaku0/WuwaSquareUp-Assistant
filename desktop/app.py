@@ -28,7 +28,7 @@ PANEL=HERE/'ui/panel.html'
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 LOGDIR=HOME/'logs'
 APP_NAME='掷个大的！'
-VERSION='v1.2.4'
+VERSION='v1.2.5'
 GOALS={'fast':'快速拿满奖励','clear':'全图首胜','all':'全部任务'}
 RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
           '@retained page':'奖励已领，未确认回到大世界。云游戏窗口已保留。',
@@ -474,10 +474,10 @@ class Engine(QObject):
                 self.note('自检',value)
             return
         if self.current not in GOALS:
-            match=re.search(r'\|\s*(\d{1,3})% of',line)
+            match=re.search(r'\|\s*(\d{1,3})% of Chrome(?: · (.+))?',line)
             if match:
                 pct=min(100,int(match[1]))
-                self.state.update(hint=f'正在安装浏览器组件 · {pct}%',percent=pct)
+                self.state.update(hint=match[2] or '正在下载专用 Chrome',percent=pct)
                 return
         row=re.fullmatch(r'([\u4e00-\u9fff]{2,6})\s{2,}(.+)',line)
         if not row:
@@ -506,7 +506,12 @@ class Engine(QObject):
                 self.wait_table=(time.monotonic()+4,text.split(' · ',1)[1])
         elif tag in ('带路','进度','对手','开局','阶段','复盘'):
             self.wait_table=None
-        if tag=='阶段' and text.startswith('请自行选择排队队列'):
+        if tag=='阶段' and self.current not in GOALS:
+            self.state.update(hint=text,percent=-1)
+        elif tag=='阶段' and text.startswith('请确认免费时长'):
+            self.state.update(phase='请确认免费时长',hint=text)
+            self.panel.alert('请确认免费时长','确认有免费权益后，请自行点击进入游戏。进入排队或游戏后自动继续。',important=True)
+        elif tag=='阶段' and text.startswith('请自行选择排队队列'):
             self.state.update(phase='请选择排队队列',hint=text)
             self.panel.alert('请选择排队队列','请在云鸣潮窗口选择队列，选完自动继续。',important=True)
         elif tag=='提示' and '时长可能不足' in text:
@@ -543,6 +548,9 @@ class Engine(QObject):
             self.proc.stdin.close()
         self.proc=None
         checking=self.current not in GOALS
+        if not checking:
+            # After handing the browser back the player can change accounts.
+            self.state.update(freeMinutes=None,passDays=0)
         # A native DLL crash skips the Python recovery loop. Normal exits,
         # activation failures, cancellation and safety stops never retry here.
         if (not checking and not self.stopping and not self.closed
@@ -571,7 +579,8 @@ class Engine(QObject):
             self.verified=code==0 and len(s['checks'])==len(PROBES)
             if self.verified:
                 s.update(mode='ready',hint='专用浏览器已就绪，开始后将自动核对进度。')
-                self.note('自检','所有检查均已通过')
+                fallback=s['checks']['policy'].startswith(('备用','常规'))
+                self.note('自检','检查完成，已启用备用方案' if fallback else '所有检查均已通过')
             else:
                 reason=self.issue or f'检查进程异常结束（{code}），请重新打开程序修复。'
                 s.update(mode='broken',hint=reason)

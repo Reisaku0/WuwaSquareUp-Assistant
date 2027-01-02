@@ -1,11 +1,14 @@
 """One private game worker. The desktop passes a route ID, never a command."""
 from pathlib import Path
+from contextlib import contextmanager
+import errno
 import json
 import hashlib
 import http.client
 import logging
 import os
 import queue
+import shutil
 import ssl
 import sys
 import tempfile
@@ -25,6 +28,7 @@ CHROME_SOURCES=(
     ('Google 官方','storage.googleapis.com','/chrome-for-testing-public/'+CHROME_ZIP),
 )
 CHROME_SIZE=217364368
+CHROME_UNPACKED=473873781
 CHROME_SHA256='3e2514fddb71f6727e2079369e03a6a4e105adcb28f05a6bfd875b782bddc431'
 
 
@@ -112,20 +116,21 @@ def receive_chrome(host,path,offset,chunks,cancel):
 
 def download_chrome(archive,event):
     with archive.open('w+b') as output:
-        for label,host,path in CHROME_SOURCES*2:
+        for attempt,(label,host,path) in enumerate(CHROME_SOURCES*2,1):
             check_stop(event)
-            print(f'  阶段   正在下载专用 Chrome · {label}',flush=True)
+            print(f'  阶段   正在连接{label} · 第 {attempt} 次尝试',flush=True)
             chunks=queue.Queue(maxsize=8)
             cancel=threading.Event()
             threading.Thread(target=receive_chrome,args=(host,path,output.tell(),chunks,cancel),daemon=True).start()
-            started=progress=time.monotonic()
+            started=progress=reported=time.monotonic()
             last=output.tell()
+            window=last
             percent=-1
             try:
                 while output.tell()<CHROME_SIZE:
                     check_stop(event)
                     now=time.monotonic()
-                    if now-progress>30 or now-started>1200:
+                    if now-progress>25 or now-started>1200:
                         raise DownloadError('网络超时')
                     try:
                         item=chunks.get(timeout=.25)
@@ -135,15 +140,22 @@ def download_chrome(archive,event):
                         raise item
                     if isinstance(item,int):
                         last=output.seek(item)
+                        window=last
+                        reported=now
                         output.truncate()
                     else:
                         output.write(item)
                     if output.tell()-last>=256*1024:
                         progress,last=now,output.tell()
                     current=output.tell()*100//CHROME_SIZE
-                    if percent!=current:
+                    if percent!=current or now-reported>=2:
                         percent=current
-                        print(f'| {percent}% of Chrome',flush=True)
+                        size=output.tell()/1048576
+                        speed=(output.tell()-window)/1024/max(.1,now-reported)
+                        rate=f' · {speed:.0f} KB/s' if speed else ''
+                        print(f'| {percent}% of Chrome · {label} · {size:.1f} / {CHROME_SIZE/1048576:.1f} MB{rate}',flush=True)
+                        window,reported=output.tell(),now
+                print('  阶段   正在核对专用 Chrome 安装包',flush=True)
                 output.seek(0)
                 if hashlib.file_digest(output,'sha256').hexdigest()==CHROME_SHA256:
                     return
@@ -158,49 +170,148 @@ def download_chrome(archive,event):
     raise cloud.Stopped(f'专用 Chrome 下载未完成 · {reason}，请重试或使用浏览器修复包')
 
 
+def _chrome_io(event,operation,*args):
+    # A scanner or another Chrome may hold the new DLL or old folder briefly.
+    # Retry just the failed operation, never the download or the whole install.
+    for delay in (.3,.8,1.8,None):
+        try:
+            return operation(*args)
+        except OSError as exc:
+            if delay is None or getattr(exc,'winerror',None) not in (5,32,33):
+                raise
+            if delay==.3:
+                print('  阶段   暂时无法访问浏览器文件，正在原地重试',flush=True)
+            if event.wait(delay):
+                raise cloud.Stopped('检查已停止')
+
+
+def _space_hint():
+    drive=cloud.BROWSERS.drive
+    disk=drive[0]+' 盘' if len(drive)==2 and drive.endswith(':') else '本地应用数据盘'
+    return f'{disk}空间不足，请留出 1 GB 后重试'
+
+
+def _space_needed(size):
+    if shutil.disk_usage(cloud.BROWSERS).free<size+16*1024**2:
+        raise cloud.Stopped('专用 Chrome 安装空间不足 · '+_space_hint())
+
+
+@contextmanager
+def _chrome_archive(temp,event):
+    # Keep a verified download only after a failed local install. Recheck its
+    # digest on the same open handle used by ZipFile, even after restarting.
+    cache=cloud.BROWSERS/('pending-'+CHROME_SHA256[:16]+'.zip')
+    if cache.is_symlink() or cache.is_junction():
+        raise cloud.Stopped('浏览器安装包指向其他位置，已取消修复')
+    if cache.is_file() and cache.stat().st_size==CHROME_SIZE:
+        with _chrome_io(event,cache.open,'rb') as data:
+            verified=hashlib.file_digest(data,'sha256').hexdigest()==CHROME_SHA256
+            if verified:
+                print('  阶段   已核实上次下载的安装包，无需重新下载',flush=True)
+                _space_needed(CHROME_UNPACKED)
+                data.seek(0)
+                yield data
+        if verified:
+            try:
+                cache.unlink(missing_ok=True)
+            except OSError:
+                pass  # A locked download cannot invalidate a verified install.
+            return
+    _space_needed(CHROME_SIZE+CHROME_UNPACKED)
+    archive=temp/'chrome.zip'
+    try:
+        download_chrome(archive,event)
+    except OSError as exc:
+        raise cloud.Stopped(_install_error('保存安装包',exc)) from exc
+    try:
+        yield archive
+    except (OSError,cloud.Stopped):
+        try:
+            archive.replace(cache)
+            print('  阶段   已保留安装包，下次修复会先校验并复用',flush=True)
+        except OSError:
+            pass  # Report the original error, not the optional cache write.
+        raise
+
+
+def _install_error(stage,exc):
+    # Do not log exception text, filenames, profile paths or account names.
+    win=getattr(exc,'winerror',None)
+    code=win or exc.errno
+    if win in (39,112) or exc.errno==errno.ENOSPC:
+        hint=_space_hint()
+    elif win in (32,33):
+        hint='文件被占用，请关闭助手打开的云游戏窗口后重试'
+    elif win in (225,226):
+        hint='安全软件拦截了文件，请先查看保护历史记录'
+    elif win==206 or exc.errno==errno.ENAMETOOLONG:
+        hint='本地应用数据路径过长，请导出诊断包'
+    elif win==5 or isinstance(exc,PermissionError):
+        hint='访问被拒绝，请检查文件夹写入权限和安全软件记录'
+    elif isinstance(exc,FileNotFoundError):
+        hint='安装文件缺失，请查看安全软件记录并重新检查'
+    else:
+        hint='请重新检查，仍失败请导出诊断包'
+    detail=f'（系统 {code}）' if code is not None else ''
+    return f'专用 Chrome {stage}失败{detail} · {hint}'
+
+
 def prepare_chrome(pw,event):
     check_stop(event)
     exe=Path(pw.chromium.executable_path)
     folder=cloud.BROWSERS/'chromium-1255'
     if exe!=folder/'chrome-win64/chrome.exe':
         raise cloud.Stopped('浏览器组件版本不匹配，请使用完整的程序包')
-    if any(p.is_symlink() or p.is_junction() for p in (cloud.BROWSERS,folder,exe.parent)):
-        raise cloud.Stopped('专用浏览器目录指向其他位置，已取消修复')
+    stage='检查文件'
     try:
-        if browser_valid(exe,event):
+        if any(p.is_symlink() or p.is_junction() for p in (cloud.BROWSERS,folder,exe.parent)):
+            raise cloud.Stopped('专用浏览器目录指向其他位置，已取消修复')
+        if _chrome_io(event,browser_valid,exe,event):
             return exe
+        stage='准备目录'
         cloud.BROWSERS.mkdir(parents=True,exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=cloud.BROWSERS,prefix='install-') as temp:
-            archive=Path(temp)/'chrome.zip'
+        with (tempfile.TemporaryDirectory(dir=cloud.BROWSERS,prefix='i-',ignore_cleanup_errors=True) as temp,
+              _chrome_archive(Path(temp),event) as archive):
             staging=Path(temp)/folder.name
-            download_chrome(archive,event)
-            print('  阶段   正在解压并校验专用 Chrome',flush=True)
-            with zipfile.ZipFile(archive) as package:
+            stage='解压'
+            print('  阶段   正在解压专用 Chrome',flush=True)
+            with _chrome_io(event,zipfile.ZipFile,archive) as package:
                 for member in package.infolist():
                     check_stop(event)
-                    package.extract(member,staging)
-            (staging/'INSTALLATION_COMPLETE').touch()
-            if not browser_valid(staging/exe.relative_to(folder),event):
-                raise cloud.Stopped('专用 Chrome 文件校验失败，未运行，请重试')
+                    _chrome_io(event,package.extract,member,staging)
+            stage='校验文件'
+            print('  阶段   正在校验 305 个浏览器文件',flush=True)
+            _chrome_io(event,(staging/'INSTALLATION_COMPLETE').touch)
+            if not _chrome_io(event,browser_valid,staging/exe.relative_to(folder),event):
+                raise cloud.Stopped('专用 Chrome 文件校验失败 · 请检查安全软件记录后重新修复')
             check_stop(event)
+            print('  阶段   正在安装已校验的浏览器文件',flush=True)
             # Publish only the verified build. Keep a damaged install intact
             # until then, and restore its name if the final move fails.
             backup=None
+            stage='备份旧文件'
             if folder.exists():
-                backup=folder.rename(folder.with_name('incomplete-'+str(time.time_ns())))
+                backup=_chrome_io(event,folder.rename,folder.with_name('incomplete-'+str(time.time_ns())))
+            stage='安装文件'
             try:
-                staging.rename(folder)
-            except OSError:
+                check_stop(event)
+                _chrome_io(event,staging.rename,folder)
+            except (OSError,cloud.Stopped):
                 if backup is not None:
-                    backup.rename(folder)
+                    try:
+                        backup.rename(folder)
+                    except OSError as exc:
+                        raise cloud.Stopped(_install_error('还原旧版',exc)) from exc
                 raise
         return exe
-    except (OSError,zipfile.BadZipFile) as exc:
-        raise cloud.Stopped('专用 Chrome 安装不完整，请检查磁盘空间和目录写入权限') from exc
+    except zipfile.BadZipFile as exc:
+        raise cloud.Stopped('专用 Chrome 解压失败 · 安装包读取异常，请重新检查') from exc
+    except OSError as exc:
+        raise cloud.Stopped(_install_error(stage,exc)) from exc
 
 
 def diagnose(event):
-    from wwduel.advisor import Advisor, POLICY_EXE
+    from wwduel.advisor import Advisor, PolicyUnavailable
     from playwright.sync_api import sync_playwright
     from ok.feature.FeatureSet import FeatureSet
     from ok.device.capture_methods.browser import FAKE_POINTER_LOCK_JS
@@ -211,14 +322,17 @@ def diagnose(event):
     from src.task.MainQuestTask import MainQuestTask
     from src.scene.WWScene import WWScene
     checked('core','任务与 64 档对手数据可用')
-    if not POLICY_EXE.is_file():
-        raise cloud.Stopped('缺少内置对局服务，请重新解压完整程序')
     solver=Advisor()
     try:
-        solver.start()
+        solver.start(event)
+    except PolicyUnavailable as error:
+        check_stop(event)
+        checked('policy',f'常规重投可用（{error}）')
+    else:
+        checked('policy',solver.status)
     finally:
         solver.close()
-    checked('policy','本地计算服务已响应')
+    check_stop(event)
     templates=dict(config['template_matching'])
     templates['template_folder']=str(ROOT/templates['template_folder'])
     if not Path(templates['template_folder']).is_dir():
@@ -240,7 +354,8 @@ def diagnose(event):
     os.environ['PLAYWRIGHT_BROWSERS_PATH']=str(cloud.BROWSERS)
     with sync_playwright() as pw:
         exe=prepare_chrome(pw,event)
-        test=pw.chromium.launch(executable_path=exe,headless=True,chromium_sandbox=True)
+        print('  阶段   正在测试专用 Chrome 和视频解码',flush=True)
+        test=pw.chromium.launch(executable_path=exe,headless=True,chromium_sandbox=True,timeout=30000)
         try:
             page=test.new_page(viewport=cloud.VIEWPORT)
             if not page.evaluate('''() => innerWidth===1920 && innerHeight===1080 &&

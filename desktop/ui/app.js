@@ -136,17 +136,23 @@ $('#run').onclick=()=>{
 function clock(){if(runStart)$('#clockText').textContent=elapsed(runStart)}
 setInterval(clock,500);
 // 控制台只说两件事：现在怎么样，接下来会怎样。
+function policyNote(s){
+  const service=String(s.checks?.policy||'');
+  if(service.startsWith('备用'))return '已切换到备用计算服务，可正常开始。';
+  if(service.startsWith('常规'))return '已启用常规重投，复杂局面的出牌可能有差异。';
+  return '';
+}
 function message(s){
   const reason=(s.hint||'').replace(/^已暂停 · /,'');
   switch(mode){
-    case 'ready':return ['准备好了',{
+    case 'ready':return ['准备好了',policyNote(s)||{
       fast:'登录后按进度补首胜和秘藏，可能跳过部分困难和徽记。',
       clear:'简单、困难和挑战赛都打到首胜，另拿满 30 级秘藏。',
       all:'补齐 64 档首胜、6 项徽记、收集和 60 胜，最后领奖。'
     }[goal]];
     case 'checking':return s.percent>=0
-      ?['正在下载浏览器 '+s.percent+'%','只有第一次需要。'+(queued?'下好就自动开始。':'可以先点「开始」，下好会自动启动。')]
-      :['正在准备',queued?'准备好就自动开始。':'几秒钟就好，可以先点「开始」。'];
+      ?['正在下载浏览器 '+s.percent+'%',s.hint||'下载完成后自动校验。']
+      :['正在准备',s.hint||(queued?'准备好就自动开始。':'可以先点「开始」，准备好自动启动。')];
     case 'broken':return advise(reason,'「修复并开始」');
     case 'stopping':return ['正在停止','马上就好。'];
     case 'stopped':return ['已停止',s.retained?'已交还操作，请自行关闭云游戏。':'点「继续」会接着打。'];
@@ -206,8 +212,8 @@ function paint(s){
     badge.setAttribute('role','img');
   }
   $('.repair').classList.toggle('bad',broken);
-  $('#result').textContent=checking?'正在检查':broken?'需要修复':'程序正常';
-  $('#detail').textContent=checking||broken?s.hint:running?'任务停下后才能重新检查。':'还是不对劲，就导出诊断包发给帮你排查的人，里面没有登录资料和截图。';
+  $('#result').textContent=checking?'正在检查':broken?'需要修复':policyNote(s)?'备用方案可用':'程序正常';
+  $('#detail').textContent=checking||broken?s.hint:policyNote(s)||(running?'任务停下后才能重新检查。':'还是不对劲，就导出诊断包发给帮你排查的人，里面没有登录资料和截图。');
   if(mode==='ready'&&queued===goal){queued='';request('start.'+goal);}
 }
 function renderLog(){

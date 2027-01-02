@@ -41,6 +41,8 @@ const troubles=[
   [/奖励|进度|秘藏|徽记|目标|领取|解锁|对局结果|任务页|完成状态/,'有些进度没核对上','打过的都算数，点「继续」会重新核对。'],
 ];
 function advise(reason,button='「继续」'){
+  const install=reason.match(/^专用 Chrome (.+?失败|安装空间不足)(?:（系统 \d+）)? · (.+)$/);
+  if(install)return ['浏览器'+install[1],install[2]];
   const [,title,todo]=troubles.find(([words])=>words.test(reason))||[,'任务中断了','点「继续」接着打。还是不行，就到「遇到问题」里重新检查。'];
   return [title,todo.replace('「继续」',button)];
 }
@@ -146,6 +148,7 @@ function explain({tag,text}){
       if(/^已暂停|退出/.test(text))return null;
       if(name==='正在排队')return work('正在排队','排到后会自动进入游戏',{who:''});
       if(name==='正在核对云游戏时长')return work('核对剩余时长','检查畅玩卡和免费分钟数',{who:''});
+      if(name==='请确认免费时长')return {kind:'need',action:name,detail:'确认有免费权益后，点「进入游戏」',full:'确认有免费权益后，点「进入游戏」。排队或进入后自动继续。',who:'',recheck:false};
       if(name==='请自行选择排队队列')return {kind:'need',action:'请选择排队队列',detail:'在云游戏窗口选择，选完自动继续',who:''};
       if(name==='正在重连云游戏')return work('正在重连云游戏','恢复后会重新核对进度');
       if(/登录或验证/.test(text))return {kind:'need',action:'请登录云鸣潮',detail:'登录后会自动核对进度'};

@@ -11,7 +11,6 @@ import logging
 import os
 import re
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import sysconfig
@@ -142,6 +141,131 @@ def chrome_binary(pw,event):
     return exe
 
 
+# Let the SDK cache one set of methods at startup. During a handoff these
+# methods must follow the current owner, even if the SDK saved a reference.
+_POINTER_OWNER="""install => {
+    const doc=Document.prototype, el=Element.prototype;
+    const real=Object.getOwnPropertyDescriptor(doc,'pointerLockElement').get;
+    const request=el.requestPointerLock, exit=doc.exitPointerLock;
+    install();
+    const fake=Object.getOwnPropertyDescriptor(doc,'pointerLockElement').get;
+    const simulate=el.requestPointerLock, release=doc.exitPointerLock;
+    let player=false;
+    Object.defineProperty(doc,'pointerLockElement',{configurable:true,
+        get(){ return (player ? real : fake).call(this); }});
+    el.requestPointerLock=function(...args){
+        return (player ? request : simulate).apply(this,args);
+    };
+    doc.exitPointerLock=function(){
+        return (player ? exit : release).call(this);
+    };
+    const unlock=()=>{
+        const target=real.call(document);
+        if (!player && target) {
+            // Keep the SDK in relative mode while freeing Chrome's real cursor.
+            window.__okFakePointerLock=target;
+            exit.call(document);
+        }
+    };
+    // An outstanding native request may finish after the player presses F9.
+    document.addEventListener('pointerlockchange',unlock,true);
+    window.__duelPlayerWalk=enabled=>{
+        if (player===enabled) return;
+        player=enabled;
+        if (player) release.call(document);
+        else unlock();
+    };
+    // CDP scales client coordinates, but Chrome reports camera deltas in
+    // physical pixels. Preserve the calibrated turns only for automation.
+    for (const type of ['pointermove','mousemove']) {
+        let previous;
+        window.addEventListener(type,e=>{
+            const scale=window.__duelScale;
+            if (player || !scale || scale===1 || !e.isTrusted) { previous=null; return; }
+            const point={movementX:e.clientX,movementY:e.clientY};
+            for (const key of ['movementX','movementY']) {
+                const raw=e[key]/scale;
+                // Use the exact logical distance when the physical pixel was
+                // rounded, without treating a recenter or tab switch as a turn.
+                const delta=previous ? point[key]-previous[key] : raw;
+                const value=Math.abs(raw-delta)<=1/scale+.01 ? delta : raw;
+                Object.defineProperty(e,key,{value:Math.round(value),configurable:true});
+            }
+            previous=point;
+        },true);
+    }
+}"""
+
+
+class _GameDisplay:
+    """One dedicated Chrome tab. Keep the stream and OCR at 1080p, scale only its presentation."""
+    def __init__(self,page):
+        self.cdp=page.context.new_cdp_session(page)
+        self.outer=None
+        self.scale=1
+
+    def restore(self,page):
+        if self.outer is not None:
+            self.cdp.send('Emulation.clearDeviceMetricsOverride')
+            self.outer=None
+            self.scale=1
+            page.evaluate('window.__duelScale=1')
+
+    def fit(self,page,lobby):
+        # Measure the content area, excluding the actual tab strip, taskbar
+        # and window frame. A maximized and a restored window differ here.
+        self.restore(page)
+        w,h,*outer=page.evaluate('[innerWidth,innerHeight,outerWidth,outerHeight,!!document.fullscreenElement]')
+        if min(w,h)<=0:
+            raise DisplayChanged('窗口不可见，正在等待云游戏画面')
+        # Playwright's lobby locators expect 1:1 input. Once in game all
+        # input goes through Controls, including camera motion and drags.
+        self.scale=1 if lobby else min(w/VIEWPORT['width'],h/VIEWPORT['height'])
+        self.cdp.send('Emulation.setDeviceMetricsOverride',dict(
+            **VIEWPORT,deviceScaleFactor=1,mobile=False,scale=self.scale,dontSetVisibleSize=True))
+        self.outer=outer
+        page.evaluate('s=>window.__duelScale=s',self.scale)
+
+
+def fit_viewport(page,*,lobby=False):
+    display=getattr(page,'_duel_display',None)
+    if display is None:  # An explicitly attached OK-WW tab keeps its own browser settings.
+        page.set_viewport_size(VIEWPORT)
+    else:
+        display.fit(page,lobby)
+
+
+def restore_lobby(page,*,force=False):
+    display=getattr(page,'_duel_display',None)
+    if display is not None and display.outer is not None and (force or not has_stream(page)):
+        display.restore(page)
+
+
+def capture_css(page,*,clip=None,timeout=4200):
+    """Read logical CSS pixels without changing the fitted view or input mapping."""
+    import base64
+    display=getattr(page,'_duel_display',None)
+    if display is None:
+        if clip:
+            return page.screenshot(timeout=timeout,clip=clip)
+        return page.screenshot(timeout=timeout,scale='css',type='jpeg',quality=97)
+    options=dict(clip=dict(**clip,scale=1)) if clip else dict(format='jpeg',quality=97)
+    image=display.cdp.send('Page.captureScreenshot',dict(fromSurface=True,**options),timeout=timeout)
+    return base64.b64decode(image['data'],validate=True)
+
+
+def _player_walk(page,enabled):
+    if getattr(page,'_duel_display',None) is not None and not page.is_closed() and page.url.startswith(CLOUD):
+        page.evaluate('enabled=>window.__duelPlayerWalk?.(enabled)',enabled)
+
+
+def _hand_back(page):
+    try:
+        _player_walk(page,True)
+    except Exception:
+        pass  # Closing or reloading a retained tab must not restart the route.
+
+
 @contextmanager
 def dedicated_page(pw,event,*,manual=False,browser_installer=None):
     from playwright.sync_api import Error as BrowserError
@@ -168,9 +292,9 @@ def dedicated_page(pw,event,*,manual=False,browser_installer=None):
     try:
         print(f'  阶段   专用 Chrome {context.browser.version} · 扩展和同步已禁用',flush=True)
         page=context.pages[0] if context.pages else context.new_page()
-        # A human navigator needs Chrome's native pointer lock.
+        page._duel_display=_GameDisplay(page)
         if not manual:
-            page.add_init_script(script=f'if (location.origin==="https://mc.kurogames.com") ({FAKE_POINTER_LOCK_JS})()')
+            page.add_init_script(script=f'if (location.origin==="https://mc.kurogames.com") ({_POINTER_OWNER})({FAKE_POINTER_LOCK_JS})')
         try:
             page.goto(CLOUD+'#/',wait_until='domcontentloaded',timeout=60000)
         except BrowserError as exc:
@@ -198,18 +322,19 @@ _QUEUE_WAIT=re.compile(r'正在(?:为您|为你)?排队|排队中|排队人数|�
                        r'预计排队时[间长]|(?:退出|取消|离开)排队|已排队\d+|排队等待中|正在等待进入游戏')
 _TIME_LABEL=re.compile(r'(?:剩余|可用)?免费(?:游玩|游戏)?时[长间]|(?:剩余|可用)(?:游玩|游戏)?时[长间]|'
                        r'(?:游玩|游戏)时[长间]剩余')
-_DURATION=re.compile(r'(?:(\d{1,5})(?:小时|时))?(?:(\d{1,6})(?:分钟|分))?(?:(\d{1,2})秒)?')
-_PASS_DAYS=re.compile(r'(?:正在享受畅玩卡权益|畅玩卡(?:消耗中|生效中|有效期)?)(?:剩余(?:时长|时间)?)?:?(\d{1,4})天')
+_DURATION=re.compile(r'(?:(\d{1,5})(?:小时|时|h))?(?:(\d{1,6})(?:分钟|分|min))?(?:(\d{1,2})(?:秒|s))?',re.I)
+_PASS_DAYS=re.compile(r'(?:正在享受畅玩卡权益|畅玩卡(?:权益)?(?:消耗中|生效中|有效期|剩余|还剩))'
+                      r'(?:剩余)?(?:时长|时间)?[:：]?(\d{1,4})天')
+_OFFER=re.compile(r'每日|每天|赠送|领取|购买|兑换|充值|累计|上限|限时|新购|续费|开通|可领|登录送')
+_PRODUCT=re.compile(r'[/／每](?:日|天)|上限|后(?:领取|刷新|重置)|仅需|售价|特惠|体验装|'
+                    r'(?:立即|可)(?:领取|兑换|购买|开通)|[¥￥]|[0-9]+(?:个?库币|元)')
 
 
 def _pass_days(text):
-    # Offers and owned time can be on the same page. A product title,
-    # a renewal price or conflicting balances cannot authorize entry.
+    # A bare product name with a number of days is not an active subscription.
     values=set()
     for card in _PASS_DAYS.finditer(text):
-        if re.search(r'购买|领取|开通|赠送|兑换|限时|新购|续费',text[max(0,card.start()-5):card.start()]):
-            continue
-        if re.match(r'仅需|售价|特惠|体验装|[¥￥]|[0-9]+(?:个?库币|元)',text[card.end():]):
+        if _OFFER.search(text[max(0,card.start()-5):card.start()]) or _PRODUCT.match(text,card.end()):
             continue
         values.add(int(card[1]))
     return values.pop() if len(values)==1 else 0
@@ -238,42 +363,94 @@ def queue_notice(page):
     return _queue_state(_portal_text(page))
 
 
-def _free_minutes(text):
-    """Accept only labelled quantities, without summing offers or paid time."""
+def _minute_values(text):
+    """Only labelled balances, never a daily grant, price or combined paid total."""
     found=set()
-    explicit='免费' in text and any('免费' in m[0] for m in _TIME_LABEL.finditer(text))
-    for label in _TIME_LABEL.finditer(text):
-        if '免费' not in label[0] and (explicit or '畅玩卡' in text or '付费时长' in text or '库币' in text):
+    labels=list(_TIME_LABEL.finditer(text))
+    explicit=any('免费' in m[0] for m in labels)
+    for label in labels:
+        if '免费' not in label[0] and (explicit or re.search('畅玩卡|付费|库币|充值|购买',text)):
             continue
-        if re.search('每日|赠送|领取|购买|兑换|付费|充值|累计|上限',text[max(0,label.start()-5):label.start()]):
+        before=text[max(0,label.start()-5):label.start()]
+        if ((_OFFER.search(before) or before.endswith(('付费','非','不含')))
+                and not re.match(r'[:：]?0(?:分钟|分|秒)',text[label.end():])):
             continue
-        tail=re.sub(r'^:?(?:剩余|可用|还有|仅剩)?:?','',text[label.end():])
-        clock=re.match(r'(\d{1,5}):([0-5]\d):([0-5]\d)(?!\d)',tail)
-        value=clock or _DURATION.match(tail)
-        if not value[0] or tail[value.end():].startswith(('天','/天','后领取','后刷新','后重置','仅需','可领取','可兑换')):
+        tail=re.sub(r'^[:：]?(?:剩余|可用|还有|仅剩)?[:：]?', '',text[label.end():])
+        unit=re.match(r'[(（]分钟[)）][:：]?(\d{1,6})(?![\d.:：])',tail)
+        clock=re.match(r'(\d{1,5})[:：]([0-5]\d)[:：]([0-5]\d)(?!\d)',tail)
+        value=unit or clock or _DURATION.match(tail)
+        if not value[0] or tail[value.end():].startswith(('天','日','后可领')) or _PRODUCT.match(tail,value.end()):
+            continue
+        if unit:
+            found.add(int(unit[1]))
             continue
         hours,minutes,seconds=map(int,value.groups('0'))
         if not clock and (seconds>=60 or hours and minutes>=60):
             continue
         found.add(hours*60+minutes+int(seconds>0))
+    return found
+
+
+def _free_minutes(text):
+    found=_minute_values(text)
     return found.pop() if len(found)==1 else None
 
 
-def _time_check(text,event,*,playing=False):
-    minutes=_free_minutes(text)
+def _lobby_minutes(page,event):
+    """Read only the balance column of the signed-in lobby. Never save the image."""
+    import cv2
+    import numpy as np
+    from onnxocr.onnx_paddleocr import ONNXPaddleOcr
+    # This fallback runs only for a missing quantity, never to override zero,
+    # resolve conflicting balances or infer ownership from an advertisement.
+    reader=getattr(event,'lobby_reader',None)
+    if reader is None:
+        reader=event.lobby_reader=ONNXPaddleOcr(use_angle_cls=False,use_npu=False,use_openvino=True)
+    if event.is_set() or login_prompt(page):
+        return None
+    raw=capture_css(page,clip=dict(x=1180,y=320,width=720,height=590),timeout=2200)
+    crop=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
+    if crop is None:
+        return None
+    rows=reader.ocr(crop,cls=False)[0] or []
+    # The free balance must be one complete row above the visible entry,
+    # not a number borrowed from the paid row or a banner elsewhere.
+    rows=[(box[0][1],re.sub(r'\s+','',line)) for box,(line,score) in rows if score>=.90]
+    buttons=[y for y,line in rows if line=='进入游戏']
+    if len(buttons)!=1:
+        return None
+    free=[line for y,line in rows if 0<buttons[0]-y<300 and '免费' in line]
+    if len(free)==1 and re.match(r'^(?:剩余|可用)?免费(?:游玩|游戏)?时[长间]',free[0]):
+        return _free_minutes(free[0])
+    return None
+
+
+def _forget_time(event):
+    """A new login or lobby invalidates both balances, even on the same tab."""
+    had_balance=getattr(event,'pass_days',0) or getattr(event,'free_minutes',None) is not None
+    event.free_minutes=event._time_state=None
+    event.pass_days=0
+    if had_balance and os.environ.get('DUEL_WORKER_PIPE')=='1':
+        print('@passdays 0\n@minutes None',flush=True)
+
+
+def _time_check(text,event,*,playing=False,visual=None):
+    minutes=_free_minutes(text) if visual is None else visual
     days=_pass_days(text)
     if minutes is None and not days and playing and not _PASS_DAYS.search(text):
         return
     if playing and not _PASS_DAYS.search(text):
         days=getattr(event,'pass_days',0)
+    if days!=getattr(event,'pass_days',0):
+        event._time_state=None
     if days!=getattr(event,'pass_days',0) and os.environ.get('DUEL_WORKER_PIPE')=='1':
         print('@passdays '+str(days),flush=True)
     event.pass_days=days
     if os.environ.get('DUEL_WORKER_PIPE')=='1' and minutes!=getattr(event,'free_minutes',None):
         print('@minutes '+str(minutes),flush=True)
+    event.free_minutes=minutes
     if minutes==0 and not days:
         raise Stopped('免费时长已用完，请自行确认剩余权益，未使用库币')
-    event.free_minutes=minutes
     expected=getattr(event,'expected_minutes',0)
     state='card' if days else 'unknown' if minutes is None else 'low' if minutes<expected else 'ok'
     if state==getattr(event,'_time_state',None):
@@ -309,6 +486,7 @@ def check_cloud_notice(page):
 
 def _reconnect(page,event):
     """Only an explicit recovery action may dismiss a disconnect notice."""
+    restore_lobby(page,force=True)
     for label in ('重新连接','重新连接游戏','重连','重新进入游戏','重新进入','重试','返回大厅'):
         button=page.get_by_text(label,exact=True).filter(visible=True)
         if button.count()!=1:
@@ -328,16 +506,21 @@ def _reconnect(page,event):
     return False
 
 
-def login_prompt(page):
+def login_prompt(page,event=None):
     # The SDK may leave a hidden iframe behind after authentication. Never
     # read its contents. Only a frame covering the page should block input.
-    return (page.locator('input:visible,textarea:visible,[contenteditable=true]:visible').count()
+    visible=(page.locator('input:visible,textarea:visible,[contenteditable=true]:visible').count()
             or page.locator('iframe.kr-sdk-iframe:visible').evaluate_all(
                 '(frames) => frames.includes(document.elementFromPoint(innerWidth/2,innerHeight/2))'))
+    if visible and event is not None:
+        _forget_time(event)
+    return visible
 
 
 def resume_stream(page,event,*,wait_login=False):
     """Let the user handle a first login. Only enter an authenticated cloud session."""
+    restore_lobby(page)
+    _forget_time(event)
     end=time.monotonic()+240
     login_until=None
     login_seen=entry_seen=None
@@ -345,6 +528,9 @@ def resume_stream(page,event,*,wait_login=False):
     queue=''
     disconnected_at=None
     retried=False
+    sample=None
+    awaiting_entry=False
+    scans=0
     while True:
         if event.is_set() or page.is_closed() or not page.url.startswith(CLOUD):
             raise Stopped('云游戏页面已离开或收到停止指令')
@@ -354,25 +540,33 @@ def resume_stream(page,event,*,wait_login=False):
         pending=_queue_state(text)
         if pending:
             if queue!=pending:
+                restore_lobby(page,force=True)
                 print('  阶段   '+pending,flush=True)
             queue=pending
             login_until=disconnected_at=None
             login_seen=entry_seen=None
+            awaiting_entry=False
+            sample=None
             event.wait(1)
             continue
         if queue:
             queue=''
             end=time.monotonic()+240
             print('  阶段   等待恢复云端画面',flush=True)
-        if time.monotonic()>=(login_until or end):
+        if not awaiting_entry and time.monotonic()>=(login_until or end):
             break
         entry=page.get_by_text('进入游戏',exact=True).filter(visible=True)
-        if login_prompt(page) or (wait_login and not launched and not entry.count()
+        if login_prompt(page,event) or (wait_login and not launched and not entry.count()
                 and page.get_by_text('开始游戏',exact=True).first.is_visible() and not has_stream(page)):
-            if not wait_login or launched:
+            if not wait_login:
                 raise Stopped('需要用户登录，未提交输入')
+            _forget_time(event)
+            launched=False
+            entry_seen=sample=None
+            awaiting_entry=False
             # A saved login initially paints the signed-out shell.
             if login_seen is None:
+                restore_lobby(page,force=True)
                 login_seen=time.monotonic()
             if time.monotonic()-login_seen<2:
                 event.wait(.35)
@@ -387,6 +581,9 @@ def resume_stream(page,event,*,wait_login=False):
             end=time.monotonic()+240
             login_until=None
         if _DISCONNECT.search(text):
+            _forget_time(event)
+            entry_seen=sample=None
+            awaiting_entry=False
             if disconnected_at is None:
                 print('  阶段   正在重连云游戏',flush=True)
                 disconnected_at=time.monotonic()
@@ -395,34 +592,70 @@ def resume_stream(page,event,*,wait_login=False):
                 retried=_reconnect(page,event)
             if time.monotonic()-disconnected_at>12:
                 raise Disconnected('云服务连接已中断')
-        elif has_stream(page):
-            _time_check(text,event,playing=hasattr(event,'free_minutes'))
+        elif not entry.count() and has_stream(page):
+            _time_check(text,event,playing=launched)
             return launched
         elif not launched and entry.count()==1:
             disconnected_at=None
-            if entry_seen is None:
-                entry_seen=time.monotonic()
-                print('  阶段   正在核对云游戏时长',flush=True)
-            # The lobby updates account rights after showing the entry
-            # button. Never treat a placeholder or an offer as a balance.
-            if (time.monotonic()-entry_seen<3 and not _pass_days(text)
-                    and not _free_minutes(text)):
-                event.wait(.35)
+            if awaiting_entry:
+                # A late balance update cannot click through a manual decision.
+                event.wait(1)
                 continue
-            page.set_viewport_size(VIEWPORT)
-            if not event.is_set() and not login_prompt(page) and entry.count()==1:
-                text=check_cloud_notice(page)
-                if _queue_state(text) or _DISCONNECT.search(text):
+            if entry_seen is None:
+                _forget_time(event)
+                print('  阶段   正在核对云游戏时长',flush=True)
+                fit_viewport(page,lobby=True)
+                entry_seen=time.monotonic()
+                sample=None
+                scans=0
+                event.wait(.4)
+                continue
+            elapsed=time.monotonic()-entry_seen
+            values=_minute_values(text)
+            days=_pass_days(text)
+            minutes=next(iter(values)) if len(values)==1 else None
+            visual=None
+            modal='dialog:visible,[aria-modal=true]:visible,[role=dialog]:visible'
+            blocked=page.locator(modal).count()
+            if (not values and not days and elapsed>=3 and scans<3 and not blocked
+                    and not re.search(r'(?:每日|领取|赠送|购买|兑换|上限)(?:剩余)?免费',text)):
+                scans+=1
+                try:
+                    minutes=visual=_lobby_minutes(page,event)
+                except Exception as exc:
+                    # Optional OCR must not abort login or weaken the checks.
+                    print('  提示   大厅时长识别暂不可用 · '+type(exc).__name__,flush=True)
+                    scans=3
+            current=(minutes,days,visual is not None)
+            if (not blocked and (days or minutes is not None) and current==sample
+                    and elapsed>=(2 if days or minutes else 5)):
+                # Revalidate after a slow screenshot/model load. Never mix
+                # readings from different lobby states or act behind a modal.
+                if event.is_set() or login_prompt(page) or entry.count()!=1:
                     continue
-                _time_check(text,event)
-                if (getattr(event,'expected_minutes',0) and event.free_minutes is None
-                        and not event.pass_days):
-                    raise Stopped('未能核实免费时长，请在云鸣潮核实免费权益后再按 F9，未使用库币')
+                fresh=check_cloud_notice(page)
+                if (_queue_state(fresh) or _DISCONNECT.search(fresh) or _minute_values(fresh)!=values
+                        or _pass_days(fresh)!=days or page.locator(modal).count()):
+                    sample=None
+                    event.wait(.4)
+                    continue
+                _time_check(fresh,event,visual=visual)
                 if event.is_set():
                     raise Stopped('已按 F8 停止，未进入云游戏')
                 entry.click(timeout=2500)
                 launched=True
                 print('  阶段   等待恢复云端画面',flush=True)
+            elif elapsed>=7 and (blocked or (not days and minutes is None)):
+                _time_check(text,event)
+                restore_lobby(page,force=True)
+                awaiting_entry=True
+                print('  阶段   请确认免费时长 · 确认有免费权益后，请自行点击进入游戏。进入排队或游戏后自动继续',flush=True)
+            else:
+                sample=current
+                event.wait(.4)
+                continue
+        else:
+            entry_seen=sample=None
         event.wait(1)
     if login_until:
         raise Stopped('等待登录超时，请重新启动任务')
@@ -439,8 +672,7 @@ def check_install(root):
                  *(package/name for name in ('routes.py','routes.json','strategy.json','journey.py',
                      'live.py','advisor.py','battle.py','travel.py','flight.py','cavern.py','station.py','hall.py','menu.py','prep.py','sense.py',
                      'stash.py','records.py','marker.py','rivals.py','plan.py','table.py','endgame.py','estimates.py','wardrobe/cards.py',
-                     'wardrobe/__init__.py','wardrobe/loadout.py','numeric/run.ps1')),
-                 *(package/'numeric'/name for name in ('Duel.cs','Policy.cs','Rollout.cs','Forecast.cs','Race.cs')),
+                     'wardrobe/__init__.py','wardrobe/loadout.py')),
                  package/'numeric/values.json.gz',package/'numeric/decision.json.gz',
                  *(package/'cube/data'/item for item in ('dice_net.npz','digit_bank.npz',
                      'dp_tables.npz','fatedice_rules.json','icon_bank.npz'))):
@@ -449,8 +681,6 @@ def check_install(root):
     for name in ('cv2','numpy','onnxocr','openvino','PySide6'):
         if importlib.util.find_spec(name) is None:
             raise Stopped(f'OK-WW Python 缺少依赖 {name}')
-    if not (package/'numeric/policy/DuelPolicy.exe').is_file() and not shutil.which('pwsh'):
-        raise Stopped('未找到 PowerShell 7 (pwsh)')
     for filename, size in [('race.bin.gz',14*27), ('early-40117.bin.gz',27*53)]:
         with gzip.open(package/'numeric'/filename,'rb') as f:
             if (int.from_bytes(f.read(4),'little')!=0x50117
@@ -605,8 +835,21 @@ class Controls:
             except Exception:
                 pass
 
+    def player_walk(self,enabled):
+        self.release()
+        if not self.event.is_set():
+            _player_walk(self.p,enabled)
+
+    @property
+    def _scale(self):
+        return getattr(getattr(self.p,'_duel_display',None),'scale',1)
+
     def move(self,x,y):
         self.check()
+        scale=self._scale
+        # Stay inside the target CSS pixel after Chrome's float conversion.
+        if scale!=1:
+            x,y=(x+.1)*scale,(y+.1)*scale
         self.p.mouse.move(x,y)
 
     def restore_game_input(self):
@@ -626,7 +869,7 @@ class Controls:
     def scroll(self,x,y,count):
         self.move(x,y)
         self.check()
-        self.p.mouse.wheel(0,-count*100)
+        self.p.mouse.wheel(0,-count*100*self._scale)
 
     def drag(self,x0,y0,x1,y1):
         """A bounded drag on a verified, non-action region of a scroll panel."""
@@ -665,7 +908,7 @@ def watch_stop(event):
 
 # Match CSS input coordinates and the rendered video, not Windows display
 # resolution. An adaptive 720p or 900p stream is fine if it fills the viewport.
-STREAM_VIEW="""(elements, {roots, size, action}) => {
+STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
     // Playwright :visible includes zero-opacity and off-screen decoder layers.
     const shown=elements.filter(el=>{
         const r=el.getBoundingClientRect();
@@ -691,6 +934,11 @@ STREAM_VIEW="""(elements, {roots, size, action}) => {
         v=full.find(el=>el.tagName==='CANVAS');
     }
     if (action==='probe') return 'present';
+    if (outer) {
+        if (outerWidth && outerHeight && (outerWidth!==outer[0] || outerHeight!==outer[1] ||
+            !!document.fullscreenElement!==outer[2])) return 'refit';
+        window.__duelScale=scale;
+    }
     if (innerWidth !== size.width || innerHeight !== size.height) return 'resize';
     const canvas=v.tagName==='CANVAS';
     const w=canvas?v.width:v.videoWidth, h=canvas?v.height:v.videoHeight;
@@ -703,20 +951,38 @@ STREAM_VIEW="""(elements, {roots, size, action}) => {
         v.focus({preventScroll:true});
         return document.activeElement===v && document.hasFocus() ? 'focused' : 'unfocused';
     }
-    if (action!=='capture' || canvas) return canvas ? 'canvas' : 'video';
+    if (action!=='capture' && action!=='capture_canvas') return canvas ? 'canvas' : 'video';
+    if (canvas!==(action==='capture_canvas')) return 'resize';
     if (document.querySelector('[aria-modal=true]:not([hidden])')) return null;
     const c=document.createElement('canvas');
     c.width=innerWidth; c.height=innerHeight;
     try {
         c.getContext('2d',{alpha:false}).drawImage(v,0,0,c.width,c.height);
+        if (canvas) {
+            // Some WebGL players clear the drawing buffer after presenting
+            // each frame. Use the composited surface for blank or tainted data.
+            const test=document.createElement('canvas');
+            test.width=12; test.height=8;
+            const ctx=test.getContext('2d');
+            ctx.drawImage(c,0,0,12,8);
+            const pixels=ctx.getImageData(0,0,12,8).data;
+            if (!pixels.some((v,i)=>i%4!==3 && v>4)) return null;
+        }
         return c.toDataURL('image/jpeg',.97).split(',')[1];
     } catch(e) { return null; }
 }"""
 
 
 def stream_view(page,action='layout'):
-    result=page.locator(PLAYER).evaluate_all(STREAM_VIEW,dict(roots=GAME_ROOTS,size=VIEWPORT,action=action))
-    if action=='capture' and result in ('multiple','missing','resize','waiting','mismatch','canvas'):
+    display=getattr(page,'_duel_display',None)
+    for attempt in range(2):
+        result=page.locator(PLAYER).evaluate_all(STREAM_VIEW,dict(
+            roots=GAME_ROOTS,size=VIEWPORT,action=action,
+            outer=display.outer if display else None,scale=display.scale if display else 1))
+        if result!='refit' or attempt:
+            break
+        fit_viewport(page)
+    if action.startswith('capture') and result in ('multiple','missing','resize','refit','waiting','mismatch','canvas'):
         raise DisplayChanged('云端画面布局变化，已取消旧坐标操作')
     return result
 
@@ -748,7 +1014,7 @@ class Session:
         while consecutive<2:
             status=self.video_layout()
             if status=='resize' and not resized:
-                self.p.set_viewport_size(VIEWPORT)
+                fit_viewport(self.p)
                 resized=True
             consecutive=consecutive+1 if status in ('canvas','video') else 0
             if time.monotonic()>=deadline:
@@ -806,10 +1072,10 @@ class Session:
         text=check_cloud_notice(self.p)
         if _DISCONNECT.search(text) or _queue_state(text):
             raise Disconnected('云端连接变化，正在重新核对')
+        if login_prompt(self.p,self.exit_event):
+            raise Stopped('页面需要用户输入，已停止操作')
         if _TIME_LABEL.search(text) or _PASS_DAYS.search(text):
             _time_check(text,self.exit_event,playing=True)
-        if login_prompt(self.p):
-            raise Stopped('页面需要用户输入，已停止操作')
         status=stream_view(self.p)
         if status=='multiple':
             raise Stopped('云游戏画面不唯一，未接管')
@@ -829,15 +1095,12 @@ class Session:
         import numpy as np
         self.guard_input()
         import base64
-        encoded=None
-        if self.renderer=='video':
-            encoded=stream_view(self.p,'capture')
+        encoded=stream_view(self.p,'capture' if self.renderer=='video' else 'capture_canvas')
         if encoded:
             capture=base64.b64decode(encoded,validate=True)
         else:
-            if self.renderer=='video':
-                self.guard_input()
-            capture=self.p.screenshot(timeout=4200,scale='css',type='jpeg',quality=97)
+            self.guard_input()
+            capture=capture_css(self.p)
         f = cv2.imdecode(np.frombuffer(capture,np.uint8),cv2.IMREAD_COLOR)
         if f is None or f.shape[:2]!=(VIEWPORT['height'],VIEWPORT['width']):
             raise DisplayChanged('云端捕获尺寸变化，已取消旧坐标操作')
@@ -930,6 +1193,7 @@ _RETRYABLE=_UNRESPONSIVE | {
 
 def _hold_page(page,event,reason,*,at_table=False):
     """Keep the existing window alive without input until the user rechecks or stops."""
+    _hand_back(page)
     resume=threading.Event()
     event.guide=resume
     action='原地继续' if at_table else '重新核对'
@@ -937,6 +1201,7 @@ def _hold_page(page,event,reason,*,at_table=False):
     try:
         while not event.is_set() and not page.is_closed() and page.url.startswith(CLOUD):
             if resume.is_set():
+                _player_walk(page,False)
                 print('  阶段   原地复核牌桌 · 保留地图和任务进度' if at_table else
                       '  阶段   正在重新核对当前目标',flush=True)
                 return True
@@ -1017,6 +1282,12 @@ def _keep_browser(page,event,status,pipe):
     event.set()
     if page.is_closed():
         return
+    _hand_back(page)
+    try:
+        # The player owns further resizing. Do not poll or automate this tab.
+        restore_lobby(page,force=True)
+    except Exception:
+        pass
     try:
         print('@retained '+status if pipe else '  阶段   自动操作已停止，请自行关闭云游戏窗口',flush=True)
     except OSError:
@@ -1146,7 +1417,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 raise Stopped('云游戏页面已离开或收到停止指令')
             try:
                 launched=reconnect and resume_stream(page,event,wait_login=not okww)
-                page.set_viewport_size(VIEWPORT)
+                fit_viewport(page)
                 host=Session(page,None,event,launched=launched)
                 host.reconnect=reconnect
                 host.budget_used=0
@@ -1154,7 +1425,8 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 if DESKTOP_HOME:
                     templates['template_folder']=str(root/templates['template_folder'])
                 host.feature_set=FeatureSet(False,templates.pop('coco_feature_json',None),**templates)
-                host.reader=ONNXPaddleOcr(use_angle_cls=False,use_npu=False,use_openvino=True)
+                host.reader=getattr(event,'lobby_reader',None) or ONNXPaddleOcr(use_angle_cls=False,use_npu=False,use_openvino=True)
+                event.lobby_reader=None
                 host.guard_input()
                 t=LiveTask(host,SimpleNamespace(tr=lambda x:x))
                 t.duel_hotkeys=hotkeys
@@ -1198,7 +1470,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                     result=1
                     return
                 check_cloud_notice(page)
-                if login_prompt(page) or (not queue_notice(page) and not disconnect_notice(page)
+                if login_prompt(page,event) or (not queue_notice(page) and not disconnect_notice(page)
                         and page.locator('[aria-modal=true]:visible, [role=dialog]:visible').count()):
                     raise Stopped('云游戏出现输入要求或其他提示，未自动重试')
                 reconnects=0
@@ -1214,7 +1486,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                     print('  阶段   重新连接并核实进度',flush=True)
                     continue
                 check_cloud_notice(page)
-                if login_prompt(page):
+                if login_prompt(page,event):
                     raise Stopped('页面需要用户输入，已停止操作')
                 # A dropped stream can return directly to the authenticated
                 # lobby without a disconnect notice. Keep this tab and let
@@ -1223,9 +1495,6 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 if (not has_stream(page) and not queue_notice(page) and not disconnect_notice(page)
                         and page.locator('[aria-modal=true]:visible, [role=dialog]:visible').count()):
                     raise Stopped('云端出现其他确认框，未重新进入')
-                reconnects+=1
-                if reconnects>=3:
-                    raise
                 reason='重新校准云游戏画面' if isinstance(error,DisplayChanged) else '云端连接中断'
             finally:
                 if host is not None:
@@ -1271,13 +1540,15 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                             if retained:
                                 _keep_browser(page,event,retained,progress.pipe)
                             break
-                        except BrowserTimeout:
+                        except (BrowserError,Disconnected) as problem:
+                            # A transient frame/navigation failure (including
+                            # a late F9 hand-off) does not mean Chrome died.
+                            # Retry in this tab with the same budget/backoff.
                             if (not progress.automatic or result is not None or event.is_set()
                                     or page.is_closed() or not page.url.startswith(CLOUD) or crashed.is_set()):
                                 raise
-                            progress.retry(event,'云端交互超时，保留原窗口重新核对')
-                        except (Disconnected,BrowserError):
-                            raise
+                            why='云端交互超时' if isinstance(problem,BrowserTimeout) else '云端画面暂时中断'
+                            progress.retry(event,why+'，保留原窗口重新核对')
                         except Exception as problem:
                             if (not progress.automatic or result is not None or event.is_set()
                                     or page.is_closed() or not page.url.startswith(CLOUD) or crashed.is_set()):
