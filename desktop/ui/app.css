@@ -63,40 +63,24 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .intro h1 { white-space: nowrap }
 .intro b { color: var(--ink) }
 
-#tableCard {
-  flex: 1 1 470px;
-  min-height: 0;
-  margin-bottom: var(--gap);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding-inline: clamp(24px, 4vw, 56px);
-  border: 2px solid var(--brass);
-  border-radius: 14px;
-  corner-shape: bevel;
-  /* 左边的字宽固定，遮暗的宽度也跟着字走，人物留在字的右边。 */
-  background: linear-gradient(90deg, #17100c 425px, transparent 570px), url('./game/table.webp') center / cover;
-}
-#tableCard dl { display: grid; gap: clamp(8px, 2.8vh, 24px); margin: clamp(14px, 4vh, 36px) 0 0 }
-#tableCard dl div { display: flex; gap: 20px; align-items: baseline }
-#tableCard dt { color: var(--gold); font-weight: var(--medium) }
-#tableCard dd { margin: 0 }
-#tableCard p { display: none }
-.live #tableCard {
-  margin: 0;
-  padding: 0 12px 26px;
-  text-align: center;
-  justify-content: flex-end;
-  background: linear-gradient(0deg, #130e0a 20%, transparent 48%), url('./game/table.webp') 96% center / cover;
-}
-.live #tableCard p { display: block; margin-top: var(--title-below); color: var(--ink) }
-.live #tableCard dl { display: none }
+#options { display: flex; align-items: center; gap: 16px; margin-block: clamp(8px, 1.6vh, 14px) }
+#walk { min-height: 36px }
+#walk span { display: flex; align-items: center; width: 42px; height: 24px; padding: 3px; border-radius: 20px; background: var(--line); outline: 1px solid var(--dim) }
+#walk span::before { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--bone); transition: transform .15s }
+#walk[aria-checked=true] span { background: var(--jade); outline-color: var(--jade-high) }
+#walk[aria-checked=true] span::before { transform: translateX(18px) }
+#walk:disabled { opacity: .5 }
+#walkHelp { flex: 1; margin: 0; text-wrap: balance }
+#walk[aria-checked=false] + #walkHelp, #compare { color: var(--gold) }
+#free { margin-left: auto; white-space: nowrap }
+#free.short { color: var(--wine-high) }
+#compare { height: 36px; padding-inline: 16px }
 
 /* 路线：名字写在难度条上，选中是红条，和游戏里选难度一样。卡片里的字全部居中。 */
 #routes {
   flex: 0 1 470px;
   min-height: 0;
-  margin-block: clamp(10px, 2.6vh, 24px) var(--gap);
+  margin-top: clamp(10px, 2.6vh, 24px);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(14px, 2vw, 22px);
@@ -138,7 +122,8 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .gets { display: flex; align-items: center; justify-content: center; gap: 8px; margin-block: clamp(8px, 1.6vh, 16px) 4px }
 .gets span { white-space: normal; text-wrap: balance }
 .gets img { width: 28px; height: 28px; object-fit: contain }
-.estimate { color: var(--dim) }
+.estimate, .projection { color: var(--dim) }
+.projection { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 14px }
 .chosen { border-color: var(--gold) }
 .tag {
   position: absolute;
@@ -206,13 +191,18 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 #defeats { margin-left: 6px }
 
 /* 运行中：只留正在打的这条路线，右边放大当前动作、战绩和停止。 */
-.live { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: minmax(0, 470px); align-content: center; gap: clamp(14px, 2vw, 22px) }
+.live { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: auto minmax(0, 470px); align-content: center; gap: clamp(14px, 2vw, 22px) }
+.live #options { grid-area: 1 / 1 / 2 / -1; margin: 0 }
 .live .intro, .live .route:not(.chosen), .live .tag { display: none }
 .live #routes { grid-template-columns: 1fr; margin: 0 }
+.live .projected .gets img { display: none }
+.live .projection { color: var(--gold) }
+.objective { display: inline-block; max-width: 100%; vertical-align: top }
+.live .objective { margin-inline: 6px }
 .live #control { grid-template-columns: 1fr; grid-template-rows: 1fr auto auto; padding: clamp(18px, 4vh, 36px) clamp(22px, 3.4vw, 40px) }
 .live .stage { align-self: center }
 .live #phase { font-size: var(--text-hero) }
-.live .stage p { margin-top: var(--title-below); font-size: var(--text-read) }
+.live .stage p { margin-top: var(--title-below); font-size: var(--text-read); white-space: pre-line; text-wrap: balance }
 .live .tally { justify-content: space-between; gap: 16px; margin: 0; padding-block: clamp(12px, 2.4vh, 22px) }
 .live .tally > div { display: grid; gap: 0 }
 .live .actions { padding-top: 4px }
@@ -259,6 +249,16 @@ dialog h2 { margin-bottom: 12px }
 dialog p { margin-bottom: 10px; color: #57423a }
 dialog .actions { justify-content: flex-end; margin-top: 24px }
 dialog .secondary { color: var(--ink) }
+#comparison { width: min(820px, 95vw); padding-inline: 26px }
+#comparison table { width: 100%; border-collapse: collapse; margin-block: 16px; text-align: left }
+#comparison tr { border-block: 1px solid #baad94 }
+#comparison thead { color: var(--sepia-dim) }
+#comparison [aria-current=true] { background: #e7d8be }
+#comparison :is(td, th) { padding: 12px; white-space: nowrap }
+#comparison td:nth-child(2) { white-space: normal; text-wrap: pretty }
+#comparison .objective { margin-right: 14px }
+#comparison p { margin-bottom: 0 }
+#freeDetail.short { color: var(--wine) }
 .x { position: absolute; top: 36px; right: 20px; width: 36px; height: 36px; color: var(--sepia-dim) }
 .x:hover { color: var(--sepia) }
 .link { color: var(--wine); text-decoration: underline; text-underline-offset: 4px }
@@ -279,9 +279,17 @@ dialog .secondary { color: var(--ink) }
 @media (max-width: 900px) {
   .face { padding-inline: 12px }
   .primary { min-width: 200px }
+  #options { gap: 12px }
+  #home:not(.live) .projection { font-size: var(--text-small) }
 }
 @media (max-height: 640px) {
   .primary { height: 48px }
   .intro { display: flex; align-items: baseline; gap: 18px }
   .gets img { display: none }
+  .live #phase { font-size: var(--text-display) }
+  .live .stage p { font-size: var(--text-body) }
+  .live .tally { padding-block: 10px }
+  .live #control { padding-block: 16px }
+  #home:not(.live) .face { padding-bottom: 8px }
+  #home:not(.live) .routeTitle { line-height: 44px }
 }

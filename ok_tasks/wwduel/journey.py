@@ -2,7 +2,7 @@
 from collections import Counter
 from dataclasses import dataclass, field, replace
 
-from . import routes
+from . import endgame, estimates, routes
 from .routes import ALL, FINAL, complete
 
 
@@ -24,9 +24,7 @@ def _earned(stash,view):
             None in (stash.wins,stash.badges,stash.dice,stash.curios)):
         return stash
     # All rank and first-win milestones are satisfied on this map.
-    earned=(11500 + 1000*(stash.dice>=25) + 1000*(stash.dice>=35) + 1500*(stash.dice>=45)
-            + 1000*(stash.curios>=15) + 1500*(stash.curios>=30)
-            + 300*(stash.wins//3) + 1500*len(stash.badges))
+    earned=endgame.points(stash.wins,len(stash.badges),stash.dice,stash.curios)
     if routes.maxed(stash) or earned<=(stash.points or 0):
         return stash
     # An estimate can trigger a final inspection but never prove payment.
@@ -39,7 +37,7 @@ def _credit(stash,view,step):
         return None
     after=view.won(step)
     loot=routes.library().loot
-    bag=routes.inventory(view.done,loot)
+    bag=routes.bag_for(view)
     gain=Counter(x for k in after.done-view.done for x in loot[k])
     wins=min(60,stash.wins+1) if stash.wins is not None else None
     dice=stash.dice
@@ -51,8 +49,12 @@ def _credit(stash,view,step):
     badges=stash.badges
     if step.emblem and badges is not None:
         badges=badges|{step.emblem}
+    # Playing additional hard tiers cannot undo a verified level-30 claim.
+    received=routes.maxed(stash) and stash.paid is True
     forecast=replace(stash,wins=wins,dice=dice,curios=curios,badges=badges,
-                     paid=None,all_tasks=None,claim_receipt=False,last_page_clear=False)
+                     paid=True if received else None,all_tasks=None,
+                     claim_receipt=received and stash.claim_receipt,
+                     last_page_clear=received and stash.last_page_clear)
     return _earned(forecast,after)
 
 
@@ -68,6 +70,9 @@ class Journey:
     six: bool = True
     following: str = ''
     reserved: frozenset = frozenset()
+    reuse_only: bool = False
+    prepared: set = field(default_factory=set)
+    current: object = None
 
     def __post_init__(self):
         if self.goal not in routes.GOALS or type(self.limit)!=int or not 1<=self.limit<=routes.WIN_LIMIT:
@@ -104,6 +109,65 @@ class Journey:
                     return adjacent
         return step
 
+    def _finish_plan(self,view,stash,nearby):
+        if self.goal!=routes.FAST:
+            return None
+        excluded=self.blocked|{k for k,v in self.missed.items() if v>=4}
+        excluded.update(k for k,v in self.losses.items() if v>=3)
+        return endgame.best_path(view,stash,here=nearby,excluded=excluded,
+                                  current=self.current,prepared=self.prepared)
+
+    def _local(self,view,stash,name,plan):
+        choices=routes.at_table(self.goal,view,stash,name,six=self.six)
+        if plan is not None:
+            # A player can choose the order of useful tables. Repeating a
+            # boss just for XP after the receipt is never useful.
+            bag=routes.bag_for(view)
+            choices=[s for s in plan if s.name==name and routes.can_wear(s,bag)]
+            if not choices and plan:
+                # A different verified hard drop may satisfy the very same
+                # collection tier. Do not force the player to follow our order.
+                lib=routes.library()
+                def category(step):
+                    if step.mode!='困难' or step.target==endgame.GATE:
+                        return None
+                    item,=lib.loot[step.target]
+                    if item in routes.CURIOS and not bag[item]:
+                        return 'curio'
+                    if item in routes.LIMITS and stash.dice<45:
+                        return 'die'
+                useful={category(s) for s in plan}-{None}
+                choices=[s for s in lib.plans['all'] if s.name==name and s.target in view.opened
+                         and category(s) in useful and routes.can_wear(s,bag)]
+            if not choices and name==FINAL and plan and not routes.maxed(stash):
+                choices=routes.at_table(self.goal,view,stash,name,six=self.six)
+        return self._choose(s for s in choices if self.losses[s.key]<3)
+
+    def _wait(self,io,view,stash,recommend,plan,held,exclude):
+        if held:
+            step=self._local(view,stash,held,plan)
+            if step:
+                return step
+            exclude=held
+            io.message('当前桌',held+' · '+('暂缓' if any(k.startswith(held+'/') for k in self.blocked)
+                                            else '本桌结束'))
+        why=(recommend.build.core if recommend.emblem else
+             '补累计胜场' if recommend.target in view.done else
+             '困难胜利同时计入简单' if recommend.mode=='困难' and (recommend.name,'简单') not in view.done
+             else '推进命运等级' if recommend.mode=='挑战赛' else '补'+recommend.mode+'首胜')
+        io.message('建议对手',recommend.name+' · '+why)
+        while io.manual:
+            io.check()
+            table=io.wait_table(recommend.name,exclude)
+            if table is None or table=='@rescan':
+                return table
+            step=self._local(view,stash,table,plan)
+            if step:
+                return step
+            exclude=table
+            io.message('当前桌',table+' · 当前无需挑战')
+        return None
+
     def run(self, io):
         """All effects go through io. Re-read durable game facts at every restart."""
         self.played += int(io.enter())
@@ -119,11 +183,16 @@ class Journey:
         uncertain=Counter()
         rechecked=set()
         retraced=set()
+        held=exclude=None
+        badge_probe=False
+        last_report=None
         # Bound every branch, including transitions that never start a match.
         for _ in range(self.limit*5+24):
             io.check()
             if view is None:
                 view = io.scan()
+                if getattr(io,'owned',None):
+                    view=replace(view,owned=io.owned)
                 fresh = True
                 io.save(self,view,'核对')
                 if waiting and waiting.target not in view.done:
@@ -138,6 +207,19 @@ class Journey:
                 # rewards after the mandatory post-win map refresh instead.
                 if stash is None and (view.level>1 or view.done):
                     stash=_earned(io.inspect(claim=False),view)
+
+            manual=getattr(io,'manual',False)
+            if not manual:
+                held=exclude=None
+            if (stash and stash.badges is None and not badge_probe and routes.FINAL_TABLE in view.done
+                    and (self.goal==ALL or not routes.maxed(stash)) and hasattr(io,'inspect_badges')):
+                badge_probe=True
+                read=io.inspect_badges()
+                if read is not None and set(stash.confirmed_badges)<=read:
+                    stash=_earned(replace(stash,badges=read,confirmed_badges=read),view)
+            if hasattr(io,'message') and last_report!=(view,stash,manual):
+                io.message('路线估计',estimates.summary(view,stash,auto_walk=not manual))
+                last_report=view,stash,manual
 
             if complete(self.goal,view,stash):
                 if fresh:
@@ -168,19 +250,26 @@ class Journey:
                     continue
                 raise Unfinished('达到本次对局预算，仍有目标未确认')
 
-            step=self._ordinary(view,stash,getattr(io,'nearby',None),retry)
+            nearby=getattr(io,'last_table',None) or getattr(io,'nearby',None)
+            plan=self._finish_plan(view,stash,nearby)
+            step=self._choose(plan) if plan is not None else self._ordinary(view,stash,nearby,retry)
+            if plan and hasattr(io,'message'):
+                pieces=[f'{sum(bool(s.emblem) for s in plan)} 枚徽记',
+                        f'{sum(s.mode=="困难" for s in plan)} 档困难',
+                        f'{sum(s.mode=="简单" for s in plan)} 场补胜']
+                io.message('路线','快速收尾 · '+'、'.join(p for p in pieces if not p.startswith('0 ')))
             # The first confirmed win at the final table authorizes another
             # missing emblem there. Verify its map stamp before leaving the
             # table or claiming, not between consecutive badge wins.
             at_final=bool(waiting and waiting.name==routes.FINAL and waiting.emblem)
-            if step is None and not fresh and at_final:
+            if plan is None and step is None and not fresh and at_final:
                 step=self._choose(s for s in routes.remaining(self.goal,view,stash,six=self.six)
                                   if s.name==routes.FINAL and s.emblem)
             if step is None and not fresh:
                 view=None
                 retry=None
                 continue
-            if step is None:
+            if step is None and plan is None:
                 step=self._choose(routes.remaining(self.goal,view,stash,six=self.six))
             required=routes.FIRSTS if self.goal==routes.FAST else routes.MAP_KEYS
             if step is None and not reviewed and required<=view.done:
@@ -190,8 +279,13 @@ class Journey:
                 reviewed=True
                 continue
             if step is None:
-                if self.blocked or any(self.missed[k]>=4 for k in self.missed):
-                    raise Unfinished('仍有目标无法抵达或核对装备，已保留进度')
+                if self.blocked:
+                    keys=sorted(self.blocked)
+                    targets='、'.join(dict.fromkeys(k.split('/')[0] for k in keys))
+                    raise Unfinished('配装未核实 · '+targets+'，请检查徽记、收藏品和方案空位')
+                stuck=[k.split('/')[0] for k,v in self.missed.items() if v>=4]
+                if stuck:
+                    raise Unfinished('未能走到 · '+stuck[0]+'，请走到对手身边后按 F9')
                 candidates=list(routes.ordinary(self.goal,view,stash,six=self.six))
                 if any(self.losses[s.key]>=s.attempts for s in candidates+
                        routes.remaining(self.goal,view,stash,six=self.six)):
@@ -205,6 +299,18 @@ class Journey:
                 view=None
                 continue
 
+            if manual:
+                step=self._wait(io,view,stash,step,plan,held,exclude)
+                if step=='@rescan':
+                    self.played+=1
+                    view=stash=held=exclude=retry=waiting=None
+                    reviewed=badge_probe=False
+                    continue
+                if step is None:
+                    held=exclude=retry=None
+                    continue
+                held=step.name
+                exclude=None
             repeated = step.target in view.done
             if repeated and not fresh and not (at_final and step.emblem and step.name==routes.FINAL):
                 view=None
@@ -215,7 +321,7 @@ class Journey:
                 raise Unfinished('未经规划的重复挑战')
             self.following=''
             after=_credit(stash,view,step)
-            if step.mode!='挑战赛' and not repeated and self.played+1<self.limit:
+            if not manual and plan is None and step.mode!='挑战赛' and not repeated and self.played+1<self.limit:
                 upcoming=self._ordinary(view.won(step),after)
                 if upcoming and upcoming.name!=step.name:
                     self.following=upcoming.name
@@ -225,9 +331,12 @@ class Journey:
             badges=stash.badges if stash else None
             self.reserved=frozenset(s.build for s in path if s.key!=step.key and
                 (s.emblem not in (badges or ()) if s.emblem else s.target not in view.done))
+            self.reuse_only=bool(step.emblem and step.key not in rechecked and
+                                 not routes.can_wear(step,routes.bag_for(view)))
             io.progress(self,view,step)
             try:
-                found=io.select(step,repeated,retry==step.key)
+                select=io.select_local if manual else io.select
+                found=select(step,repeated,retry==step.key)
             except MissedTarget as problem:
                 retry=None
                 self.missed[step.key]+=1
@@ -244,6 +353,11 @@ class Journey:
                     retraced.add(step.key)
                     self.missed[step.key]=0
                 continue
+            if not found and (manual or getattr(io,'manual',False)):
+                # Moving away or changing walk control invalidates only
+                # this selection. It says nothing about the map or losses.
+                held=exclude=retry=None
+                continue
             if not found:
                 stale+=1
                 if stale>=3:
@@ -254,6 +368,9 @@ class Journey:
             retry=None
             io.save(self,view,'待核对结果',step)
             outcome=io.play(step,view.level)
+            if getattr(io,'owned',None):
+                view=replace(view,owned=dict(Counter(view.owned or {})|Counter(io.owned)))
+                after=_credit(stash,view,step)
             if outcome=='blocked':
                 # A newly saved card can still be dimmed by the list animation.
                 # Read the same table once more before buying a long detour
@@ -264,11 +381,15 @@ class Journey:
                     io.save(self,view,'原地复核徽记',step)
                     continue
                 self.blocked.add(step.key)
+                if manual and hasattr(io,'message'):
+                    io.message('当前桌',step.name+' · 配装未核实')
                 io.save(self,view,'装备未能核实',step)
-                if not step.emblem:
+                if not step.emblem and not manual:
                     view=None
                 continue
             self.played+=1
+            self.current=step.build
+            self.prepared.add(step.build)
             stale=0
             if outcome=='rescan':
                 uncertain[step.key]+=1
@@ -292,6 +413,8 @@ class Journey:
                 self.losses[step.key]+=1
                 n=self.losses[step.key]
                 io.save(self,view,'落败',step)
+                if manual and n>=3:
+                    raise Unfinished('连续落败 3 次 · '+step.name+'，请检查配装后按 F9')
                 if n in (4,8,12):
                     self.delayed[step.key]=self.played+2
                 if n%2==0 and not step.emblem:
@@ -307,6 +430,17 @@ class Journey:
             self.missed.pop(step.key,None)
             self.delayed.pop(step.key,None)
             reviewed=False
+            if getattr(io,'manual',False):
+                held=step.name
+            if manual and step.emblem and hasattr(io,'inspect_badges'):
+                # Never send the player to the next table on a predicted badge.
+                actual=io.inspect_badges()
+                if (actual is None or step.emblem not in actual or
+                        not (getattr(stash,'badges',None) or frozenset())<=actual):
+                    raise Unfinished(f'{step.build.core}任务未核实，请查看命运挑战后按 F9')
+                if after is not None:
+                    after=_earned(replace(after,badges=actual,confirmed_badges=actual),view.won(step))
+                io.message('徽记进度',f'{len(actual)}/6 · '+step.build.core+'已核实')
             if repeated:
                 if not step.emblem and not stash.wins_exact:
                     if not io.verify_repeat(step,stash):

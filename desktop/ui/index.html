@@ -23,7 +23,6 @@
 <div class="brand"><img src="mark.png" alt="" draggable="false">掷个大的！</div>
 <nav aria-label="功能">
 <button data-page="home" class="on" aria-current="page">自动任务</button>
-<button data-page="table" aria-current="false">只打牌</button>
 <button data-page="help" aria-current="false">遇到问题</button>
 </nav>
 <div class="caption" role="group" aria-label="窗口控制">
@@ -34,7 +33,7 @@
 </header>
 <main>
 <section id="home">
-<div class="intro"><h1 class="display">选一条路线</h1><p>先做完任务<b>「方块对决·命运博弈」</b>，开好<b>新联邦的传送点</b>。<br>云鸣潮设为 <b>60&nbsp;帧、均衡画质</b>，关闭<b>全局滤镜</b>。</p></div>
+<div class="intro"><h1 class="display">选一条路线</h1><p>先完成<b>「方块对决·命运博弈」</b>，开好<b>新联邦传送点</b>。<br>云鸣潮选<b>均衡、60&nbsp;帧</b>，关闭<b>全局滤镜</b>。自建方案满&nbsp;8&nbsp;个请先<b>空出&nbsp;1&nbsp;个</b>。</p></div>
 <div id="routes" role="group" aria-label="路线">
 <button class="route chosen" data-goal="fast" aria-pressed="true">
 <span class="art"><img src="art/fast.webp" alt=""></span><span class="tag">推荐</span>
@@ -51,23 +50,18 @@
 <button class="route" data-goal="all" aria-pressed="false">
 <span class="art"><img src="art/all.webp" alt=""></span>
 <span class="face"><span class="routeTitle">全部任务</span>
-<span class="gets"><img src="game/badge2.webp" alt=""><span>含 60&nbsp;胜及全部收集任务</span></span>
+<span class="gets"><img src="game/badge2.webp" alt=""><span>60&nbsp;胜、6&nbsp;枚徽记和收集</span></span>
 <span class="estimate">从头打约 5–6&nbsp;小时</span></span>
 </button>
 </div>
-<div id="tableCard" hidden>
-  <h1 class="display">只打牌</h1>
-  <dl>
-    <div><dt>先设好</dt><dd>云鸣潮设为 60&nbsp;帧、均衡画质，关闭全局滤镜。</dd></div>
-    <div><dt>开局前</dt><dd>你来跑图、选对手、配装并开始挑战。</dd></div>
-    <div><dt>对局中</dt><dd>助手根据双方血量和牌面选骰、重投或结算。</dd></div>
-    <div><dt>结算后</dt><dd>交还操作，等你开下一局。活动奖励由你领取。</dd></div>
-    <div><dt>要多久</dt><dd>43&nbsp;人首胜约 2.5–3&nbsp;小时，其中打牌约 1.5&nbsp;小时。</dd></div>
-  </dl>
-  <p>手动跑图，自动对局</p>
+<div id="options">
+<button id="walk" role="switch" aria-checked="true" aria-describedby="walkHelp"><span aria-hidden="true"></span>自动跑图</button>
+<p id="walkHelp">关闭后可自由选人，助手负责配装和开局。</p>
+<span id="free" hidden></span>
+<button id="compare" class="secondary" aria-haspopup="dialog" hidden>对比三条路线</button>
 </div>
 <div id="control" class="tray">
-<div class="stage"><h2 id="phase">正在准备</h2><p id="hint">几秒钟就好，可以先点「开始」。</p></div>
+<div class="stage" aria-live="polite"><h2 id="phase">正在准备</h2><p id="hint">几秒钟就好，可以先点「开始」。</p></div>
 <dl class="tally" hidden>
 <div id="overall" hidden><dt id="progressLabel">已击败</dt><dd><strong id="progress"></strong><span id="unit"></span></dd></div>
 <div><dt id="total">本次 0&nbsp;场</dt><dd><strong id="wins">0</strong>胜<strong id="defeats">0</strong>负</dd></div>
@@ -96,7 +90,17 @@
 <div id="entries" tabindex="0" aria-label="运行记录"></div></div>
 </section>
 </main>
-<footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.2.2</span></button></footer>
+<footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.2.3</span></button></footer>
+<dialog id="comparison" aria-labelledby="compareTitle">
+<button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
+<h2 id="compareTitle">按当前进度对比</h2>
+<table>
+<thead><tr><th scope="col">路线</th><th scope="col">还缺什么</th><th scope="col">预计剩余局数</th><th scope="col">预计用时</th></tr></thead>
+<tbody></tbody>
+</table>
+<p id="freeDetail" hidden></p>
+<p>估算包含失败重试，不含排队和等你操作的时间。</p>
+</dialog>
 <dialog id="credits"><button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
 <h2>关于「掷个大的！」</h2>
 <p>作者 <button class="link" data-act="author">零酱Reisaku</button>（B 站）</p>

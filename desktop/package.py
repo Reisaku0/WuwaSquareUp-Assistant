@@ -18,7 +18,8 @@ def package():
     # No logs, per-user browser files, test inputs, or timestamps from a live run.
     entries=sorted(tree(APP))
     required={'engine/python/pythonw.exe','engine/working/config.py','desktop/worker.py',
-              'desktop/app.py','desktop/icon.ico','engine/versions.json',
+              'desktop/app.py','desktop/icon.ico','desktop/chrome.sha256','engine/versions.json',
+              'duel/ok_tasks/wwduel/endgame.py','duel/ok_tasks/wwduel/estimates.py',
               'desktop/notices/THIRD_PARTY_NOTICES.txt','duel/ok_tasks/wwduel/numeric/policy/DuelPolicy.exe',
               *(p.relative_to(PROJECT).as_posix() for p in (HERE/'ui').rglob('*') if p.is_file())}
     manifest=[]

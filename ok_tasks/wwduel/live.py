@@ -1,11 +1,13 @@
 """Link the pure planner to positively identified Chinese game screens."""
 import threading
+from math import dist
 from . import menu, sense, stash, records, prep, routes
 from .battle import BattleTimeout
+from .cube.engine.models import BattlePhase
 from .journey import MissedTarget, QuestOccupied, Unfinished
 from .records import trace
 from .routes import Map, MAP_KEYS, maxed
-from .travel import Paused, NavigationMiss, GuideRequested, approach, converse, shot, speaker_name
+from .travel import Paused, NavigationMiss, GuideRequested, approach, converse, shot, speaker_name, _frame
 
 
 class ScreenPort:
@@ -18,9 +20,27 @@ class ScreenPort:
         self._initial_read = False
         self.nearby = None
         self.last_table = None
+        self._interrupted = None
 
     def check(self):
         self.t.executor.check_enabled()
+
+    @property
+    def manual(self):
+        stop=getattr(self.t.executor,'exit_event',None)
+        flag=getattr(stop,'manual',None)
+        return flag is not None and flag.is_set()
+
+    @property
+    def owned(self):
+        return getattr(self.t,'duel_owned',None)
+
+    def message(self,tag,text):
+        self.t.info_set(tag,text)
+
+    def inspect_badges(self):
+        self._leave_if_needed()
+        return stash.inspect_badges(self.t)
 
     def restore(self, goal):
         return records.restore(self.t,goal)
@@ -29,17 +49,26 @@ class ScreenPort:
         if hasattr(self.t.executor,'budget_used'):
             self.t.executor.budget_used=run.played+int(phase=='待核对结果')
         records.checkpoint(self.t,run,view,phase,step)
+        if phase=='获胜':
+            # Manual players can stay between tables indefinitely. Publish the
+            # new count at settlement, without waiting for the next opening.
+            self._report_map(view)
         trace(self.t,'checkpoint',phase=phase,attempts=run.played,six=run.six,
               key=step.key if step else '',done=len(view.done))
         if phase=='已核实领取':
             self.t.info_set('阶段',f'{run.goal} · 已核实完成和领取')
 
+    def _report_map(self,view):
+        self.t.info_set('首胜进度',f'命运等级 {view.level} · {len(routes.FIRSTS & view.done)}/{len(routes.FIRSTS)} 人 · {len(view.done)}/{len(MAP_KEYS)} 档')
+
     def progress(self, run, view, step):
         self._offer_help=run.missed[step.key]>=2
-        self.t.duel_follow=run.following
+        self.t.duel_follow='' if self.manual else run.following
+        self.t.duel_badge_reuse_only=getattr(run,'reuse_only',False)
         self.t.duel_reserved=run.reserved
-        self.t.info_set('首胜进度',f'命运等级 {view.level} · {len(routes.FIRSTS & view.done)}/{len(routes.FIRSTS)} 人 · {len(view.done)}/{len(MAP_KEYS)} 档')
-        self.t.info_set('进度',f'{run.goal} · 已覆盖 {len(view.done)}/{len(MAP_KEYS)} 档 · '
+        self._report_map(view)
+        label='全部任务' if run.goal==routes.ALL else run.goal
+        self.t.info_set('进度',f'{label} · 已覆盖 {len(view.done)}/{len(MAP_KEYS)} 档 · '
                         f'本次第 {run.played+1} 局 · 此目标第 {run.losses[step.key]+1} 次')
         trace(self.t,'target',key=step.key,losses=run.losses[step.key],rank=view.level)
 
@@ -78,7 +107,9 @@ class ScreenPort:
         t=self.t
         self._initial_read=True
         t.info_set('阶段','核对游戏画面及已有进度')
-        t._guard_entry=True
+        # _guard_entry enables the automatic route's combat and quest recovery.
+        # A player moving their own character retains control of those actions.
+        t._guard_entry=not self.manual
         f=shot(t)
         if sense.confirm(t,f)=='travel':
             # The opening map scan cancels an old travel request and
@@ -93,7 +124,7 @@ class ScreenPort:
         if stash.current_page(t,f):
             self._entry_stash=self.inspect(claim=False)
             return False
-        if prep.leave_list_if_confirmed(t) or t.challenge_name():
+        if (not self.manual and prep.leave_list_if_confirmed(t)) or t.challenge_name():
             menu.leave_detail(t)
             return False
         if sense.dialogue_icons(f):
@@ -117,6 +148,8 @@ class ScreenPort:
 
     def scan(self):
         t=self.t
+        if self.manual:
+            t._guard_entry=False
         self._leave_if_needed()
         self.nearby=None
         t._entry_table=None
@@ -205,29 +238,255 @@ class ScreenPort:
                     return self.unconfirmed_wins<3 and accepted(current)
         return False
 
+    def _local_frame(self):
+        """Close only the game's verified event/map after one of our progress reads."""
+        t=self.t
+        f=_frame(t)
+        if (self.manual and not sense.hud(f) and not sense.confirm(t,f)
+                and (sense.read_map(t,f) or menu._event_button(t,f,sense.text(t,f,(.006,.016,.29,.107))))):
+            f=menu._return_to_world(t)
+        return f
+
+    def _table_state(self,f):
+        """Read-only. A waypoint, another prompt or a nameplate by itself is not a table."""
+        t=self.t
+        if sense.confirm(t,f):
+            return 'busy',None
+        if sense.hud(f):
+            if not sense.prompt(t,f):
+                return 'away',None
+            name=sense.table_name(t,f)
+            # In the hall the avatar may cover the entire nameplate. Only use
+            # a precise three-dimensional table position plus the challenge key.
+            if not name:
+                from . import hall,station
+                pos=hall._point(t,f)
+                if pos:
+                    matches=[n for n,p in hall.TABLES.items() if dist(pos,p)<=2.5]
+                    if len(matches)==1:
+                        name=matches[0]
+                elif station.position(t,f,at_table=True):
+                    name='沉默的男人'
+            return ('near',name) if name else ('obscured',None)
+        name=prep._rival(t,f)
+        if name:
+            if (not prep.has_dialog(f) and prep._button(t,f,prep.START,'开始挑战')
+                    and prep._button(t,f,prep.BUILD,'装备调整')):
+                return 'detail',name
+            return 'busy',None
+        if sense.dialogue_icons(f):
+            name=speaker_name(t,f)
+            if name:
+                if sense.title(sense.text(t,f,(.16,.805,.84,.915))):
+                    return 'dialogue',name
+                # Repeat visitors hear ordinary dialogue, without the event
+                # title. Require the actual duel choice AND the exit choice.
+                if self._repeat_menu(f):
+                    return 'dialogue',name
+        return 'other',None
+
+    def _join_local(self):
+        """A manually started game has no verified association with the last preset."""
+        from .table import _reset
+        t=self.t
+        _reset(t)
+        result=t.resume_battle()
+        if result=='playing':
+            t.info_set('阶段','对局中 · 本局')
+            result=t.finish_battle()
+        if result not in ('victory','defeat'):
+            return False
+        self.record_result(result)
+        self._return('')
+        self._checked=self._entry_stash=None
+        self.nearby=self.last_table=None
+        return True
+
+    def _repeat_menu(self,f):
+        options={sense.clean(b.name) for b in sense.boxes(
+            self.t,f,(.66,.48,.865,.706),target_height=1440)}
+        return '再次挑战' in options and '离开' in options
+
+    def wait_table(self,recommended_name,exclude=None):
+        """The recommendation never authorizes input or constrains the player's choice."""
+        t=self.t
+        t.duel_follow=''
+        t._guard_entry=False
+        if not self.manual:
+            return None
+        previous=None
+        f=self._local_frame()
+        waiting='等待选桌 · '+(recommended_name or '')
+        self._left_manual=True
+        try:
+            self.message('带路',waiting)
+            while self.manual:
+                kind,name=self._table_state(f)
+                if kind=='other' and t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE:
+                    kind='battle'
+                if (kind,name)==previous and self.manual:
+                    if kind=='away':
+                        exclude=None
+                        self.message('带路',waiting)
+                    elif kind=='obscured':
+                        # Standing on the previous NPC hides the nameplate
+                        # but leaves F visible. No request to interact again.
+                        self.message('带路',waiting if exclude else '调整视角 · '+(recommended_name or ''))
+                    elif kind=='battle':
+                        if self._join_local():
+                            return '@rescan'
+                    elif name and name!=exclude:
+                        return name
+                    elif name and kind=='detail':
+                        # The player entered an unnecessary or locked table.
+                        # Do not dismiss their detail or a preset they are editing.
+                        self.message('带路','退出详情 · '+name)
+                    elif name and kind=='dialogue':
+                        self.message('带路','离开对话 · '+name)
+                    elif name and name==exclude:
+                        self.message('带路',waiting)
+                previous=(kind,name)
+                t.sleep(.23 if name or kind=='battle' else .45)
+                f=_frame(t)
+            return None
+        finally:
+            self.message('带路','结束')
+
+    def select_local(self,step,repeated,retry):
+        """Open the verified nearby challenge only. Never call approach or menu.select."""
+        t=self.t
+        t.duel_follow=''
+        self._repeated=repeated
+        if not self.manual:
+            return False
+        f=self._local_frame()
+        kind,name=self._table_state(f)
+        if repeated or retry:
+            # The F key and nameplate can lag the HUD at settlement. No
+            # walking, turning or chasing if the player has left the table.
+            for _ in range(4):
+                if kind not in ('away','obscured') or not self.manual:
+                    break
+                t.sleep(.22)
+                kind,name=self._table_state(_frame(t))
+        if name!=step.name:
+            return False
+        t.sleep(.22)
+        f=_frame(t)
+        if self._table_state(f)!=(kind,name) or not self.manual:
+            return False
+        if kind=='detail':
+            return True
+        if kind=='dialogue' and self._repeat_menu(f):
+            t.info_set('阶段',f'与{name}交互')
+            # Only confirm a highlighted rematch choice, never an unknown
+            # dialogue or a second selection the player has moved onto.
+            if sense._white(f,(.598,.557,.612,.582))<.3:
+                return False
+            t.send_key('f',down_time=.12,after_sleep=.65)
+        if kind=='near':
+            self.check()
+            t.info_set('阶段',f'与{name}交互')
+            t.send_key('f',down_time=.12,after_sleep=.58)
+            for _ in range(10):
+                frame=_frame(t)
+                if sense.confirm(t,frame):
+                    raise Paused('挑战前出现确认框，未点击')
+                rival=prep._rival(t,frame)
+                if rival:
+                    if rival!=name:
+                        raise Paused('交互后对手变化，未开局，请返回大世界重新核对')
+                    return True
+                if sense.dialogue_icons(frame):
+                    speaker=speaker_name(t,frame)
+                    if speaker and speaker!=name:
+                        raise Paused('交互后对话对象变化，请返回大世界重新核对')
+                    if speaker==name or (not speaker and sense.title(sense.text(t,frame,(.16,.805,.84,.915)))):
+                        break
+                t.sleep(.28)
+            else:
+                return False
+        converse(t,name)
+        return t.challenge_name()==name
+
     def select(self,step,repeated,retry):
         t=self.t
+        if self.manual:
+            return False
         stop=getattr(t.executor,'exit_event',None)
         if not hasattr(stop,'guide'):
             return self._select(step,repeated,retry)
         # A new event belongs exclusively to this attempt. No request for
         # one opponent may pause the next game or a different opponent.
         request=threading.Event()
+        request.navigation=True
         t._guide_request=stop.guide=request
         try:
+            if self.manual:
+                return False
             t.info_set('带路',('建议接管' if getattr(self,'_offer_help',False) else '可接管')+' · '+step.name)
             try:
+                if getattr(self,'_left_manual',False):
+                    self._left_manual=False
+                    t._guard_entry=True
+                    self._repeated=repeated
+                    if self._resume_walk(step.name):
+                        return True
                 return self._select(step,repeated,retry)
             except GuideRequested:
                 t._guide_request=None
                 t.executor.interaction.release()
+                if self.manual:
+                    # A switch within a few steps of the table is not a
+                    # failed walk. Keep no destination across a game/restart.
+                    if getattr(t,'_close_walk',None)==step.name:
+                        self._interrupted=step.name,sense.coordinates(t,_frame(t))
+                    return False
                 try:
                     return self._guided(step.name,request)
+                except GuideRequested:
+                    t.executor.interaction.release()
+                    return False
                 except NavigationMiss as error:
                     raise MissedTarget(str(error)) from error
         finally:
             t._guide_request=stop.guide=None
             t.info_set('带路','结束')
+
+    def _resume_walk(self,name):
+        """One local check on handing back control, before any teleport."""
+        t=self.t
+        paused,self._interrupted=self._interrupted,None
+        f=shot(t)
+        if sense.hud(f):
+            focus=getattr(t.executor.interaction,'restore_game_input',None)
+            if focus:
+                focus()
+                f=shot(t)
+        kind,who=self._table_state(f)
+        if who==name and kind in ('detail','dialogue'):
+            t.sleep(.22)
+            if self._table_state(shot(t))!=(kind,name):
+                return False
+            if kind=='dialogue':
+                converse(t,name)
+            return t.challenge_name()==name
+        if kind not in ('near','away','obscured') or (who and who!=name):
+            return False
+        if who!=name and not sense.npc(t,f,name):
+            # No visible name. Only look around if we last saw the marker
+            # within 4 m and the player is still on the same spot and floor.
+            if not paused or paused[0]!=name or not paused[1]:
+                return False
+            now=sense.coordinates(t,f)
+            if not now or dist(paused[1],now)>3:
+                return False
+        t.info_set('阶段',f'{name} · 接回自动跑图，先在附近找桌位')
+        try:
+            approach(t,name,timeout=20)
+        except NavigationMiss:
+            return False
+        return t.challenge_name()==name
 
     def _guided(self,name,request):
         # Read-only until the requested table is confirmed twice. Do not
@@ -236,27 +495,42 @@ class ScreenPort:
         t.info_set('带路','手动 · '+name)
         last=''
         while True:
-            f=shot(t)
+            # While the player is guiding, never dismiss a tutorial or a popup.
+            f=_frame(t)
+            if self.manual:
+                return False
             state=''
             if not sense.confirm(t,f):
                 if sense.hud(f):
                     if sense.prompt(t,f):
-                        if sense.table_name(t,f)==name:
+                        here=sense.table_name(t,f)
+                        if here==name:
                             state='near'
+                        elif here and request.is_set():
+                            t.info_set('带路','对手不同 · '+name)
                         elif not request.is_set():
                             t.info_set('带路','等待离桌 · '+name)
                     elif not request.is_set():
                         state='auto'
-                elif prep._rival(t,f)==name:
-                    state='detail'
-                elif sense.dialogue_icons(f) and speaker_name(t,f)==name:
-                    state='dialogue'
+                else:
+                    here=prep._rival(t,f)
+                    if here==name:
+                        state='detail'
+                    elif here:
+                        t.info_set('带路','对手不同 · '+name)
+                    elif sense.dialogue_icons(f) and speaker_name(t,f)==name:
+                        state='dialogue'
             if state and state==last:
                 break
             last=state
             t.sleep(.42)
         t.executor.exit_event.guide=None
         request.clear()
+        if self.manual:
+            return False
+        # The F9 handoff is over, but turning off automatic travel must
+        # still interrupt the last approach before the next challenge.
+        t._guide_request=request
         t.info_set('带路','自动 · '+name)
         if state=='dialogue':
             converse(t,name)
@@ -384,6 +658,7 @@ class ScreenPort:
         if result=='victory':
             # A successful local approach is not a navigation miss on the next visit.
             t._local_target=None
+            self._interrupted=t._close_walk=None
         t.duel_review.finish(t,step.key,result)
         self._return(step.name)
         return result

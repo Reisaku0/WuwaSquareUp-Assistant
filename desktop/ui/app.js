@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
 let host,mode='checking',active='home',goal='fast',issuesOnly=false,rows=[],toastId,runStart=0;
 // queued：检查还没完就点了开始，通过后自动开跑。
-let queued=false,step=null,who='',count=null,route='fast',last={mode:'checking',wins:0,defeats:0,percent:-1};
+let queued='',step=null,who='',count=null,last={mode:'checking',wins:0,defeats:0,percent:-1};
 const checked=['core','policy','vision','browser'];
 function icon(name){
   const node=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS(node.namespaceURI,'use');
@@ -44,41 +44,93 @@ function setMaximized(value){
 function notify(t){const n=$('#toast');n.textContent=t;n.hidden=false;clearTimeout(toastId);toastId=setTimeout(()=>n.hidden=true,3500);}
 function show(id){
   active=id;
-  all('main section').forEach(s=>s.hidden=s.id!==(id==='table'?'home':id));
+  all('main section').forEach(s=>s.hidden=s.id!==id);
   all('nav button').forEach(b=>{b.classList.toggle('on',b.dataset.page===id);b.setAttribute('aria-current',b.dataset.page===id?'page':'false');});
   if(id==='help')renderLog();
 }
-all('[data-page]').forEach(b=>b.onclick=()=>{
-  const page=b.dataset.page;
-  if(page!=='help'){
-    const next=page==='table'?'table':route;
-    if(next!==goal){
-      queued=false;
-      select(next);
-      request('choose.'+goal);
-      paint({...last,goal,mode:mode==='checking'||mode==='broken'?mode:'ready',wins:0,defeats:0});
-    }
-  }
-  show(page);
-});
+all('[data-page]').forEach(b=>b.onclick=()=>show(b.dataset.page));
 all('[data-act]').forEach(b=>b.onclick=()=>request(b.dataset.act));
 all('[data-dismiss]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 $('#about').onclick=()=>$('#credits').showModal();
+$('#compare').onclick=()=>$('#comparison').showModal();
+$('#walk').onclick=()=>{
+  if(queued){queued='';notify('跑图方式已变更，请重新点「开始」。');paint(last);}
+  request(last.autoWalk===false?'walk.auto':'walk.manual');
+};
+const cards=all('.route').map(button=>{
+  const id=button.dataset.goal,gets=button.querySelector('.gets span'),estimate=button.querySelector('.estimate');
+  const row=$('#comparison tbody').insertRow(),label=document.createElement('th');
+  label.scope='row';
+  label.textContent=goals[id];
+  row.append(label);
+  const projection=document.createElement('span');
+  projection.className='projection';
+  projection.hidden=true;
+  projection.append(document.createElement('span'),document.createElement('span'));
+  estimate.after(projection);
+  return {id,button,gets,estimate,projection,original:gets.textContent,row,
+    missing:row.insertCell(),games:row.insertCell(),time:row.insertCell()};
+});
+const units=text=>String(text??'').replace(/(\d) *(分钟|小时|胜|级|人|件|枚|档|局|秒|次|项|场)/g,'$1\u00a0$2');
+function objectives(node,text){
+  if(node.dataset.value===text)return;
+  node.dataset.value=text;
+  // Keep a target and its count together, even on the smallest window.
+  if(!text.includes(' · ')){node.textContent=text;return;}
+  node.replaceChildren(...text.split(' · ').map(part=>{
+    const item=document.createElement('span');
+    item.className='objective';item.textContent=part;return item;
+  }));
+}
+function paintOptions(s,running){
+  const auto=s.autoWalk!==false;
+  $('#walk').setAttribute('aria-checked',String(auto));
+  $('#walk').disabled=mode==='stopping';
+  $('#walkHelp').textContent=auto?'关闭后可自由选人，助手负责配装和开局。':'可不按推荐顺序。走到对手身边，助手自动配装开局。';
+  const estimates=s.estimates||{};
+  const ready=cards.every(c=>estimates[c.id]);
+  $('#compare').hidden=!ready;
+  if(!ready)$('#comparison').close();
+  for(const c of cards){
+    const e=estimates[c.id];
+    c.button.classList.toggle('projected',Boolean(e));
+    objectives(c.gets,running&&e?units(e.missing):c.original);
+    c.estimate.hidden=Boolean(e);
+    c.projection.hidden=!e;
+    c.row.setAttribute('aria-current',String(c.id===goal));
+    objectives(c.missing,units(e?.missing));
+    c.games.textContent=c.projection.firstElementChild.textContent=units(e?.games);
+    c.time.textContent=c.projection.lastElementChild.textContent=units(e?.time);
+    c.projection.lastElementChild.hidden=e?.games===e?.time;
+  }
+  const free=s.freeMinutes;
+  const card=s.passDays>0?'畅玩卡剩余 '+s.passDays+'\u00a0天':'';
+  const known=Number.isInteger(free)&&free>=0,short=!card&&known&&free<estimates[goal]?.minutes;
+  for(const item of [$('#free'),$('#freeDetail')]){
+    item.hidden=!card&&!known;
+    item.classList.toggle('short',short);
+    const minutes=known?'免费剩余 '+free+'\u00a0分钟':'';
+    item.textContent=item.id==='freeDetail'?[card,minutes].filter(Boolean).join(' · ')+(short?'，可能不够完成当前路线。':''):card||minutes;
+  }
+}
 function select(id){
-  if(!Object.hasOwn(goals,id))return;
+  if(!cards.some(c=>c.id===id))return;
   if(id!==goal)count=null;
   goal=id;
-  if(id!=='table')route=id;
-  $('#home .intro').hidden=$('#routes').hidden=id==='table';
-  $('#tableCard').hidden=id!=='table';
-  if(active!=='help')show(id==='table'?'table':'home');
   all('.route').forEach(b=>{b.classList.toggle('chosen',b.dataset.goal===id);b.setAttribute('aria-pressed',String(b.dataset.goal===id));});
 }
-all('.route').forEach(b=>b.onclick=()=>{select(b.dataset.goal);request('choose.'+goal);});
+function choose(id){
+  if(id===goal||mode==='running'||mode==='stopping')return;
+  if(queued)notify('已换路线，请重新点「开始」。');
+  queued='';
+  request('choose.'+id);
+  paint({...last,goal:id,mode:mode==='checking'||mode==='broken'?mode:'ready',wins:0,defeats:0});
+}
+all('.route').forEach(b=>b.onclick=()=>choose(b.dataset.goal));
 $('#run').onclick=()=>{
   if(mode==='running')request('stop');
-  else if(mode==='checking'){queued=!queued;paint(last);}
-  else if(mode==='broken'){queued=true;request('diagnose');}
+  else if(mode==='checking'){queued=queued?'':goal;paint(last);}
+  else if(mode==='broken'){queued=goal;request('diagnose');}
   else if(mode!=='stopping')request('start.'+goal);
 };
 function clock(){if(runStart)$('#clockText').textContent=elapsed(runStart)}
@@ -87,37 +139,41 @@ setInterval(clock,500);
 function message(s){
   const reason=(s.hint||'').replace(/^已暂停 · /,'');
   switch(mode){
-    case 'ready':return goal==='table'?['准备好了','点「开始」打开云鸣潮，进入对局后自动接手。']:['准备好了','第一次会弹出浏览器，登录云鸣潮后就不用管了。打过的会自动跳过。'];
+    case 'ready':return ['准备好了',{
+      fast:'登录后按进度补首胜和秘藏，可能跳过部分困难和徽记。',
+      clear:'简单、困难和挑战赛都打到首胜，另拿满 30 级秘藏。',
+      all:'补齐 64 档首胜、6 项徽记、收集和 60 胜，最后领奖。'
+    }[goal]];
     case 'checking':return s.percent>=0
       ?['正在下载浏览器 '+s.percent+'%','只有第一次需要。'+(queued?'下好就自动开始。':'可以先点「开始」，下好会自动启动。')]
       :['正在准备',queued?'准备好就自动开始。':'几秒钟就好，可以先点「开始」。'];
     case 'broken':return advise(reason,'「修复并开始」');
     case 'stopping':return ['正在停止','马上就好。'];
-    case 'stopped':return ['已停止',goal==='table'?(s.retained?'已交还操作，请自行关闭云游戏。':'只打牌已停止。'):'点「继续」会接着打。'];
-    case 'failed':return s.retained==='failed'?['已停止操作','已保留云游戏。请在「遇到问题」查看原因。']:advise(reason,goal==='table'?'「开始」':'「继续」');
+    case 'stopped':return ['已停止',s.retained?'已交还操作，请自行关闭云游戏。':'点「继续」会接着打。'];
+    case 'failed':return s.retained==='failed'?['已停止操作','已保留云游戏。请在「遇到问题」查看原因。']:advise(reason);
     case 'complete':return ['已完成',reason||'奖励都领好了。'];
   }
   if(!step)return ['正在打开云鸣潮',''];
+  if(step.kind==='need'||step.kind==='work')return [step.action,step.full||step.detail||''];
   if(step.kind==='travel'&&who)return ['正在前往'+who,step.urge?'一直没走到，可以按 F9 自己走过去。':step.meters?'还有 '+step.meters+'\u00a0米':step.action];
-  if(step.kind==='battle')return [who?'正在对战'+who:'正在打牌',goal==='table'?'自动选骰和结算中，暂时不用操作。':''];
+  if(step.kind==='battle')return [who?'正在对战'+who:'正在打牌',''];
   if(step.kind==='result')return [step.name==='本局'?step.action:step.won?'击败'+step.name:step.lost?'输给'+step.name:'打完'+step.name,step.detail];
-  return [step.action.replace('对手',who||'对手'),step.detail||''];
+  return [step.action,step.full||step.detail||''];
 }
 function paint(s){
   const before=mode;
   mode=s.mode;last=s;
   if(s.goal)select(s.goal);
   const running=['running','stopping'].includes(mode),checking=mode==='checking',broken=mode==='broken';
-  $('[data-page=home]').disabled=running&&goal==='table';
-  $('[data-page=table]').disabled=running&&goal!=='table';
+  paintOptions(s,running);
   if(mode==='ready')count=null;
   if(running&&!runStart){runStart=Date.now();step=null;who='';count=null;clock();}
   if(!running&&runStart){clock();runStart=0;}
   if(mode==='complete')count=goalSize(goal);
-  if(broken&&before==='checking')queued=false;
+  if((broken&&before==='checking')||(queued&&queued!==goal))queued='';
   const [phase,hint]=message(s),control=$('#control');
-  $('#phase').textContent=phase;
-  $('#hint').textContent=hint;
+  $('#phase').textContent=units(phase);
+  $('#hint').textContent=running?units(hint).replace(/。(?=[^\n])/g,'。\n'):units(hint);
   $('#hint').hidden=!hint;
   $('#home').classList.toggle('live',running);
   control.classList.toggle('need',mode==='running'&&step?.kind==='need');
@@ -126,14 +182,14 @@ function paint(s){
   const run=$('#run'),waiting=checking&&queued||mode==='stopping';
   run.disabled=mode==='stopping';
   run.classList.toggle('stop',running);
-  run.setAttribute('aria-pressed',String(checking&&queued));
-  run.querySelector('span').textContent=mode==='stopping'?'正在停止':running?'停止':checking&&queued?'准备好就开始':broken?'修复并开始':goal!=='table'&&(mode==='failed'||mode==='stopped')?'继续':'开始';
+  run.setAttribute('aria-pressed',String(Boolean(checking&&queued)));
+  run.querySelector('span').textContent=mode==='stopping'?'正在停止':running?'停止':checking&&queued?'准备好就开始':broken?'修复并开始':mode==='failed'||mode==='stopped'?'继续':'开始';
   run.querySelector('use').setAttribute('href',waiting?'#wait':running?'#stop':broken?'#repeat':'#play');
   run.querySelector('svg').classList.toggle('spin',waiting);
   run.querySelector('kbd').hidden=mode!=='running';
   all('.route').forEach(b=>b.disabled=running);
   renderRecord(s.wins,s.defeats);
-  $('#overall').hidden=goal==='table'||count===null;
+  $('#overall').hidden=count===null;
   if(count!==null){$('#progress').textContent=count+' / '+goalSize(goal);$('#unit').textContent=goalUnit(goal);}
   $('[data-act=panel]').hidden=!running;
   $('.tally').hidden=!(running||s.wins+s.defeats);
@@ -152,7 +208,7 @@ function paint(s){
   $('.repair').classList.toggle('bad',broken);
   $('#result').textContent=checking?'正在检查':broken?'需要修复':'程序正常';
   $('#detail').textContent=checking||broken?s.hint:running?'任务停下后才能重新检查。':'还是不对劲，就导出诊断包发给帮你排查的人，里面没有登录资料和截图。';
-  if(mode==='ready'&&queued){queued=false;request('start.'+goal);}
+  if(mode==='ready'&&queued===goal){queued='';request('start.'+goal);}
 }
 function renderLog(){
   const list=$('#entries'),near=list.scrollHeight-list.scrollTop-list.clientHeight<55;
@@ -180,6 +236,8 @@ function receive(json){
         count=readProgress(row,goal)??count;
         const now=explain(row);
         if(!now||now.early&&who)continue;
+        if(row.tag==='带路'&&now.recommend&&step?.recommend&&now.who===step.who)continue;
+        if(now.kind==='need'&&now.action!==step?.action)$('#comparison').close();
         if(now.who!==undefined)who=now.who;
         if(now.action===''&&step?.kind==='travel')now.action=step.action;
         step=now;
@@ -191,7 +249,7 @@ function receive(json){
   if(event.toast)notify(event.toast);
   if(event.close&&!$('#closing').open){
     $('#credits').close();
-    $('#closing p').textContent=goal==='table'?'助手会停止操作，云游戏窗口会保留。':'进度不会丢，下次打开接着打。';
+    $('#comparison').close();
     $('#closing').showModal();
   }
   if(event.version)$('#ver').textContent=event.version;

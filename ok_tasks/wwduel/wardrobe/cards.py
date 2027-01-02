@@ -113,6 +113,31 @@ def model_in_single_slot(frame, matcher):
     return False
 
 
+def detail_curios(frame, matcher, unlocked):
+    """Only name distinctive icons in the player's unlocked detail slots."""
+    if not matcher.loaded or matcher.badge_grays is None or not 1 <= unlocked <= 3:
+        return ()
+    h, w = frame.shape[:2]
+    templates = matcher.badge_grays[:, 6:30, 6:30].astype('uint8')
+    cy, radius = round(.586*h), round(.015625*w)
+    found = []
+    for i in range(unlocked):
+        cx = round((.0953 - .0159*(unlocked - 1) + i*.032)*w)
+        gray = cv2.cvtColor(frame[cy-radius:cy+radius, cx-radius:cx+radius, :3], cv2.COLOR_BGR2GRAY)
+        scores = np.zeros(len(templates))
+        for side in (46, 48, 50, 52):
+            image = cv2.resize(gray, (side, side), interpolation=cv2.INTER_AREA)
+            mid = side // 2 - 12
+            for k, template in enumerate(templates):
+                corr = cv2.matchTemplate(image, template, cv2.TM_CCOEFF_NORMED)
+                scores[k] = max(scores[k], corr[mid-4:mid+5, mid-4:mid+5].max())
+        first, second = np.argsort(scores)[-2:][::-1]
+        score, gap = scores[first], scores[first] - scores[second]
+        if (score >= .70 and gap >= .105) or (score >= .60 and gap >= .23):
+            found.append(matcher.rules.badges[matcher.badge_ids[first]].name)
+    return tuple(found)
+
+
 def slot_rows(task, frame):
     """Map unambiguous two-digit labels to the vertical centre of their slot number."""
     rows = {}

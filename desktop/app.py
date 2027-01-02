@@ -28,14 +28,14 @@ PANEL=HERE/'ui/panel.html'
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 LOGDIR=HOME/'logs'
 APP_NAME='掷个大的！'
-VERSION='v1.2.2'
-GOALS={'fast':'快速拿满奖励','clear':'全图首胜','all':'全部任务','table':'只打牌'}
+VERSION='v1.2.3'
+GOALS={'fast':'快速拿满奖励','clear':'全图首胜','all':'全部任务'}
 RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
           '@retained page':'奖励已领，未确认回到大世界。云游戏窗口已保留。',
           '@retained stopped':'已交还操作，请自行关闭云游戏。',
           '@retained failed':'已停止操作，云游戏窗口已保留。'}
 PROBES=['core','policy','vision','browser']
-GAME={'对手','开局','特殊效果','当前决策','战况','首胜进度','地图识别','推荐','打法','配装','策略来源','追踪','带路','复盘','秘藏','胜场','负场','进度','重试','剩余任务','大厅','对话','领奖','路线'}
+GAME={'对手','开局','特殊效果','当前决策','战况','首胜进度','徽记进度','地图识别','推荐','打法','配装','策略来源','追踪','带路','复盘','秘藏','胜场','负场','进度','重试','剩余任务','大厅','对话','领奖','路线','建议对手','当前桌'}
 REDIRECT={'author':'https://space.bilibili.com/180610935','okww':'https://github.com/ok-oldking/ok-wuthering-waves','okscript':'https://github.com/ok-oldking/ok-script',
           'cube':'https://github.com/Ryshcyn/ok-cube-duel','setup':'https://github.com/ok-oldking/ok-wuthering-waves/pull/1977'}
 LINKS={'license':HERE/'notices/THIRD_PARTY_NOTICES.txt','source':ROOT/'source.zip'}
@@ -198,9 +198,11 @@ class LivePanel(QMainWindow):
         if reason==QSystemTrayIcon.Trigger:
             self.collapse() if self.isVisible() and not self.isMinimized() else self.restore()
 
-    def alert(self,title,text):
-        if not self.isVisible():
+    def alert(self,title,text,*,important=False):
+        if important or not self.isVisible():
             self.tray.showMessage(title,text,self.windowIcon(),8000)
+        if important:
+            QApplication.alert(self,8000)
 
 
 class Engine(QObject):
@@ -218,7 +220,11 @@ class Engine(QObject):
         self.settings=QSettings(str(HOME/'desktop.ini'),QSettings.IniFormat)
         choice=self.settings.value('route','fast')
         self.state=dict(mode='checking',goal=choice if choice in GOALS else 'fast',
+                        autoWalk=self.settings.value('autoWalk',choice!='table',bool),estimates={},freeMinutes=None,
                         checks={},wins=0,defeats=0,hint='载入任务与识别组件',percent=-1,phase='')
+        self.awake=False
+        self.wait_table=None
+        QApplication.instance().aboutToQuit.connect(self.release_sleep)
         self.proc=None
         self.retained=None
         self.current=''
@@ -234,6 +240,18 @@ class Engine(QObject):
         self.timer.setInterval(130)
         self.timer.timeout.connect(self.tick)
         self.timer.start()
+
+    def prevent_sleep(self):
+        # Thread-local Windows request. Do not alter the power plan or keep the display lit.
+        if not self.awake:
+            self.awake=bool(ctypes.windll.kernel32.SetThreadExecutionState(0x80000001))
+            if not self.awake:
+                self.note('提示','无法阻止系统自动睡眠，请检查电源设置','warn')
+
+    def release_sleep(self):
+        if self.awake:
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+            self.awake=False
 
     def send(self,**kwargs):
         if self.bound:
@@ -298,6 +316,19 @@ class Engine(QObject):
             self.stop()
         elif action=='diagnose' and not self.proc and not self.retry_at:
             self.launch('diagnose')
+        elif action in ('walk.manual','walk.auto') and self.state['mode']!='stopping':
+            auto=action=='walk.auto'
+            if self.current in GOALS and self.proc:
+                try:
+                    self.proc.stdin.write((action+'\n').encode('ascii'))
+                    self.proc.stdin.flush()
+                except (OSError,ValueError):
+                    self.send(toast='跑图设置未送达，请稍后重试。')
+                    return
+            self.settings.setValue('autoWalk',auto)
+            self.state['autoWalk']=auto
+            self.note('路线','已开启自动跑图' if auto else '自己跑图 · 可自行选择对手')
+            self.flush()
         elif action.startswith(('choose.','start.')) and action.split('.',1)[1] in GOALS and self.current not in GOALS:
             goal=action.split('.',1)[1]
             if goal!=self.state['goal'] and self.verified:
@@ -313,7 +344,7 @@ class Engine(QObject):
     # 战报窗口在运行中才接上这个方法。没有 @Slot 时 PySide 会改动已注册对象的信号表，主窗口从此收不到更新。
     @Slot()
     def toggle_guide(self):
-        if not self.proc or self.current not in GOALS or self.current=='table' or self.stopping or self.closed:
+        if not self.proc or self.current not in GOALS or self.stopping or self.closed:
             return
         try:
             self.proc.stdin.write(b'guide\n')
@@ -346,7 +377,9 @@ class Engine(QObject):
             if started is not None:
                 self.panel.bridge.post(logs=[dict(tag='胜场',text=str(self.win_offset)),
                                              dict(tag='负场',text=str(self.defeat_offset))])
-            hint='打开专用浏览器，等待手动开局' if mode=='table' else '打开专用浏览器并核对游戏进度'
+            self.prevent_sleep()
+            self.state.update(estimates={},freeMinutes=None,passDays=0)
+            hint='打开专用浏览器并核对游戏进度'
             self.state.update(mode='running',wins=self.win_offset,defeats=self.defeat_offset,phase='正在启动',hint=hint)
             self.note('路线','开始 · '+GOALS[mode],'game')
         else:
@@ -359,7 +392,7 @@ class Engine(QObject):
     def spawn_worker(self,mode):
         self.game_count=0
         command=[str(LOCAL_PY),'-I','-B','-u','-X','utf8',str(HERE/'worker.py'),mode]
-        env=dict(os.environ,DUEL_WORKER_PIPE='1',PYTHONUTF8='1',
+        env=dict(os.environ,DUEL_WORKER_PIPE='1',PYTHONUTF8='1',DUEL_AUTO_WALK=str(int(self.state['autoWalk'])),
                  DUEL_REMAINING_GAMES=str(self.remaining))
         try:
             self.proc=subprocess.Popen(command,cwd=HOME,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
@@ -399,7 +432,7 @@ class Engine(QObject):
         if self.stopping:
             return
         self.stopping=True
-        self.state.update(mode='stopping',hint='正在交还操作' if self.current=='table' else '正在释放按键和关闭专用窗口')
+        self.state.update(mode='stopping',hint='正在释放按键和关闭专用窗口')
         self.note('控制','已请求停止')
         self.flush()
         try:
@@ -410,6 +443,19 @@ class Engine(QObject):
 
     def parse(self,line):
         if not line:
+            return
+        if line.startswith('@estimates '):
+            data=json.loads(line[11:])
+            if self.current in GOALS and set(data)==set(GOALS):
+                self.state['estimates']=data
+            return
+        if line.startswith('@minutes '):
+            minutes=line[9:]
+            self.state['freeMinutes']=int(minutes) if minutes.isdecimal() else None
+            return
+        if line.startswith('@passdays '):
+            days=line[10:]
+            self.state['passDays']=int(days) if days.isdecimal() else 0
             return
         if line.startswith('@used '):
             used=line[6:]
@@ -455,16 +501,33 @@ class Engine(QObject):
         self.note(tag,text,'warn' if issue else 'game' if tag in GAME else 'normal')
         if self.stopping:
             return
-        if tag=='带路' and text.startswith('手动 · '):
+        if tag=='带路' and text.startswith('等待选桌 · '):
+            if not self.wait_table:
+                self.wait_table=(time.monotonic()+4,text.split(' · ',1)[1])
+        elif tag in ('带路','进度','对手','开局','阶段','复盘'):
+            self.wait_table=None
+        if tag=='阶段' and text.startswith('请自行选择排队队列'):
+            self.state.update(phase='请选择排队队列',hint=text)
+            self.panel.alert('请选择排队队列','请在云鸣潮窗口选择队列，选完自动继续。',important=True)
+        elif tag=='提示' and ('时长可能不足' in text or '8 个方案位已满' in text):
+            self.panel.alert('方案位已满' if '方案位' in text else '免费时长可能不足',text,important=True)
+            self.send(toast=text)
+        elif tag=='带路' and text.startswith('手动 · '):
             self.state.update(phase='手动带路',hint='请靠近'+text.split(' · ',1)[1]+'，识别到挑战提示后自动继续。按 F9 恢复自动。')
-        elif tag in ('阶段','提示','异常','进度','对手','追踪','开局','配装','复盘','秘藏','重试','地图识别'):
+        elif tag=='阶段' and text.startswith('已松键并保留云游戏'):
+            reason=text.split(' · ',3)[-1]
+            self.issue=reason
+            self.state.update(phase='等待重新核对',hint=text)
+            self.panel.alert('自动操作已暂停',reason+('' if 'F9' in reason else '。处理后按 F9 重新核对。'),important=True)
+        elif tag in ('阶段','提示','异常','进度','徽记进度','对手','追踪','开局','配装','复盘','秘藏','重试','地图识别'):
             self.state['hint']=text
             if self.current in GOALS:
                 self.state['phase']='等待登录' if '请在专用 Chrome' in text else '运行中 · '+GOALS[self.current]
                 if self.state['phase']=='等待登录':
-                    self.panel.alert('请登录云鸣潮','登录后请自行选择对手并开局。' if self.current=='table' else '在弹出的浏览器里登录，之后全自动。')
+                    self.panel.alert('请登录云鸣潮','登录后将自动核对游戏进度。',important=True)
 
     def finish(self,code,retained=None):
+        self.wait_table=None
         if retained:
             self.retained=self.proc
             self.state['retained']=retained.split()[1]
@@ -475,7 +538,7 @@ class Engine(QObject):
         checking=self.current not in GOALS
         # A native DLL crash skips the Python recovery loop. Normal exits,
         # activation failures, cancellation and safety stops never retry here.
-        if (not checking and self.current!='table' and not self.stopping and not self.closed
+        if (not checking and not self.stopping and not self.closed
                 and (code & 0xffffffff) in (0xc0000005,0xc0000374,0xc0000409,0xc00000fd)
                 and self.game_count<self.remaining):
             self.remaining-=self.game_count
@@ -489,10 +552,12 @@ class Engine(QObject):
             self.note('重试',hint,'warn')
             self.flush()
             return
+        self.release_sleep()
         self.current=''
         s=self.state
         s['percent']=-1
-        if self.stopping or (not checking and s['goal']=='table' and code==0):
+        if self.stopping:
+            self.stopping=False
             s.update(mode='stopped',hint=RETAINED.get(retained,'进度以游戏内记录为准，下次运行时会重新核对。'))
             self.note('控制','任务已停止')
         elif checking:
@@ -512,7 +577,7 @@ class Engine(QObject):
             reason=self.issue or RETAINED.get(retained) or f'任务未完成（{code}），可在「遇到问题」里重新检查。'
             s.update(mode='failed',hint=reason)
             self.note('暂停',reason,'warn')
-            self.panel.alert('任务停下来了','点一下看看原因。')
+            self.panel.alert('任务已暂停',reason,important=True)
         self.flush()
         if self.closed:
             self.win.close()
@@ -541,6 +606,11 @@ class Engine(QObject):
                 return
             self.parse(row)
             changed=True
+        if (self.wait_table and self.wait_table[0]<=time.monotonic()
+                and self.current in GOALS and not self.stopping and not self.state['autoWalk']):
+            name=self.wait_table[1]
+            self.wait_table=None
+            self.panel.alert('轮到你跑图了',f'推荐先打{name}，也可以选其他对手。到桌后助手自动配装和开局。',important=True)
         if changed:
             self.flush()
 

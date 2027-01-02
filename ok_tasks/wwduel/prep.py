@@ -3,12 +3,14 @@
 Layout and inventory handling adapted from KZHIWEI, ok-wuthering-waves PR 1977,
 320d7f1e7bf35075962e2e72c87f4e060f908c57, AGPL-3.0. See wardrobe/__init__.py.
 """
+from collections import Counter
 from dataclasses import dataclass
 import re
 
 from .rivals import BOSSES, match_name
-from .wardrobe import Gear, MAIN, RISK, SetupError, has_dialog, slot_requirements
-from .wardrobe.cards import has_curios, read_emblem, slot_rows
+from .wardrobe import Gear, MAIN, RISK, SLOTS_FULL, SetupError, has_dialog, slot_requirements
+from .wardrobe.cards import (challenge_features, detail_curios, has_curios, read_emblem,
+                             same_challenge, slot_rows)
 from .wardrobe.loadout import InvalidPlan, Plan
 
 TITLE = (.008, .02, .17, .10)
@@ -167,13 +169,57 @@ def _inspect(task, difficulty, expected, *, frame=None):
     return _Page(name, selected, target, start.center(), build.center(), read_emblem(frame), slots_ok)
 
 
+def _observe_equipped(task, first, latest, emblem):
+    """Merge only positive evidence from this role's two confirmed detail frames."""
+    owned = getattr(task, 'duel_owned', None)
+    _, unlocked = slot_requirements(task)
+    profile = getattr(task, 'duel_profile', '')
+    if not isinstance(owned, dict) or not unlocked or not profile or not emblem:
+        return
+    if (first is None or latest is None or first is latest
+            or not same_challenge(latest, challenge_features(first, unlocked), unlocked)):
+        return
+    verified = getattr(task, '_verified_build', None)
+    active = getattr(task, '_duel_active', None)
+    if (not verified and active and active[0] == profile and active[1].core == emblem
+            and same_challenge(latest, active[2], unlocked)):
+        verified = active[1]
+    owned[emblem] = 1
+    if verified and verified.core == emblem:
+        # Gear.prepare has actually saved or re-read this card's icons.
+        items, dice = verified.items, verified.dice
+    else:
+        from .cube.vision.regions import BattleRegions
+        matcher = task._recognizer._icon_matcher
+        items = set(detail_curios(first, matcher, unlocked)) & set(detail_curios(latest, matcher, unlocked))
+        def pool(frame):
+            return matcher.scan_challenge_detail_dice(
+                frame, BattleRegions.CHALLENGE_PLAYER_DICE_XS, BattleRegions.CHALLENGE_PLAYER_DICE_Y)
+        ids = pool(first)
+        dice = []
+        if len(ids) == 6 and ids == pool(latest):
+            # Two rarities can share one icon. Only credit the number proved
+            # by the other variants' limits, never the matcher's tie-break.
+            variants = matcher.rules.dice.values()
+            for icon, count in Counter(matcher.rules.dice[i].icon_file for i in ids).items():
+                group = [d for d in variants if d.icon_file == icon]
+                spare = sum(d.max_count for d in group) - count
+                for d in group:
+                    dice.extend([d.name] * max(0, d.max_count - spare))
+    for name, count in Counter((*items, *dice)).items():
+        owned[name] = max(owned.get(name, 0), count)
+
+
 def _choose(task, difficulty, expected):
     """Require two stable, independently captured readings after the last tab click."""
     previous = None
     taps = 0
     for _ in range(6):
         try:
-            page = _inspect(task, difficulty, expected)
+            frame = task.next_frame()
+            if frame is None:
+                raise SetupError('挑战画面尚未稳定')
+            page = _inspect(task, difficulty, expected, frame=frame)
         except SetupError as err:
             previous, reason = None, str(err)
             task.sleep(.25)
@@ -187,9 +233,11 @@ def _choose(task, difficulty, expected):
             previous, reason = None, '等待难度切换'
             taps += 1
             continue
-        if previous == page.name:
+        if previous and previous[0].name == page.name:
+            if previous[0].emblem == page.emblem:
+                _observe_equipped(task, previous[1], frame, page.emblem)
             return page
-        previous, reason = page.name, '挑战画面尚未稳定'
+        previous, reason = (page, frame), '挑战画面尚未稳定'
         task.sleep(.18)
     raise SetupError(reason)
 
@@ -335,6 +383,12 @@ class SetupMixin:
             _enter(self, difficulty, page, profile)
             return True
         except SetupError as err:
+            if self.duel_build_blocked and getattr(self, 'duel_slots_full', False):
+                # No viable card and no writable slot. Let the player free a
+                # slot before retrying instead of silently skipping this task.
+                self.duel_build_blocked = False
+                self._duel_slots_checked = False
+                err = SetupError(SLOTS_FULL)
             self.info_set('开局', str(err))
             self.log_info(f'方块对决已暂停，{err}')
             return False

@@ -1,16 +1,18 @@
 """Pure task planning. A route orders possible actions; it is never proof of completion."""
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import combinations
 import json
 import math
 from pathlib import Path
+from types import MappingProxyType
+from typing import Mapping
 
 from . import plan
 from .rivals import ROSTER, BOSSES
 from .wardrobe import BUILD_LIMIT
-from .wardrobe.loadout import Plan, LIMITS, CURIOS, choose_dice
+from .wardrobe.loadout import Plan, LIMITS, CURIOS, EMBLEMS, choose_dice
 
 FAST, CLEAR, ALL = '快速拿满奖励', '全图首胜', '全部任务完成'
 GOALS = {FAST:'fast', CLEAR:'clear', ALL:'all'}
@@ -20,6 +22,8 @@ FIVE = {**GOALS, FAST:'five'}
 EXTRA_ORDER = (('热心的机械师','简单'), ('塞维尼','困难'), ('米米','困难'))
 EXTRA = frozenset(EXTRA_ORDER)
 FINAL = BOSSES[-1]
+FINAL_TABLE = (FINAL,'挑战赛')
+_ITEM_LIMITS = dict.fromkeys((*CURIOS,*EMBLEMS),1) | LIMITS
 WIN_LIMIT = 96
 # One verified opening and exit, matching simulator/progression.py. The
 # expected seconds on each Step already include re-entry after a defeat.
@@ -93,6 +97,14 @@ def inventory(done, loot):
     bag = Counter({'苍白方块':6, '翠蓝方块':1, '深黄方块':1, '机兵模型':1, '命运徽记':1})
     for key in done:
         bag.update(loot[key])
+    return bag
+
+
+def bag_for(view):
+    """Map drops and observations describe the same inventory, not two bags."""
+    bag=inventory(view.done,library().loot)
+    if view.owned:
+        bag |= Counter(view.owned)
     return bag
 
 
@@ -185,9 +197,17 @@ class Map:
     level: int
     done: frozenset
     opened: frozenset
+    owned: Mapping[str,int] | None = field(default=None,hash=False,repr=False)
+
+    def __post_init__(self):
+        if self.owned is not None:
+            if any(k not in _ITEM_LIMITS or type(v) is not int or not 0<=v<=_ITEM_LIMITS[k]
+                   for k,v in self.owned.items()):
+                raise ValueError('已核实装备计数异常')
+            object.__setattr__(self,'owned',MappingProxyType(dict(self.owned)))
 
     @classmethod
-    def read(cls,level,states):
+    def read(cls,level,states,*,owned=None):
         done = set()
         for key in MAP_KEYS:
             if states.get(key)=='done':
@@ -204,14 +224,23 @@ class Map:
                     (state=='done' and i>=level and i!=7)):
                 raise ValueError('命运等级与挑战赛进度矛盾')
         opened = frozenset(k for k in MAP_KEYS-done if states.get(k)=='open')
-        return cls(level,frozenset(done),opened)
+        return cls(level,frozenset(done),opened,owned)
 
     def won(self,step):
         # Refresh at rank changes and before accepting a completed route.
         # A confirmed final-table win may lead straight to a different badge.
         done=set(self.done)
         cover(done,step.target)
-        return Map(self.level,frozenset(done),self.opened-done)
+        owned=self.owned
+        if owned and done-self.done:
+            # Only fresh first-clear drops change an observed count. A boss
+            # rematch and a hard win after easy must not give the same loot twice.
+            owned=dict(owned)
+            for key in done-self.done:
+                for item in library().loot[key]:
+                    if item in owned:
+                        owned[item]=min(owned[item]+1,LIMITS.get(item,1))
+        return Map(self.level,frozenset(done),self.opened-done,owned)
 
 
 def maxed(stash):
@@ -240,8 +269,10 @@ def _at_rank(step, level, bag, path):
     slots=library().ranks[level-1]['slots']
     owned=set(bag).intersection(CURIOS)
     count=min(slots,len(owned))
-    if len(step.build.items)==slots and can_wear(step,bag):
+    if step.rank==min(level,7) and len(step.build.items)==slots and can_wear(step,bag):
         return step
+    if step.emblem:
+        raise ValueError('曼弗雷德徽记方案不能替换')
     # Prefer a proven full build at this rank, including the common endgame
     # elixir deck when finishing an earlier page. Never substitute a boss emblem.
     usable=(s for s in path if s.rank<=level and not s.emblem
@@ -255,12 +286,12 @@ def _at_rank(step, level, bag, path):
         core=next(c for c in ('灵药徽记','聚响徽记','深岩徽记','命运徽记') if bag[c])
         # A temporary build must not consume one preset per incidental drop.
         # Keep the starter and rank rewards stable until a planned deck fits.
-        pool=('暗金方块','暗绿方块','翠蓝方块','苍白方块')
-        dice=choose_dice([n for n in pool for _ in range(bag[n])])
+        dice=choose_dice(bag.elements())
         order=('机兵模型','气泡陷阱','晶体阵列','虹色糖果','旧闹钟',*CURIOS)
         items=[n for n in dict.fromkeys(order) if n in owned][:count]
         build=Plan.read(dict(core=core,dice=dice,items=items,level=slots))
-    return replace(step,build=build,owned_items=len(owned),cut=None,tune=step.tune[:30])
+    return replace(step,rank=min(step.rank,level),build=build,owned_items=len(owned),
+                   cut=None,tune=step.tune[:30])
 
 
 def _need_extra(view,stash,target):
@@ -313,7 +344,9 @@ def _curio_finish(view,stash,lib,bag):
     done=set(view.done)
     for s in required:
         cover(done,s.target)
-    future=inventory(done,lib.loot)
+    future=bag.copy()
+    for key in done-view.done:
+        future.update(lib.loot[key])
     missing=30-stash.curios-len((future.keys()-bag.keys()).intersection(CURIOS))
     if missing<=0 or stash.dice+sum(future[x]-bag[x] for x in LIMITS)<45:
         return path
@@ -348,10 +381,10 @@ def _curio_finish(view,stash,lib,bag):
     return chosen+path
 
 
-def ordinary(goal,view,stash,*,six=True):
+def ordinary(goal,view,stash,*,six=True,only=None):
     """Return only visible eligible opponents with already attainable rewards."""
     lib=library()
-    bag=inventory(view.done,lib.loot)
+    bag=bag_for(view)
     path=lib.plans[scenario(goal,six)]
     if goal==FAST and maxed(stash):
         path=lib.plans['fast']
@@ -362,9 +395,17 @@ def ordinary(goal,view,stash,*,six=True):
             path=_map_finish(goal,view,stash,lib)
         elif goal==FAST and six and counts:
             path=_curio_finish(view,stash,lib,bag)
+    # Some direct-hard itineraries omit easy cards. Retain a verified
+    # easy first win when the hard row is unavailable in this save.
+    if view.level>=7:
+        included={s.target for s in path}
+        path+=tuple(s for s in lib.plans['fast'] if s.mode=='简单' and s.target not in included
+                    and s.target in view.opened and (s.name,'困难') not in view.opened)
     short=len(set(bag).intersection(CURIOS))<lib.ranks[view.level-1]['slots']
     deferred=[]
     for step in path:
+        if only is not None and step.name!=only:
+            continue
         if step.emblem or step.target not in view.opened or step.rank>view.level:
             continue
         if step.mode=='挑战赛' and (view.level>len(BOSSES) or step.name!=BOSSES[view.level-1]):
@@ -374,6 +415,9 @@ def ordinary(goal,view,stash,*,six=True):
                 if step.mode=='困难' and (step.name,'简单') in (view.done|view.opened):
                     continue
             elif six and step.target in EXTRA and not _need_extra(view,stash,step.target):
+                continue
+            elif (step.target==('热心的机械师','困难') and ('热心的机械师','简单') in view.done
+                  and bag['翠蓝方块']>=2 and stash and stash.dice is not None and stash.dice>=45):
                 continue
         if short and not any(n in CURIOS and not bag[n] for n in lib.loot[step.target]):
             continue
@@ -387,32 +431,72 @@ def ordinary(goal,view,stash,*,six=True):
         yield _at_rank(step,view.level,bag,path)
 
 
-def remaining(goal,view,stash,*,six=True):
-    """Only after all map objectives. Never interpret an unknown stamp as open."""
-    if not (FIRSTS-{(FINAL,'挑战赛')})<=view.done:
+def _badges(goal,view,stash,six):
+    """A map stamp proves the first win only. Each repeat needs its own task row."""
+    if view.level<7 or FINAL_TABLE not in view.done|view.opened:
         return []
-    if goal!=FAST and MAP_KEYS-{(FINAL,'挑战赛')}-view.done:
-        return []
+    known=stash.badges if stash else None
+    confirmed=getattr(stash,'confirmed_badges',())
+    if FINAL_TABLE in view.done:
+        if (known is None or not set(confirmed)<=known or
+                (goal!=ALL and maxed(stash)) or stash.all_tasks is True):
+            return []
+    elif known or confirmed:
+        return []  # unplayed map stamp and a credited badge disagree
     lib=library()
     path=lib.plans[scenario(goal,six)]
-    bag=inventory(view.done,lib.loot)
-    played=(FINAL,'挑战赛') in view.done
+    planned=[s for s in path if s.emblem and s.emblem not in (known or ())]
+    if not planned and known is not None and len(known)<6:
+        planned=[s for s in lib.plans['all'] if s.emblem and s.emblem not in known]
+    # A missing drop in the map estimate does not rule out a player's
+    # own full preset. Keep it behind known gear; prep verifies the emblem.
+    bag=bag_for(view)
+    return sorted(planned,key=lambda s:not can_wear(s,bag))
+
+
+def at_table(goal,view,stash,name,*,six=True):
+    """Order useful actions for this exact table. Re-evaluate after every game."""
+    if name not in ROSTER:
+        return []
+    if name==FINAL:
+        return _badges(goal,view,stash,six)
+    options=list(ordinary(goal,view,stash,six=six,only=name))
+    if options:
+        return options
+    if ROSTER[name].main and (view.level>len(BOSSES) or name!=BOSSES[view.level-1]):
+        return []
+    tail=[s for s in remaining(goal,view,stash,six=six) if s.name==name]
+    if tail:
+        return tail
+    # A trained step's rank is its position on the level-one itinerary,
+    # not the unlock threshold. On an earlier visit trust the actual map,
+    # prefer the easy drop, and adapt the loadout to today's slots.
+    lib=library()
+    bag=bag_for(view)
+    path=lib.plans['fast']+lib.plans['clear']
+    for mode in (('挑战赛',) if ROSTER[name].main else ('简单','困难')):
+        target=(name,mode)
+        if target not in view.opened or (goal==FAST and (name,'简单') in view.done):
+            continue
+        step=next(s for s in path if s.target==target)
+        return [_at_rank(step,view.level,bag,path)]
+    return []
+
+
+def remaining(goal,view,stash,*,six=True):
+    """Only after all map objectives. Never interpret an unknown stamp as open."""
+    required=FIRSTS if goal==FAST else MAP_KEYS
+    if required-{FINAL_TABLE}-view.done:
+        return []
+    lib=library()
+    bag=bag_for(view)
     known = stash.badges if stash else None
-    if not played:
-        if ((FINAL,'挑战赛') not in view.opened or view.level<7 or known or
-                (stash and getattr(stash,'confirmed_badges',()))):
-            return []
-        return [s for s in path if s.emblem and can_wear(s,bag)]
-    if stash is None or view.level<7 or (goal!=ALL and maxed(stash)):
+    planned=_badges(goal,view,stash,six)
+    if FINAL_TABLE not in view.done:
+        return planned
+    if (known is None or view.level<7 or (goal!=ALL and maxed(stash))
+            or stash.all_tasks is True or not set(getattr(stash,'confirmed_badges',()))<=known):
         return []
-    if goal==ALL and stash.all_tasks is True:
-        return []
-    if known is None:
-        return []
-    planned = [s for s in path if s.emblem and s.emblem not in known]
-    if not planned and len(known)<6:
-        planned = [s for s in lib.plans['all'] if s.emblem and s.emblem not in known]
-    planned = [s for s in planned if can_wear(s,bag)]
     if goal==ALL and planned:
         return planned
     if goal==FAST and stash.dice is not None and 35<=stash.dice<45:

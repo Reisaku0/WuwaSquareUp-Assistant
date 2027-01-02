@@ -45,6 +45,17 @@ def play_tables(task):
         world=sense.hud(frame)
         setup=not world and '开始挑战' in _ocr_text(task,prep.START)
         if world or setup:
+            if sense.confirm(task,frame):
+                task.sleep(.3)
+                continue
+            # After handing over a stuck turn a single stray HUD frame must
+            # not re-arm the assistant on the same board.
+            if blocked:
+                task.sleep(.23)
+                frame=shot(task)
+                if (sense.confirm(task,frame) or
+                        (not sense.hud(frame) if world else '开始挑战' not in _ocr_text(task,prep.START))):
+                    continue
             if task.duel_review:
                 # A manually exited table is not a loss. A rematch can skip
                 # the prize page after two verified victory statistics frames.
@@ -90,7 +101,10 @@ def play_tables(task):
                 label=preview[0]
                 plan.assign(task,*preview,observe_only=True)
                 task.info_set('对手',' · '.join(preview))
-                pool=task._equipped_dice_pool
+                # An equipment change can leave a previous six-die preview
+                # while the new selection is still fading in.
+                if task._pending_challenge_pool==task._equipped_dice_pool:
+                    pool=task._equipped_dice_pool
             preview=None
             task._battle_reset()
             if task._weather.code not in (40104,40118):

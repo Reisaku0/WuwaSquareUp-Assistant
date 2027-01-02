@@ -26,6 +26,9 @@ def _frame(t):
             or f.shape[0]<720 or abs(f.shape[1]/f.shape[0]-16/9)>.015):
         raise Paused('请使用 16:9 云游戏画面，最低 1280×720')
     request=getattr(t,'_guide_request',None)
+    manual=getattr(getattr(t.executor,'exit_event',None),'manual',None)
+    if (manual is not None and manual.is_set() and getattr(request,'navigation',False)):
+        raise GuideRequested()
     if request is not None and request.is_set() and see.hud(f) and not see.confirm(t,f):
         raise GuideRequested()
     return f
@@ -49,6 +52,9 @@ def _race_guide(t,f):
 
 def shot(t):
     f=_frame(t)
+    manual=getattr(getattr(t.executor,'exit_event',None),'manual',None)
+    if manual is not None and manual.is_set():
+        return f
     if (not getattr(t,'_track_profile',False) or t.config.get('运行模式')!='自动推进'
             or getattr(t,'_guide_request',None) and t._guide_request.is_set()):
         return f
@@ -458,6 +464,7 @@ def _dylan_far(t,f,marker,distance):
 def approach(t, name, *, timeout=165, from_beacon=False):
     """Use only a verified die target or the expected gold name. No blind movement."""
     from . import flight,hall,station
+    t._close_walk=None
     end=time.monotonic()+timeout
     blank=0
     last_distance=None
@@ -768,9 +775,11 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             if abs(again.x-marker.x)>t.width*.025 or abs(again.y-marker.y)>t.height*.04:
                 continue
         if distance is not None and distance<=4 and abs(dx)<.16:
+            t._close_walk=name
             near_until=time.monotonic()+9
             approach_steps+=1
         elif distance is not None and distance>7:
+            t._close_walk=None
             near_until=0.
             close_waited=False
         t.info_set('追踪',f'{name} · '+(f'{distance} 米' if distance is not None else '校正方向'))

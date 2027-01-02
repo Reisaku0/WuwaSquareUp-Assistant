@@ -1,6 +1,6 @@
 'use strict';
 // 两个窗口共用：战绩、总进度，以及把任务日志翻成一句玩家看得懂的话。
-const goals={fast:'快速拿满奖励',clear:'全图首胜',all:'全部任务',table:'只打牌'};
+const goals={fast:'快速拿满奖励',clear:'全图首胜',all:'全部任务'};
 function renderRecord(wins=0,defeats=0){
   const total=wins+defeats;
   document.getElementById('total').textContent='本次 '+total+'\u00a0场';
@@ -16,7 +16,6 @@ function elapsed(since){
 const goalSize=goal=>goal==='fast'?43:64;
 const goalUnit=goal=>goal==='fast'?'位对手':'个难度';
 function readProgress({tag,text},goal){
-  if(goal==='table')return null;
   const m=/^(首胜进度|地图识别)$/.test(tag)&&text.match(/(\d+)\s*\/\s*43.*?(\d+)\s*\/\s*64/);
   return m?Number(m[goal==='fast'?1:2]):null;
 }
@@ -29,7 +28,10 @@ const troubles=[
   [/^角色/,'游戏角色换了','确认现在是要打的角色，再点「继续」。'],
   [/已离开|Chrome 已关闭/,'浏览器被关掉了','点「继续」会重新打开，接着打。'],
   [/对局预算/,'这次先打到这里','已经打满 96 局，点「继续」接着打。'],
-  [/下载未完成|安装不完整|组件(大小|校验)|文件校验失败|PyPI/,'浏览器没下载好','检查网络和磁盘空间，再点「继续」。'],
+  [/专用 Chrome 下载未完成/,'浏览器没下载好','检查网络后点「继续」。仍失败可用网盘里的浏览器修复包。'],
+  [/文件校验失败/,'浏览器校验未通过','文件未启用，请点「继续」重新下载。'],
+  [/安装不完整/,'浏览器没装好','检查磁盘空间和目录写入权限，再点「继续」。'],
+  [/下载未完成|组件(大小|校验)|PyPI/,'浏览器没下载好','检查网络和磁盘空间，再点「继续」。'],
   [/专用云游戏窗口仍在运行/,'云游戏窗口还开着','请先关闭上次的云游戏窗口，再点「继续」。'],
   [/重复启动|已在运行/,'好像已经开了一个','关掉其他助手和它打开的浏览器，再点「继续」。'],
   [/任务记录/,'存不了打到哪了','检查磁盘空间，再点「继续」。'],
@@ -53,21 +55,59 @@ const moves=[
   [/街口|步行|台阶|楼梯|出门|出街|坡/,'正在步行'],
   [/寻找|传送/,'正在出发'],
 ];
+function recommend(who,why=''){
+  return {kind:'need',action:'推荐下一位',who,level:'',recommend:true,
+    detail:(why?why+'\n':'')+'也可以先打其他对手\n走到桌旁，助手会自动接手',
+    full:'推荐先打'+who+(why?'，'+why:'')+'。也可以先打其他对手，走到桌旁就会自动接手。'};
+}
+function paused(reason){
+  const item=[
+    [/游玩时间已全部耗尽/,'游玩时间已全部耗尽','请自行补充时长或按 F8 停止'],
+    [/未能核实免费时长/,'请确认免费时长','请核实免费权益后按 F9 重新检查'],
+    [/免费时长已用完|时长不足/,'免费时长不足','请核实剩余时长，助手不会用库币'],
+    [/付费|库币/,'请确认付费提示','请自行处理，助手不会用库币'],
+    [/8 个方案位已满/,'方案位已满','请手动空出一个方案位'],
+    [/走到|无法抵达|寻路|未能找到|前往.*失败/,'没走到对手身边','请走到对手身边再重新核对'],
+    [/连续落败|同一目标多次失败/,'连续挑战失利','请检查当前配装后再试'],
+    [/配装|装备|方案|收藏品|槽位/,'配装未核实','请检查徽记、收藏品和方案空位'],
+    [/徽记.*未核实/,'徽记任务待核对','请检查「命运挑战」后回到大世界'],
+    [/任务占用/,'对手被任务占用','请完成前置任务后再试'],
+    [/角色|别处登录|登录冲突/,'请核对登录角色','确认角色后再重新核对'],
+    [/活动|地图|进度|奖励|对局结果|确认领/,'进度未核实','请回到大世界再核对进度'],
+    [/弹窗|提示|确认框/,'游戏内有提示','请自行处理云游戏中的提示'],
+  ].find(([test])=>test.test(reason));
+  const [,action,detail]=item||[null,'操作已暂停',reason.length<=24?reason:'请查看主窗口中的具体原因'];
+  const full=reason+(/F9/.test(reason)?'。':/请/.test(reason)?'。处理后按 F9 重新核对。':'。'+detail+'，处理后按 F9 重新核对。');
+  const person=reason.match(/^(?:未能走到|配装未核实|连续落败 3 次) · ([^，、 ]+)/)?.[1];
+  return {kind:'need',action,detail,full,recheck:true,reason,who:person};
+}
 // kind：travel 赶路，battle 对局，result 结算，need 要本人动手，work 其他。who 是对手名字。
 // 返回 null 表示玩家看到的画面不用变。
 function explain({tag,text}){
   const [name,level]=text.split(' · ');
   const work=(action,detail='',more)=>({kind:'work',action,detail,...more});
   switch(tag){
+    case '徽记进度':return work('徽记任务 '+name,level,{who:''});
+    case '当前桌':return work(level,name,{who:''});
+    case '建议对手':return recommend(name,level);
+    case '提示':
+      if(text.startsWith('8 个方案位已满'))return work('方案位已满','请手动空出一个方案位',{full:text});
+      if(text.includes('时长可能不足'))return work('免费时长可能不足',name,{full:text});
+      return null;
     case '首胜进度':
     case '地图识别': return work('正在核对进度','打过的会自动跳过',{early:true});
-    case '对手': return {kind:'travel',action:'正在出发',who:name,level};
+    case '对手': return work('核对挑战详情',level,{who:name,level});
     case '追踪':{
       const meters=text.match(/(\d+) 米/)?.[1];
       return {kind:'travel',who:name,meters,action:meters<=8?'快到了':!meters?'':text.includes('隧铠')?'正在飞行':'正在步行'};
     }
     case '带路':
-      if(name==='手动')return {kind:'need',who:level,action:'请走到对手旁边',detail:'看到挑战提示就松手，会自动接着打'};
+      if(name==='等待选桌')return recommend(level);
+      if(name==='调整视角')return {kind:'need',action:'看不清对手',who:level,detail:'请转动视角或按 F 进入挑战详情'};
+      if(name==='退出详情')return {kind:'need',action:'此桌无需再打',who:level,detail:'请退出详情，可自行选择下一位'};
+      if(name==='离开对话')return {kind:'need',action:'此桌无需再打',who:level,detail:'请选择「离开」，再去找其他对手'};
+      if(name==='手动')return {kind:'need',who:level,action:'请走到对手旁边',detail:'看到挑战提示就松手，不用开局'};
+      if(name==='对手不同')return {kind:'need',who:level,action:'当前对手不符',detail:'回到大世界，走到指定对手身边'};
       if(name==='等待离桌')return {kind:'need',who:level,action:'请先离开牌桌',detail:'走到空地后会自动继续'};
       if(name==='自动')return {kind:'travel',who:level,action:'正在重新找路'};
       if(name==='建议接管')return {kind:'travel',who:level,action:'一直没走到',urge:true};
@@ -81,18 +121,23 @@ function explain({tag,text}){
       const m=text.match(/^(.+?) · (\d+) 轮 .*?对局 (\d+) 秒 · (.+)$/);
       return m&&{kind:'result',won:m[4]==='胜',lost:m[4]==='负',name:m[1],
         action:m[4]==='胜'?'胜利':m[4]==='负'?'落败':'打完了',seconds:m[3]+'\u00a0秒',
-        detail:m[4]==='胜'||goal==='table'?m[2]+' 轮，用时 '+m[3]+' 秒':m[4]==='负'?'会自动再打':'正在核对输赢'};
+        detail:m[4]==='胜'?m[2]+' 轮，用时 '+m[3]+' 秒':m[4]==='负'?'会自动再打':'正在核对输赢'};
     }
     case '领奖': return work(text.includes('秘藏')?'已领取秘藏奖励':'已领取任务点数','正在核对领取结果',{who:''});
     case '重试':
       return /断|重连|连接|重启|校准/.test(text)?work('正在重连','进度不会丢，连上后接着打'):/组合无效/.test(text)?null:work('正在重试','不用管，会自己恢复');
     case '阶段':
+      if(name==='已松键并保留云游戏'){
+        const reason=text.split(' · ').slice(3).join(' · ')||'请查看运行记录';
+        return paused(reason);
+      }
+      if(name==='正在重新核对当前目标')return work('正在重新核对','保留本次战绩',{who:'',recheck:false});
       if(/^已暂停|退出/.test(text))return null;
-      if(name==='只打牌')return level==='请接手本局'
-        ?{kind:'need',action:'请接手本局',detail:'下一局会重新识别',who:''}
-        :work('等待你开局','请自行跑图、配装并开始挑战',{who:''});
-      if(goal==='table'&&/登录或验证/.test(text))return {kind:'need',action:'请登录云鸣潮',detail:'登录后请自行开局'};
-      if(/登录或验证/.test(text))return {kind:'need',action:'请登录云鸣潮',detail:'在弹出的浏览器里登录，之后全自动'};
+      if(name==='正在排队')return work('正在排队','排到后会自动进入游戏',{who:''});
+      if(name==='正在核对云游戏时长')return work('核对剩余时长','检查畅玩卡和免费分钟数',{who:''});
+      if(name==='请自行选择排队队列')return {kind:'need',action:'请选择排队队列',detail:'在云游戏窗口选择，选完自动继续',who:''};
+      if(name==='正在重连云游戏')return work('正在重连云游戏','恢复后会重新核对进度');
+      if(/登录或验证/.test(text))return {kind:'need',action:'请登录云鸣潮',detail:'登录后会自动核对进度'};
       if(/下载|安装/.test(text))return work('正在下载浏览器','只有第一次需要');
       if(/已核实完成/.test(text))return work('奖励已领取','准备返回大世界',{who:''});
       if(name==='核对秘藏奖励')return work('核对秘藏奖励',level||'',{who:''});
@@ -107,7 +152,7 @@ function explain({tag,text}){
       if(/核对挑战|原地续打|原地接续/.test(text))return work('正在准备对局');
       if(/云端画面/.test(text))return work('正在进入云鸣潮');
       if(/^寻找/.test(text))return {kind:'travel',action:'正在出发',who:text.slice(2)};
-      if(/^核对(游戏画面|各页)/.test(text))return work('正在核对进度','打过的会自动跳过');
+      if(/^核对(游戏画面|各页)/.test(text))return work('正在核对进度',level?'活动地图 '+level+'　已通关的会跳过':'打过的会自动跳过');
       for(const [words,action] of moves)if(words.test(text))return {kind:'travel',action};
   }
   return null;

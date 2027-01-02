@@ -22,6 +22,7 @@ DETAILS = (.008, .02, .17, .10)
 PICKING = (.06, .07, .35, .17)
 NEW = (.1, .31, .45, .95)
 PRESET_LIMIT = 8
+SLOTS_FULL = '8 个方案位已满，请手动空出 1 个，助手不会改动你的方案'
 # Plans used at different ranks need not occupy slots at the same time.
 BUILD_LIMIT = 10
 # The selected card can land at 0.839. Its lowest icon and the full
@@ -64,6 +65,7 @@ class Gear:
         self._draft = False
         self.revising = None
         self.pending = None
+        self.check_capacity = bool(self.required and not getattr(task, '_duel_slots_checked', False))
 
     def _check_profile(self):
         if not self.profile or self.profile != getattr(self.task, 'duel_profile', ''):
@@ -675,6 +677,40 @@ class Gear:
         return (read_emblem(frame,y)==row['build'][0] and
                 sense.text(self.task,frame,(.285,y-.025,.438,y+.031)).startswith('默认方案名称'))
 
+    def _capacity(self, records):
+        """Check space once, on the real list. A missing local record proves nothing."""
+        task = self.task
+        task.info_set('配装', '检查可用方案位')
+        if any(row.get('icons') for row in records.values()):
+            # A script card above the opening viewport may still be usable.
+            for _ in range(PRESET_LIMIT):
+                if '01' in slot_rows(task, self._list_frame()):
+                    break
+                self._scroll_list(30)
+        previous = None
+        for _ in range(PRESET_LIMIT + 2):
+            frame = self._list_frame()
+            rows = slot_rows(task, frame)
+            if self._blank(frame, rows) or any(
+                    slot in records and self._original(frame, slot, records[slot]) for slot in rows):
+                task._duel_slots_checked = True
+                task.duel_slots_full = False
+                return
+            y = rows.get('08')
+            if y and ROW_TOP < y < ROW_BOTTOM and read_emblem(frame, y):
+                if previous and same_icons(frame, y, previous):
+                    task._duel_slots_checked = task.duel_slots_full = True
+                    return
+                previous = card_features(frame, y)
+                task.sleep(.22)
+                continue
+            # A partially visible slot is not proof of capacity. Only scroll
+            # inside a confirmed list, never inspect a player's editor.
+            previous = None
+            self._scroll_list(-22)
+        # Normal selection still checks for a real blank or a safe fallback.
+        task.info_set('配装', '未能核实剩余方案位，按实际可用方案准备')
+
     def _recycle(self,current,records,plan):
         reserve=getattr(self.task,'duel_reserved',None)
         if self.pending or not isinstance(reserve,frozenset) or len(plan.items)!=self.unlocked:
@@ -750,7 +786,7 @@ class Gear:
                 # A deleted or edited slot is not proof of ownership. Scan for
                 # a usable badge and do not duplicate the disputed plan.
                 pass
-        if current != '01' or exact:
+        if current != '01' or exact or self.check_capacity:
             # The list opens around the active card, often near the very end.
             # Search the earlier presets too before deciding a new one is needed.
             for _ in range(PRESET_LIMIT):
@@ -759,15 +795,19 @@ class Gear:
                 self._scroll_list(30)
         fallback = None
         strict = getattr(self.task, 'require_emblem', False)
+        reuse_only = strict and getattr(self.task, 'duel_badge_reuse_only', False)
         last_view = None
         still = 0
         for attempt in range(PRESET_LIMIT+1):
             frame = self._list_frame()
             rows = slot_rows(self.task, frame)
             blank = self._blank(frame, rows)
+            if blank:
+                self.task.duel_slots_full = False
+                self.task._duel_slots_checked = True
             self._recover(records, frame, rows, blank)
             recorded = any(Plan.restore(r['build']) == plan for r in records.values())
-            can_create = (not recorded and not self.pending and len(records) < PRESET_LIMIT
+            can_create = (not reuse_only and not recorded and not self.pending and len(records) < PRESET_LIMIT
                           and (self.required > 0 or plan.core != '命运徽记'))
             for slot, y in rows.items():
                 if not ROW_TOP < y < ROW_BOTTOM:
@@ -808,7 +848,7 @@ class Gear:
             return None
         if self.pending:
             raise _KeepCurrent('上次保存尚未核实')
-        if (not blank and not recorded and still>=2 and rows and int(max(rows))==PRESET_LIMIT
+        if (not reuse_only and not blank and not recorded and still>=2 and rows and int(max(rows))==PRESET_LIMIT
                 and self.required and plan.core!='命运徽记'):
             return self._recycle(current,records,plan)
         raise _KeepCurrent('未找到可复用的同徽记方案或可用空位')
@@ -897,7 +937,7 @@ class Gear:
                 raise SetupError('路线配装与应携带的收藏品数量不符')
             records = self._records()
             active = getattr(task, '_duel_active', None)
-            if active and len(active) == 3 and active[:2] == (self.profile, plan):
+            if not self.check_capacity and active and len(active) == 3 and active[:2] == (self.profile, plan):
                 frame = self._shot()
                 if (same_challenge(frame, active[2], self.unlocked or 3)
                         and read_emblem(frame) == plan.core and page.slots_ok):
@@ -905,8 +945,9 @@ class Gear:
                     task.info_set('配装', f'沿用已核对的{plan.core}方案')
                     return False
             task._duel_active = None
-            if (page.emblem == plan.core and page.slots_ok and
+            if (not self.check_capacity and page.emblem == plan.core and page.slots_ok and
                     ((not self.required and getattr(task, 'require_emblem', False))
+                     or getattr(task, 'duel_badge_reuse_only', False)
                      or plan.core == '命运徽记') and not self.pending
                     and not any(Plan.restore(r['build']) == plan and r.get('icons') for r in records.values())):
                 self._check_starter(plan)
@@ -923,6 +964,14 @@ class Gear:
             current = self._current_slot()
             if not current:
                 raise _KeepCurrent('无法核对当前方案编号')
+            if self.check_capacity:
+                self._capacity(records)
+                if getattr(task,'duel_slots_full',False):
+                    # Offer a free slot before changing even the selected
+                    # player preset. Recheck the list after the user resumes.
+                    task._duel_slots_checked=False
+                    self._close_list()
+                    raise SetupError(SLOTS_FULL)
             confirmed = self._select(current, records, plan)
         except (_KeepCurrent, InvalidPlan) as exc:
             if self.revising and self._draft:

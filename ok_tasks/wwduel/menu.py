@@ -360,6 +360,7 @@ def snapshot(t, *, opening=False):
     levels=[]
     first=1 if opening and view.level==1 else view.page
     for page in (first,*(i for i in PAGES if i!=first)):
+        t.info_set('阶段',f'核对各页对手及难度 · 第 {page} 页')
         try:
             if page!=view.page:
                 view,f=read_page(t,view,page)

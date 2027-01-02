@@ -20,7 +20,7 @@ body {
   border: 1px solid var(--brass);
   background: linear-gradient(var(--felt) 62%, #15100e80), url('./game/lines.webp') right bottom / 100% auto no-repeat var(--felt);
 }
-[data-mode="stopping"], [data-mode="complete"] { --state: var(--gold) }
+[data-mode="stopping"], [data-mode="complete"], [data-waiting] { --state: var(--gold) }
 [data-mode="stopped"] { --state: var(--dim) }
 [data-mode="failed"] { --state: var(--wine-high) }
 h1, h2 { margin: 0 }
@@ -118,6 +118,7 @@ main {
 #action { font-size: var(--text-display); text-wrap: balance }
 #detail { max-width: none; color: #d8ccba; text-wrap: balance }
 #detail:empty { display: none }
+[data-view="recommend"] #detail { white-space: pre-line }
 
 /* 赶路：距离最大。 */
 #range { margin-top: 4px; line-height: var(--leading-title); color: var(--dim); white-space: nowrap }

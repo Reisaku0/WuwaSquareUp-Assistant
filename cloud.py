@@ -143,14 +143,14 @@ def chrome_binary(pw,event):
 
 
 @contextmanager
-def dedicated_page(pw,event,*,manual=False):
+def dedicated_page(pw,event,*,manual=False,browser_installer=None):
     from playwright.sync_api import Error as BrowserError
     from ok.device.capture_methods.browser import FAKE_POINTER_LOCK_JS
     local=os.environ.get('LOCALAPPDATA')
     if not local or not Path(local).is_absolute():
         raise Stopped('没有可用的 Windows 本地应用数据目录')
     profile=Path(local)/'WuwaBlockDuel'/'Chrome'
-    exe=chrome_binary(pw,event)
+    exe=(browser_installer or chrome_binary)(pw,event)
     if event.is_set():
         raise Stopped('已按 F8 停止')
     try:
@@ -191,16 +191,141 @@ def game_keys(root):
     return {k:keys.get(k,default) for k,default in (('Wheel Key','tab'),('Tool Key','t'))}
 
 
+_DISCONNECT=re.compile('已[和与]服务器断开连接|云服务错误.{0,8}(1020|4012)|网络连接已断开|'
+                       '服务器连接中断|游戏异常关闭|云游戏服务异常|云游戏重连失败')
+_QUEUE_PICK='请自行选择排队队列 · 选完自动继续'
+_QUEUE_WAIT=re.compile(r'正在(?:为您|为你)?排队|排队中|排队人数|排队位置|排队进度|前方(?:还)?(?:有|剩)?\d+人|'
+                       r'预计排队时[间长]|(?:退出|取消|离开)排队|已排队\d+|排队等待中|正在等待进入游戏')
+_TIME_LABEL=re.compile(r'(?:剩余|可用)?免费(?:游玩|游戏)?时[长间]|(?:剩余|可用)(?:游玩|游戏)?时[长间]|'
+                       r'(?:游玩|游戏)时[长间]剩余')
+_DURATION=re.compile(r'(?:(\d{1,5})(?:小时|时))?(?:(\d{1,6})(?:分钟|分))?(?:(\d{1,2})秒)?')
+_PASS_DAYS=re.compile(r'(?:正在享受畅玩卡权益|畅玩卡(?:消耗中|生效中|有效期)?)(?:剩余(?:时长|时间)?)?:?(\d{1,4})天')
+
+
+def _pass_days(text):
+    # Offers and owned time can be on the same page. A product title,
+    # a renewal price or conflicting balances cannot authorize entry.
+    values=set()
+    for card in _PASS_DAYS.finditer(text):
+        if re.search(r'购买|领取|开通|赠送|兑换|限时|新购|续费',text[max(0,card.start()-5):card.start()]):
+            continue
+        if re.match(r'仅需|售价|特惠|体验装|[¥￥]|[0-9]+(?:个?库币|元)',text[card.end():]):
+            continue
+        values.add(int(card[1]))
+    return values.pop() if len(values)==1 else 0
+
+
+def _portal_text(page):
+    # Visible page text only. Do not enter the authentication iframe or read
+    # input values. Never pass this string to logging or diagnostics.
+    text=page.evaluate("() => document.body?.innerText || ''")
+    return re.sub(r'\s+','',text).replace('：',':')
+
+
 def disconnect_notice(page):
-    return page.get_by_text(re.compile('已和服务器断开连接|已与服务器断开连接|云服务错误.{0,8}(1020|4012)|网络连接已断开')).first.is_visible()
+    return bool(_DISCONNECT.search(_portal_text(page)))
+
+
+def _queue_state(text):
+    if '排队模式偏好' in text or '请选择排队队列' in text:
+        return _QUEUE_PICK
+    if _DISCONNECT.search(text):
+        return ''  # A connection error can cover the old queue surface.
+    return '正在排队' if _QUEUE_WAIT.search(text) else ''
+
+
+def queue_notice(page):
+    return _queue_state(_portal_text(page))
+
+
+def _free_minutes(text):
+    """Accept only labelled quantities, without summing offers or paid time."""
+    found=set()
+    explicit='免费' in text and any('免费' in m[0] for m in _TIME_LABEL.finditer(text))
+    for label in _TIME_LABEL.finditer(text):
+        if '免费' not in label[0] and (explicit or '畅玩卡' in text or '付费时长' in text or '库币' in text):
+            continue
+        if re.search('每日|赠送|领取|购买|兑换|付费|充值|累计|上限',text[max(0,label.start()-5):label.start()]):
+            continue
+        tail=re.sub(r'^:?(?:剩余|可用|还有|仅剩)?:?','',text[label.end():])
+        clock=re.match(r'(\d{1,5}):([0-5]\d):([0-5]\d)(?!\d)',tail)
+        value=clock or _DURATION.match(tail)
+        if not value[0] or tail[value.end():].startswith(('天','/天','后领取','后刷新','后重置','仅需','可领取','可兑换')):
+            continue
+        hours,minutes,seconds=map(int,value.groups('0'))
+        if not clock and (seconds>=60 or hours and minutes>=60):
+            continue
+        found.add(hours*60+minutes+int(seconds>0))
+    return found.pop() if len(found)==1 else None
+
+
+def _time_check(text,event,*,playing=False):
+    minutes=_free_minutes(text)
+    days=_pass_days(text)
+    if minutes is None and not days and playing and not _PASS_DAYS.search(text):
+        return
+    if playing and not _PASS_DAYS.search(text):
+        days=getattr(event,'pass_days',0)
+    if days!=getattr(event,'pass_days',0) and os.environ.get('DUEL_WORKER_PIPE')=='1':
+        print('@passdays '+str(days),flush=True)
+    event.pass_days=days
+    if os.environ.get('DUEL_WORKER_PIPE')=='1' and minutes!=getattr(event,'free_minutes',None):
+        print('@minutes '+str(minutes),flush=True)
+    if minutes==0 and not days:
+        raise Stopped('免费时长已用完，请自行确认剩余权益，未使用库币')
+    event.free_minutes=minutes
+    expected=getattr(event,'expected_minutes',0)
+    state='card' if days else 'unknown' if minutes is None else 'low' if minutes<expected else 'ok'
+    if state==getattr(event,'_time_state',None):
+        return  # Keep the measured value current without notifying each minute.
+    event._time_state=state
+    if state=='card':
+        print(f'  阶段   畅玩卡剩余 {days} 天'+(f' · 免费时长 {minutes} 分钟' if minutes is not None else ''),flush=True)
+    elif state=='unknown':
+        print('  提示   未读到剩余免费时长，请留意云游戏提示',flush=True)
+    elif state=='low':
+        basis='按剩余进度' if getattr(event,'has_estimate',False) else '从头开始'
+        print(f'  提示   剩余免费时长 {minutes} 分钟 · {basis}预计约 {expected} 分钟，时长可能不足',flush=True)
+    else:
+        print(f'  阶段   剩余免费时长 {minutes} 分钟',flush=True)
 
 
 def check_cloud_notice(page):
-    notice=page.get_by_text(re.compile(
-        '别处登录|其他设备登录|时长不足|确认支付|确认购买|异地登录|账号冲突|是否退出游戏'
-    )).filter(visible=True)
-    if notice.count():
-        raise Stopped('发现退出、登录冲突或付费提示，未操作')
+    text=_portal_text(page)
+    if '游玩时间已全部耗尽' in text:
+        raise Stopped('游玩时间已全部耗尽，请自行处理时长，未使用库币')
+    if re.search(r'(?:免费|剩余|可用|游戏|游玩)(?:游玩|游戏)?时[长间](?:已|已经)?(?:全部)?(?:耗尽|用完|用尽|为零|消耗完毕)',text):
+        raise Stopped('免费时长已用完，请自行确认剩余权益，未使用库币')
+    if re.search('别处登录|其他设备登录|异地登录|账号冲突|是否退出游戏|顶号|强制登录',text):
+        raise Stopped('发现退出或登录冲突提示，未操作')
+    if re.search(r'确认支付|确认购买|确认付费|确认扣费|自动续费|(?:使用|扣除|消耗|支付|扣取|花费|扣减).{0,10}库币|'
+                 r'库币(?:支付|购买|不足|扣费|继续|消耗中|计费中)|(?:付费|购买)继续|(?:继续|开始)付费|'
+                 r'付费时长(?:消耗中|计费中)|(?:即将|自动|正在)(?:切换至|转为|使用)(?:付费时长|付费模式)',text):
+        raise Stopped('云游戏出现付费提示，请自行选择，未使用库币')
+    if re.search('时长不足(?![0-9])',text) and not _free_minutes(text):
+        raise Stopped('云游戏提示时长不足，请核对免费权益，未使用库币')
+    return text
+
+
+def _reconnect(page,event):
+    """Only an explicit recovery action may dismiss a disconnect notice."""
+    for label in ('重新连接','重新连接游戏','重连','重新进入游戏','重新进入','重试','返回大厅'):
+        button=page.get_by_text(label,exact=True).filter(visible=True)
+        if button.count()!=1:
+            continue
+        dialogs=page.locator('dialog:visible,[role=dialog]:visible,[aria-modal=true]:visible')
+        if dialogs.count() and (dialogs.count()!=1 or not dialogs.get_by_text(label,exact=True).count()
+                                or not _DISCONNECT.search(re.sub(r'\s+','',dialogs.inner_text()))):
+            continue
+        if event.is_set() or login_prompt(page):
+            return False
+        text=check_cloud_notice(page)
+        _time_check(text,event,playing=True)
+        if event.is_set() or not _DISCONNECT.search(text) or _queue_state(text):
+            return False
+        button.click(timeout=2400)
+        return True
+    return False
 
 
 def login_prompt(page):
@@ -215,40 +340,86 @@ def resume_stream(page,event,*,wait_login=False):
     """Let the user handle a first login. Only enter an authenticated cloud session."""
     end=time.monotonic()+240
     login_until=None
-    launched=closed=False
-    while time.monotonic()<(login_until or end):
+    login_seen=entry_seen=None
+    launched=False
+    queue=''
+    disconnected_at=None
+    retried=False
+    while True:
         if event.is_set() or page.is_closed() or not page.url.startswith(CLOUD):
             raise Stopped('云游戏页面已离开或收到停止指令')
-        check_cloud_notice(page)
+        text=check_cloud_notice(page)
+        # The player may have to choose the queue. Neither queue status uses
+        # up the login or launch timeout, even when a canvas already exists.
+        pending=_queue_state(text)
+        if pending:
+            if queue!=pending:
+                print('  阶段   '+pending,flush=True)
+            queue=pending
+            login_until=disconnected_at=None
+            login_seen=entry_seen=None
+            event.wait(1)
+            continue
+        if queue:
+            queue=''
+            end=time.monotonic()+240
+            print('  阶段   等待恢复云端画面',flush=True)
+        if time.monotonic()>=(login_until or end):
+            break
         entry=page.get_by_text('进入游戏',exact=True).filter(visible=True)
         if login_prompt(page) or (wait_login and not launched and not entry.count()
                 and page.get_by_text('开始游戏',exact=True).first.is_visible() and not has_stream(page)):
             if not wait_login or launched:
                 raise Stopped('需要用户登录，未提交输入')
+            # A saved login initially paints the signed-out shell.
+            if login_seen is None:
+                login_seen=time.monotonic()
+            if time.monotonic()-login_seen<2:
+                event.wait(.35)
+                continue
             if login_until is None:
                 print('  阶段   请在专用 Chrome 完成登录或验证，登录后自动继续 · F8 停止',flush=True)
                 login_until=time.monotonic()+600
             event.wait(.75)
             continue
+        login_seen=None
         if login_until:
             end=time.monotonic()+240
             login_until=None
-        if disconnect_notice(page):
-            if not closed:
-                for label in ('退出游戏','确定'):
-                    found=page.get_by_text(label,exact=True)
-                    if (found.count()==1 and found.is_visible() and disconnect_notice(page)
-                            and not event.is_set() and not login_prompt(page)):
-                        check_cloud_notice(page)
-                        found.click(timeout=2400)
-                        closed=True
-                        break
+        if _DISCONNECT.search(text):
+            if disconnected_at is None:
+                print('  阶段   正在重连云游戏',flush=True)
+                disconnected_at=time.monotonic()
+                retried=launched=False
+            if not retried:
+                retried=_reconnect(page,event)
+            if time.monotonic()-disconnected_at>12:
+                raise Disconnected('云服务连接已中断')
         elif has_stream(page):
+            _time_check(text,event,playing=hasattr(event,'free_minutes'))
             return launched
         elif not launched and entry.count()==1:
+            disconnected_at=None
+            if entry_seen is None:
+                entry_seen=time.monotonic()
+                print('  阶段   正在核对云游戏时长',flush=True)
+            # The lobby updates account rights after showing the entry
+            # button. Never treat a placeholder or an offer as a balance.
+            if (time.monotonic()-entry_seen<3 and not _pass_days(text)
+                    and not _free_minutes(text)):
+                event.wait(.35)
+                continue
             page.set_viewport_size(VIEWPORT)
             if not event.is_set() and not login_prompt(page) and entry.count()==1:
-                check_cloud_notice(page)
+                text=check_cloud_notice(page)
+                if _queue_state(text) or _DISCONNECT.search(text):
+                    continue
+                _time_check(text,event)
+                if (getattr(event,'expected_minutes',0) and event.free_minutes is None
+                        and not event.pass_days):
+                    raise Stopped('未能核实免费时长，请在云鸣潮核实免费权益后再按 F9，未使用库币')
+                if event.is_set():
+                    raise Stopped('已按 F8 停止，未进入云游戏')
                 entry.click(timeout=2500)
                 launched=True
                 print('  阶段   等待恢复云端画面',flush=True)
@@ -267,7 +438,7 @@ def check_install(root):
                  TASKS/'BlockDuelTask.py',
                  *(package/name for name in ('routes.py','routes.json','strategy.json','journey.py',
                      'live.py','advisor.py','battle.py','travel.py','flight.py','cavern.py','station.py','hall.py','menu.py','prep.py','sense.py',
-                     'stash.py','records.py','marker.py','rivals.py','plan.py','wardrobe/cards.py',
+                     'stash.py','records.py','marker.py','rivals.py','plan.py','table.py','endgame.py','estimates.py','wardrobe/cards.py',
                      'wardrobe/__init__.py','wardrobe/loadout.py','numeric/run.ps1')),
                  *(package/'numeric'/name for name in ('Duel.cs','Policy.cs','Rollout.cs','Forecast.cs','Race.cs')),
                  package/'numeric/values.json.gz',package/'numeric/decision.json.gz',
@@ -630,6 +801,13 @@ class Session:
 
     def video_layout(self):
         self.check_enabled()
+        # A billing or disconnect overlay can cover a still-playing video.
+        # Block input before sending the next mouse or keyboard action.
+        text=check_cloud_notice(self.p)
+        if _DISCONNECT.search(text) or _queue_state(text):
+            raise Disconnected('云端连接变化，正在重新核对')
+        if _TIME_LABEL.search(text) or _PASS_DAYS.search(text):
+            _time_check(text,self.exit_event,playing=True)
         if login_prompt(self.p):
             raise Stopped('页面需要用户输入，已停止操作')
         status=stream_view(self.p)
@@ -650,11 +828,6 @@ class Session:
         import cv2
         import numpy as np
         self.guard_input()
-        if getattr(self,'reconnect',False) and time.monotonic()>=getattr(self,'_next_cloud_check',0):
-            self._next_cloud_check=time.monotonic()+2.5
-            check_cloud_notice(self.p)
-            if disconnect_notice(self.p):
-                raise Disconnected('检测到云端连接已断开')
         import base64
         encoded=None
         if self.renderer=='video':
@@ -711,7 +884,8 @@ def okww_page(pw,root):
     return pages[0]
 
 
-def run(root,limit,scan,goal,calibrate,audit=False,reconnect=False,okww=False,stop_event=None,*,keep_world=True):
+def run(root,limit,scan,goal,calibrate,audit=False,reconnect=False,okww=False,stop_event=None,*,
+        keep_world=True,browser_installer=None):
     """Only explicit live launches may install a browser or open the game."""
     event=stop_event or threading.Event()
     result=None
@@ -721,7 +895,8 @@ def run(root,limit,scan,goal,calibrate,audit=False,reconnect=False,okww=False,st
             for name in ('PLAYWRIGHT_NODEJS_PATH','PLAYWRIGHT_HOST_PLATFORM_OVERRIDE','NODE_OPTIONS'):
                 os.environ.pop(name,None)
         prepare_driver(event)
-        result=_run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,keep_world=keep_world)
+        result=_run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,
+                            keep_world=keep_world,browser_installer=browser_installer)
         return result
     finally:
         if result!=0 and stop_event is not None and event.is_set() and (goal!='table' or result is None):
@@ -737,7 +912,6 @@ _RETRYABLE=_UNRESPONSIVE | {
     '开局前配装发生变化','开局前命运等级变化，未启动挑战','开局前对手变化，未启动挑战',
     '选择对手期间命运等级变化，未前往','未同时确认装备调整和开始挑战',
     '对手姓名不清楚或已切换','无法确认难度选中状态','开局前难度发生变化',
-    '仍有目标无法抵达或核对装备，已保留进度','同一目标多次失败，已保留进度',
     '目标详情与地图反复不符','对手地图分页或选中对象不稳定',
     '无法核对活动地图','看不清当前命运等级','命运等级与挑战赛进度矛盾',
     '未能从对手地图返回方块对决活动页','离开挑战详情后未能核实当前画面',
@@ -754,14 +928,15 @@ _RETRYABLE=_UNRESPONSIVE | {
 }
 
 
-def _hold_page(page,event):
+def _hold_page(page,event,reason):
     """Keep the existing window alive without input until the user rechecks or stops."""
     resume=threading.Event()
     event.guide=resume
-    print('  阶段   已松键并保留云游戏 · F9 重新核对 · F8 停止',flush=True)
+    print('  阶段   已松键并保留云游戏 · F9 重新核对 · F8 停止 · '+reason,flush=True)
     try:
         while not event.is_set() and not page.is_closed() and page.url.startswith(CLOUD):
             if resume.is_set():
+                print('  阶段   正在重新核对当前目标',flush=True)
                 return True
             # Pump Playwright events, including explicit window closure.
             page.wait_for_timeout(350)
@@ -854,7 +1029,8 @@ def _keep_browser(page,event,status,pipe):
         pass  # The browser may already have closed. Never reconnect after the receipt.
 
 
-def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,keep_world=True):
+def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
+                 keep_world=True,browser_installer=None):
     from playwright.sync_api import sync_playwright, Error as BrowserError, TimeoutError as BrowserTimeout
     # Project tasks first, only the base framework is provided by OK-WW.
     sys.path[:0] = [str(TASKS),str(root)]
@@ -871,13 +1047,15 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
 
     table=goal=='table'
     if table and (scan or audit):
-        raise Stopped('只打牌不能同时执行地图扫描或奖励核对')
+        raise Stopped(MODES[goal]+'不能同时执行地图扫描或奖励核对')
     progress=_Progress(limit,bool(DESKTOP_HOME) and not (table or scan or audit or calibrate or okww))
 
     class LiveTask(BlockDuelTask):
         receipt=False
 
         def next_frame(self):
+            if getattr(event,'manual',None) and event.manual.is_set():
+                self.duel_follow=''
             frame=super().next_frame()
             profile=getattr(self,'duel_profile','')
             if progress.automatic and profile:
@@ -905,7 +1083,20 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
             return entered
 
         def info_set(self,key,value):
-            if not table and key=='阶段' and value==GOALS[goal]+' · 已核实完成和领取':
+            if key=='路线估计':
+                if progress.pipe and self.info.get(key)!=value:
+                    print('@estimates '+json.dumps(value,ensure_ascii=False),flush=True)
+                    minutes=value[goal]['minutes']
+                    if minutes is not None:
+                        event.expected_minutes=minutes
+                        event.has_estimate=True
+                        free=getattr(event,'free_minutes',None)
+                        if (free is not None and not getattr(event,'pass_days',0)
+                                and free<minutes and getattr(event,'_time_state',None)!='low'):
+                            event._time_state='low'
+                            print(f'  提示   剩余免费时长 {free} 分钟 · 剩余预计约 {minutes} 分钟，时长可能不足',flush=True)
+                return super().info_set(key,value)
+            if goal in GOALS and key=='阶段' and value==GOALS[goal]+' · 已核实完成和领取':
                 self.receipt=True
             if progress.automatic:
                 if key=='进度':
@@ -922,7 +1113,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
                     progress.failures=0
                 if key=='阶段' and value.startswith('已暂停 · ') and value[6:] in _RETRYABLE:
                     return super().info_set(key,value)
-            if key in ('进度','首胜进度','战况','对手','追踪','大厅','带路','阶段','胜场','负场','特殊效果','当前决策','地图识别','开局','打法',
+            if key in ('进度','首胜进度','徽记进度','战况','对手','追踪','大厅','带路','阶段','胜场','负场','特殊效果','当前决策','地图识别','开局','打法','建议对手','当前桌',
                        '配装','推荐','策略来源','重试','剩余任务','路线','领奖','秘藏','诊断','对话','提示','复盘') and self.info.get(key)!=value:
                 print(f'  {key}   {value}',flush=True)
             super().info_set(key,value)
@@ -959,7 +1150,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
                 t.duel_hotkeys=hotkeys
                 t.config=LaunchSettings(t,root/Config.config_folder/'BlockDuelTask.json')
                 if table:
-                    t.config['运行模式']='只打牌'
+                    t.config['运行模式']=MODES[goal]
                 else:
                     t.config['目标路线']=GOALS[goal]
                 t.duel_calibrate=calibrate
@@ -967,7 +1158,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
                     t.duel_trace_root=DESKTOP_HOME/'replays'
                 if scan or audit:
                     t.config['运行模式']='只核对进度' if audit else '识别七页地图'
-                if t.config.get('运行模式')!='自动推进' or t.config.get('指定对手') not in ('自动',''):
+                if t.config.get('运行模式') !='自动推进' or t.config.get('指定对手') not in ('自动',''):
                     progress.automatic=False
                 t.config['最多对局']=limit-progress.used+int(progress.in_flight)
                 completed=t.run()
@@ -987,14 +1178,18 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
                 if not progress.automatic:
                     result=1
                     return
-                if reason not in _RETRYABLE:
+                # A fresh Journey otherwise erases local failure limits without
+                # ever spending a game. A verified result clears this counter.
+                if reason not in _RETRYABLE or progress.failures>=3:
                     host.interaction.release()
-                    if _hold_page(page,event):
+                    if _hold_page(page,event,reason):
+                        progress.failures=0
                         continue
                     result=1
                     return
                 check_cloud_notice(page)
-                if login_prompt(page) or page.locator('[aria-modal=true]:visible, [role=dialog]:visible').count():
+                if login_prompt(page) or (not queue_notice(page) and not disconnect_notice(page)
+                        and page.locator('[aria-modal=true]:visible, [role=dialog]:visible').count()):
                     raise Stopped('云游戏出现输入要求或其他提示，未自动重试')
                 reconnects=0
             except Disconnected as error:
@@ -1015,7 +1210,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
                 # lobby without a disconnect notice. Keep this tab and let
                 # resume_stream recheck the single free entry action. A
                 # closed window, F8 and a successful receipt never get here.
-                if (not has_stream(page) and not disconnect_notice(page)
+                if (not has_stream(page) and not queue_notice(page) and not disconnect_notice(page)
                         and page.locator('[aria-modal=true]:visible, [role=dialog]:visible').count()):
                     raise Stopped('云端出现其他确认框，未重新进入')
                 reconnects+=1
@@ -1040,7 +1235,8 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
             lock=nullcontext() if okww else exclusive_session(
                 r'Local\WuwaBlockDuel.Chrome','专用云游戏窗口仍在运行，请先自行关闭该窗口')
             with lock, sync_playwright() as pw, (
-                    nullcontext(okww_page(pw,root)) if okww else dedicated_page(pw,event,manual=table)) as page:
+                    nullcontext(okww_page(pw,root)) if okww else dedicated_page(
+                        pw,event,manual=table,browser_installer=browser_installer)) as page:
                 if table:
                     # A table session ends only by user request or a safety stop.
                     # No route retry, menu navigation or reward handling here.
@@ -1078,8 +1274,9 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
                                 raise
                             reason=str(problem) if isinstance(problem,Stopped) else type(problem).__name__
                             print(f'  提示   操作暂停 · {reason}',flush=True)
-                            if not _hold_page(page,event):
+                            if not _hold_page(page,event,reason):
                                 raise
+                            progress.failures=0
                 except (BrowserError,Stopped) as error:
                     if crashed.is_set():
                         raise Disconnected('专用 Chrome 渲染进程异常') from error
@@ -1102,7 +1299,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,kee
 def main(argv=None):
     parser = argparse.ArgumentParser(description='使用本项目的方块对决任务',allow_abbrev=False)
     parser.add_argument('working',type=Path,nargs='?',default=Path(sys.executable).parent.parent/'working')
-    parser.add_argument('--goal',choices=MODES,default='fast',help='fast 满奖，clear 全图首胜，all 全部任务，table 只打牌')
+    parser.add_argument('--goal',choices=MODES,default='fast',help='fast 满奖，clear 全图首胜，all 全部任务，table 仅接管对局（旧版接口）')
     parser.add_argument('--limit',type=int,default=96,help='本次对局预算，默认 96')
     read = parser.add_mutually_exclusive_group()
     read.add_argument('--scan',action='store_true',help='只识别七页对手地图')

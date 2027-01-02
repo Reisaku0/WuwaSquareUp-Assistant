@@ -129,6 +129,11 @@ def _row_data(words):
         if len(fractions) < len(ratios):
             continue
         complete = any(v.name in ('已完成', '已领取', '已达成') for v in row)
+        if kind == 'badge':
+            # A task can already be credited and still offer its points.
+            # Never use the batch control below the rows as evidence.
+            complete |= any(v.name in ('领取', '领取奖励') and v.confidence >= .82
+                            and .74 < v.x < .938 and v.y < .88 for v in row)
         pending = any(v.name in ('进行中', '未完成') for v in row)
         target = 1 if kind == 'badge' else num
         if (complete and pending) or (kind != 'wins' and (
@@ -413,7 +418,7 @@ def _tab_read(tab,facts):
     return all(('badge',n) in facts for n in _CORES.values())
 
 
-def _tasks(task, view, claim, *, rematch=None):
+def _tasks(task, view, claim, *, rematch=None, tabs=_TABS):
     from .records import trace
     clicked,conflict=set(),set()
     if claim and (batch:=_claim_button(view)) and batch.name in _BATCH:
@@ -422,7 +427,7 @@ def _tasks(task, view, claim, *, rematch=None):
     if claim:
         facts.pop('wins', None)
     fallback = _progress(view.words)
-    for tab in _TABS:
+    for tab in tabs:
         if rematch and tab=='命运收集':
             # Repeating the same cleared table cannot give a new first-clear drop.
             facts['dice',45]=rematch.dice
@@ -464,6 +469,27 @@ def _tasks(task, view, claim, *, rematch=None):
     for key in conflict:
         facts.pop(key, None)
     return view, _summary(facts), fallback
+
+
+def inspect_badges(task):
+    """Read the six challenge rows only. Never claim or normalize any points."""
+    from . import menu
+    view = _open(task, shot(task))
+    if view is None:
+        return None
+    view = _sidebar(task, view, 'tasks')
+    view, fields, _ = _tasks(task, view, False, tabs=('命运挑战',))
+    # Return to the event so a map scan or a same-table approach can follow.
+    for _ in range(2):
+        if view.page != 'tasks' or view.previous is None:
+            raise Paused('未能核实徽记任务页，已停止操作')
+        menu._back(task, view.frame)
+        frame = shot(task)
+        if _page(_words(task, frame)) != 'tasks':
+            menu.open_event(task)
+            return fields['badges']
+        view = _steady(task, ('tasks',), frame=frame)
+    raise Paused('未能退出徽记任务页，请回到大世界后按 F9 重新核对')
 
 
 def _track_marks(frame):

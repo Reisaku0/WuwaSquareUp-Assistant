@@ -16,6 +16,7 @@ const portraits={
 const badges={命运:1,深岩:2,灵药:3,共舞:4,聚响:5,热焰:6,不夜:7};
 let host,goal='fast',start,mode,rival='',health,distance,canGuide=false;
 let events=[],wins=0,defeats=0,badge=0,problem='',renderPending=false;
+let waiting='',suggestion;
 function clock(){if(start&&mode==='running')put('elapsed',elapsed(start))}
 // 战果列表：放得下几条就显示几条，不留半截字。
 function redraw(){
@@ -67,8 +68,6 @@ function opponent(name,level=''){
   node('plate').toggleAttribute('data-long',(name||'').length>8);
 }
 function progress(n){
-  node('progress').closest('.progress').hidden=node('bar').parentElement.hidden=goal==='table';
-  if(goal==='table')return;
   const total=goalSize(goal);
   put('progress',n==null?'核对中':n+' / '+total);
   put('unit',n==null?'':goalUnit(goal));
@@ -145,8 +144,8 @@ function record(row){
   if(count!==null)progress(count);
   if(tag==='对手'||tag==='配装')badge=badges[[...text.matchAll(/(..)徽记/g)].at(-1)?.[1]]||badge;
   if(tag==='带路'){
-    const manual=text.startsWith('手动')||text.startsWith('等待离桌');
-    canGuide=!text.startsWith('结束');
+    const manual=/^(手动|等待离桌|对手不同)/.test(text);
+    canGuide=manual||/^(可接管|建议接管)/.test(text);
     node('guide').setAttribute('aria-pressed',String(manual));
     put('guideLabel',manual?'恢复自动':'手动带路');
     if(!canGuide)node('guide').hidden=true;
@@ -163,8 +162,28 @@ function record(row){
     return;
   }
   if(tag==='当前决策')return decision(text);
-  const step=explain(row);
+  let step=explain(row);
   if(!step||step.early&&rival)return;
+  if(tag==='建议对手')suggestion=step;
+  if(tag==='带路'&&step.recommend&&suggestion?.who===step.who)step=suggestion;
+  waiting=step.recheck?'已暂停':step.recommend?'等你到桌':step.kind==='need'?'等你操作':
+    step.action==='正在排队'?'排队中':'';
+  if(tag==='提示'&&text.includes('方案位已满'))note(time,'方案位已满','请空出 1 个','warn');
+  if(tag==='提示'&&text.includes('时长可能不足'))note(time,'时长可能不足',text.split(' · ')[0],'warn');
+  if(tag==='当前桌'||tag==='建议对手'){
+    const [person,why]=text.split(' · ');
+    note(time,tag==='建议对手'?'推荐'+person:person,why);
+  }
+  if(step.recommend)put('level','');
+  if(step.recheck||step.recommend||step.action==='请选择排队队列')canGuide=Boolean(step.recheck);
+  if(step.recheck!==undefined){
+    canGuide=step.recheck;
+    put('guideLabel',canGuide?'重新核对':'手动带路');
+    node('guide').setAttribute('aria-pressed','false');
+    node('guide').removeAttribute('data-urge');
+    if(canGuide)note(time,'等待处理','按 F9 重新核对','warn');
+  }
+  if(tag==='徽记进度')note(time,'徽记任务',text.split(' · ')[0]);
   if(step.who!==undefined)opponent(step.who,step.level);
   if(step.kind==='travel')travel(step);
   else if(step.kind==='battle'){health=null;battle('准备投掷','throw')}
@@ -174,7 +193,7 @@ function record(row){
     image('emblem',badge?'badge'+badge:'stash');
     const title=step.name==='本局'?(step.won?'本局获胜':'本局落败'):(step.won?'击败':step.lost?'输给':'打完')+step.name;
     note(time,title,step.seconds,step.won?'win':'lose');
-  }else board(step.action,step.detail,{tone:step.kind==='need'?'need':''});
+  }else board(step.action,step.detail,{tone:step.kind==='need'?'need':'',view:step.recommend?'recommend':''});
   if(tag==='重试'&&/重连/.test(step.action))note(time,'云端断开，自动重连','','warn');
   if(tag==='领奖')note(time,text.includes('秘藏')?'领到秘藏奖励':'领到任务点数','','win');
 }
@@ -182,6 +201,7 @@ function receive(json){
   const event=JSON.parse(json);
   if(event.reset){
     start=event.started;goal=event.goal;mode='running';
+    waiting='';suggestion=null;
     events=[];problem='';wins=defeats=badge=0;canGuide=false;
     document.body.dataset.mode=mode;put('status',modes[mode]);
     renderRecord();opponent('');progress();redraw();clock();
@@ -193,15 +213,16 @@ function receive(json){
   clock();
   mode=event.mode;
   document.body.dataset.mode=mode;
-  put('status',modes[mode]);
+  put('status',mode==='running'&&waiting?waiting:modes[mode]);
+  document.body.toggleAttribute('data-waiting',mode==='running'&&Boolean(waiting));
   node('stopKey').hidden=mode!=='running';
   put('footerHint',mode==='running'?'停止任务':event.retained?'请自行关闭云游戏':'');
   if(mode!=='running')canGuide=false;
   if(mode==='stopping')board('正在停止','马上就好');
-  if(mode==='stopped')board('已停止',goal==='table'?'已交还操作':'下次开始会接着打');
+  if(mode==='stopped')board('已停止','下次开始会接着打');
   if(mode==='failed'){
     if(event.retained==='failed')board('已停止操作','请查看主窗口的运行记录',{tone:'bad'});
-    else board(...advise(problem,goal==='table'?'主窗口的「开始」':'主窗口的「继续」'),{tone:'bad'});
+    else board(...advise(problem,'主窗口的「继续」'),{tone:'bad'});
   }
   if(mode==='complete'){
     opponent('');progress(goalSize(goal));

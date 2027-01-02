@@ -2,11 +2,16 @@
 from pathlib import Path
 import json
 import hashlib
+import http.client
 import logging
 import os
+import queue
+import ssl
 import sys
+import tempfile
 import threading
 import time
+import zipfile
 
 APP=Path(__file__).resolve().parents[1]
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
@@ -14,21 +19,36 @@ ROOT=APP/'engine/working'
 sys.path[:0]=[str(APP/'duel'),str(ROOT)]
 import cloud
 
+CHROME_ZIP='159.0.8154.6/win64/chrome-win64.zip'
+CHROME_SOURCES=(
+    ('国内镜像','cdn.npmmirror.com','/binaries/chrome-for-testing/'+CHROME_ZIP),
+    ('Google 官方','storage.googleapis.com','/chrome-for-testing-public/'+CHROME_ZIP),
+)
+CHROME_SIZE=217364368
+CHROME_SHA256='3e2514fddb71f6727e2079369e03a6a4e105adcb28f05a6bfd875b782bddc431'
+
 
 def checked(name,value):
     print('@check '+json.dumps([name,value],ensure_ascii=False),flush=True)
 
 
-def browser_valid(exe):
+def check_stop(event):
+    if event is not None and event.is_set():
+        raise cloud.Stopped('检查已停止')
+
+
+def browser_valid(exe,event=None):
     # Check only the program. Cookies, preferences and other user data live
     # in a separate profile that is never touched by installation or repair.
     manifest=Path(__file__).with_name('chrome.sha256').read_text('utf8').splitlines()
-    if not manifest or not (exe.parent.parent/'INSTALLATION_COMPLETE').is_file():
+    if len(manifest)!=305 or not (exe.parent.parent/'INSTALLATION_COMPLETE').is_file():
         return False
+    root=exe.parent.resolve()
     for line in manifest:
+        check_stop(event)
         digest,name=line.split('  ',1)
         path=exe.parent/name
-        if not path.is_file() or not path.resolve().is_relative_to(exe.parent.resolve()):
+        if not path.is_file() or not path.resolve().is_relative_to(root):
             return False
         with path.open('rb') as data:
             if hashlib.file_digest(data,'sha256').hexdigest()!=digest:
@@ -36,23 +56,147 @@ def browser_valid(exe):
     return True
 
 
+class DownloadError(Exception):
+    pass
+
+
+def receive_chrome(host,path,offset,chunks,cancel):
+    # Only this thread touches the socket. It never owns any local files, so
+    # cancellation and failover also work during a blocked DNS or TLS call.
+    def send(value):
+        while not cancel.is_set():
+            try:
+                chunks.put(value,timeout=.25)
+                return True
+            except queue.Full:
+                pass
+        return False
+    conn=None
+    try:
+        conn=http.client.HTTPSConnection(host,timeout=20)
+        conn.request('GET',path,headers={'Range':f'bytes={offset}-'} if offset else {})
+        with conn.getresponse() as response:
+            if response.status==200:
+                offset=0  # A server may ignore Range and send the full archive.
+            elif response.status==206:
+                if response.getheader('Content-Range')!=f'bytes {offset}-{CHROME_SIZE-1}/{CHROME_SIZE}':
+                    raise DownloadError('续传位置不符')
+            else:
+                raise DownloadError(f'HTTP {response.status}')
+            remaining=CHROME_SIZE-offset
+            if response.getheader('Content-Length') not in (None,str(remaining)):
+                raise DownloadError('安装包大小不符')
+            if not send(offset):
+                return
+            while remaining and not cancel.is_set():
+                block=response.read1(min(256*1024,remaining))
+                if not block:
+                    raise DownloadError('下载中断')
+                if not send(block):
+                    return
+                remaining-=len(block)
+    except DownloadError as exc:
+        send(exc)
+    except TimeoutError:
+        send(DownloadError('网络超时'))
+    except ssl.SSLCertVerificationError:
+        send(DownloadError('证书校验失败'))
+    except ssl.SSLError:
+        send(DownloadError('安全连接失败'))
+    except (OSError,http.client.HTTPException):
+        send(DownloadError('网络连接中断'))
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def download_chrome(archive,event):
+    with archive.open('w+b') as output:
+        for label,host,path in CHROME_SOURCES*2:
+            check_stop(event)
+            print(f'  阶段   正在下载专用 Chrome · {label}',flush=True)
+            chunks=queue.Queue(maxsize=8)
+            cancel=threading.Event()
+            threading.Thread(target=receive_chrome,args=(host,path,output.tell(),chunks,cancel),daemon=True).start()
+            started=progress=time.monotonic()
+            last=output.tell()
+            percent=-1
+            try:
+                while output.tell()<CHROME_SIZE:
+                    check_stop(event)
+                    now=time.monotonic()
+                    if now-progress>30 or now-started>1200:
+                        raise DownloadError('网络超时')
+                    try:
+                        item=chunks.get(timeout=.25)
+                    except queue.Empty:
+                        continue
+                    if isinstance(item,DownloadError):
+                        raise item
+                    if isinstance(item,int):
+                        last=output.seek(item)
+                        output.truncate()
+                    else:
+                        output.write(item)
+                    if output.tell()-last>=256*1024:
+                        progress,last=now,output.tell()
+                    current=output.tell()*100//CHROME_SIZE
+                    if percent!=current:
+                        percent=current
+                        print(f'| {percent}% of Chrome',flush=True)
+                output.seek(0)
+                if hashlib.file_digest(output,'sha256').hexdigest()==CHROME_SHA256:
+                    return
+                output.seek(0)
+                output.truncate()
+                raise DownloadError('安装包校验失败')
+            except DownloadError as exc:
+                reason=str(exc)
+                print(f'  阶段   {label} · {reason}',flush=True)
+            finally:
+                cancel.set()
+    raise cloud.Stopped(f'专用 Chrome 下载未完成 · {reason}，请重试或使用浏览器修复包')
+
+
 def prepare_chrome(pw,event):
+    check_stop(event)
     exe=Path(pw.chromium.executable_path)
-    folder=exe.parent.parent
-    if folder.parent.resolve()!=cloud.BROWSERS.resolve() or folder.name!='chromium-1255':
+    folder=cloud.BROWSERS/'chromium-1255'
+    if exe!=folder/'chrome-win64/chrome.exe':
         raise cloud.Stopped('浏览器组件版本不匹配，请使用完整的程序包')
-    if not browser_valid(exe):
-        if folder.exists():
-            if folder.is_symlink() or folder.is_junction():
-                raise cloud.Stopped('专用浏览器目录指向其他位置，已取消修复')
-            print('  阶段   检测到专用 Chrome 文件损坏，正在重新安装',flush=True)
-            folder.rename(folder.with_name('incomplete-'+str(time.time_ns())))
-        cloud.chrome_binary(pw,event)
-        if not browser_valid(exe):
-            raise cloud.Stopped('专用 Chrome 文件校验失败，未运行，请重试')
-    if event.is_set():
-        raise cloud.Stopped('检查已停止')
-    return exe
+    if any(p.is_symlink() or p.is_junction() for p in (cloud.BROWSERS,folder,exe.parent)):
+        raise cloud.Stopped('专用浏览器目录指向其他位置，已取消修复')
+    try:
+        if browser_valid(exe,event):
+            return exe
+        cloud.BROWSERS.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cloud.BROWSERS,prefix='install-') as temp:
+            archive=Path(temp)/'chrome.zip'
+            staging=Path(temp)/folder.name
+            download_chrome(archive,event)
+            print('  阶段   正在解压并校验专用 Chrome',flush=True)
+            with zipfile.ZipFile(archive) as package:
+                for member in package.infolist():
+                    check_stop(event)
+                    package.extract(member,staging)
+            (staging/'INSTALLATION_COMPLETE').touch()
+            if not browser_valid(staging/exe.relative_to(folder),event):
+                raise cloud.Stopped('专用 Chrome 文件校验失败，未运行，请重试')
+            check_stop(event)
+            # Publish only the verified build. Keep a damaged install intact
+            # until then, and restore its name if the final move fails.
+            backup=None
+            if folder.exists():
+                backup=folder.rename(folder.with_name('incomplete-'+str(time.time_ns())))
+            try:
+                staging.rename(folder)
+            except OSError:
+                if backup is not None:
+                    backup.rename(folder)
+                raise
+        return exe
+    except (OSError,zipfile.BadZipFile) as exc:
+        raise cloud.Stopped('专用 Chrome 安装不完整，请检查磁盘空间和目录写入权限') from exc
 
 
 def diagnose(event):
@@ -109,7 +253,7 @@ def diagnose(event):
 
 def main():
     mode=sys.argv[1] if len(sys.argv)==2 else ''
-    if mode not in (*cloud.MODES,'check','diagnose'):
+    if mode not in (*cloud.GOALS,'check','diagnose'):
         return 2
     HOME.mkdir(parents=True,exist_ok=True)
     os.chdir(HOME)
@@ -124,6 +268,10 @@ def main():
         raise cloud.Stopped('浏览器组件不完整，请重新打开完整程序包')
     event=threading.Event()
     event.guide=None
+    event.manual=threading.Event()
+    if os.environ.get('DUEL_AUTO_WALK')=='0':
+        event.manual.set()
+    event.expected_minutes={'fast':300,'clear':330,'all':360}.get(mode,0)
     def watch():
         try:
             # Avoid holding Python's buffered stdin lock during shutdown.
@@ -135,9 +283,18 @@ def main():
                 pending+=chunk
                 while b'\n' in pending:
                     line,pending=pending.split(b'\n',1)
-                    if line.strip()!=b'guide':
+                    command=line.strip()
+                    if command==b'walk.manual':
+                        event.manual.set()
+                        request=event.guide
+                        if getattr(request,'navigation',False):
+                            request.set()
+                    elif command==b'walk.auto':
+                        event.manual.clear()
+                    elif command==b'guide':
+                        cloud.toggle_guide(event)
+                    else:
                         return
-                    cloud.toggle_guide(event)
                 if len(pending)>16:
                     return
         except OSError:
@@ -153,7 +310,8 @@ def main():
     if (not remaining.isascii() or not remaining.isdecimal() or len(remaining)>2
             or not 1<=int(remaining)<=96):
         raise cloud.Stopped('剩余对局预算无效，未打开云游戏')
-    return cloud.run(ROOT,int(remaining),False,mode,False,reconnect=True,stop_event=event)
+    return cloud.run(ROOT,int(remaining),False,mode,False,reconnect=True,stop_event=event,
+                     browser_installer=prepare_chrome)
 
 
 if __name__=='__main__':

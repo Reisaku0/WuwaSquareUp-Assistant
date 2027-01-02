@@ -64,6 +64,9 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             return f'最多对局应为 1 到 {routes.WIN_LIMIT} 之间的整数'
 
     def run(self):
+        self.duel_owned = {}
+        self.duel_slots_full = self._duel_slots_checked = False
+        self.duel_badge_reuse_only = False
         self.duel_match = None
         self.duel_follow = ''
         self._vehicle_slot = 3
@@ -100,6 +103,7 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
             return False
         finally:
             self._track_profile=False
+            self.duel_owned.clear()
             self._advisor.close()
         return True
 
