@@ -34,7 +34,7 @@ def stage():
     copy(PROJECT/'cloud.py',APP/'duel/cloud.py')
     for path in tree(BUILD/'policy-stage/policy'):
         copy(path,APP/'duel/ok_tasks/wwduel/numeric/policy'/path.name)
-    for name in ['worker.py','app.py','icon.ico','chrome.sha256']:
+    for name in ['worker.py','app.py','icon.ico','chrome.sha256','chrome-retired.sha256']:
         if (HERE/name).is_file():
             copy(HERE/name,APP/'desktop'/name)
     for name in ['ui','notices']:
@@ -46,13 +46,15 @@ def stage():
 
 
 def sources():
-    # The executable ships its own project sources, including the build
+    # The package ships its own project sources, including the build
     # recipes. The runtime's OK-WW and ok-script code is already plain .py.
     paths=[PROJECT/name for name in SOURCES]
     for folder in ('ok_tasks','simulator','desktop','doc'):
         paths.extend(tree(PROJECT/folder))
     with zipfile.ZipFile(BUILD/'source.zip','w',zipfile.ZIP_DEFLATED,compresslevel=4) as archive:
         for path in paths:
+            if path.parent==PROJECT/'simulator' and path.name.endswith('.bin.gz'):
+                continue  # Optional offline simulation tables remain in the repository.
             archive.write(path,'WuwaBlockDuel/'+path.relative_to(PROJECT).as_posix())
 
 

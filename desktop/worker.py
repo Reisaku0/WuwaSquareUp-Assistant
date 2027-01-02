@@ -10,6 +10,7 @@ import os
 import queue
 import shutil
 import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -29,7 +30,9 @@ CHROME_SOURCES=(
 )
 CHROME_SIZE=217364368
 CHROME_UNPACKED=473873781
+CHROME_MIGRATED=403401068
 CHROME_SHA256='3e2514fddb71f6727e2079369e03a6a4e105adcb28f05a6bfd875b782bddc431'
+COMPACT_MARKER='LZX_CHECKED_'+CHROME_SHA256[:16]
 CHROME_DIR='chromium-1255'
 CHROME_EXE=Path(CHROME_DIR)/'chrome-win64/chrome.exe'
 # Earlier releases used Playwright's full installer. These tools aren't part
@@ -62,10 +65,12 @@ def _plain(path):
     return not path.is_symlink() and not path.is_junction() and path.resolve()==path
 
 
-def _manifest():
-    lines=Path(__file__).with_name('chrome.sha256').read_text('utf8').splitlines()
+def _manifest(*,retired=False):
+    # The second list is only for retiring verified files from older installs.
+    name='chrome-retired.sha256' if retired else 'chrome.sha256'
+    lines=Path(__file__).with_name(name).read_text('utf8').splitlines()
     files={Path(name):digest for digest,name in (line.split('  ',1) for line in lines)}
-    if len(files)!=305 or any(p.anchor or '..' in p.parts for p in files):
+    if len(files)!=(271 if retired else 34) or any(p.anchor or '..' in p.parts for p in files):
         raise cloud.Stopped('专用浏览器校验清单不完整，请使用完整的程序包')
     return files
 
@@ -127,7 +132,7 @@ def _retire_browser(exe):
     root=exe.parents[2]
     if _in_use(exe) or not _plain(root):
         return
-    files=_manifest()
+    files=_manifest()|_manifest(retired=True)
     if not _matches(exe,files.pop(Path('chrome.exe'))):
         return
     exe.unlink()
@@ -156,13 +161,71 @@ def _retire_browser(exe):
     for folder in sorted(dirs,key=lambda p:len(p.parts),reverse=True):
         if not _plain(folder):
             continue
-        if folder.name in (CHROME_DIR,'winldd-1007','ffmpeg-1013'):
-            for name in ('INSTALLATION_COMPLETE','DEPENDENCIES_VALIDATED'):
+        if folder==exe.parent.parent or folder.name in ('winldd-1007','ffmpeg-1013'):
+            for name in ('INSTALLATION_COMPLETE','DEPENDENCIES_VALIDATED',COMPACT_MARKER):
                 marker=folder/name
                 if marker.is_file() and _plain(marker) and marker.stat().st_size==0:
                     marker.unlink()
         with suppress(OSError):
             folder.rmdir()
+
+
+def _storage(message):
+    print('@storage '+message,flush=True)
+
+
+def _ntfs(folder):
+    import win32api,win32file
+    return win32api.GetVolumeInformation(win32file.GetVolumePathName(str(folder)))[-1]=='NTFS'
+
+
+def _slim_browser(exe,event):
+    """Called under the install lock, only after validating all retained files."""
+    import win32api
+    folder=exe.parent
+    marker=folder.parent/COMPACT_MARKER
+    try:
+        if marker.exists() or _in_use(exe):
+            return
+        for name,digest in _manifest(retired=True).items():
+            check_stop(event)
+            path=folder/name
+            if _matches(path,digest):
+                path.unlink()
+        hyphen=folder/'hyphen-data'
+        if _plain(hyphen):
+            with suppress(OSError):
+                hyphen.rmdir()
+    except (OSError,win32api.error):
+        _storage('精简浏览器时文件暂时不可用，下次启动再试')
+        return
+    try:
+        if _ntfs(folder):
+            # Pass the exact verified paths, never a wildcard or a recursive
+            # switch that could cover user additions or redirected folders.
+            names=list(_manifest())
+            if any(not _plain(folder/n) or (folder/n).stat().st_nlink!=1 for n in names):
+                _storage('浏览器文件有链接，已跳过磁盘压缩')
+                return
+            print('  阶段   正在安装专用 Chrome',flush=True)
+            tool=Path(win32api.GetSystemDirectory())/'compact.exe'
+            started=time.monotonic()
+            result=subprocess.run([tool,'/c','/a','/i','/q','/exe:lzx',*names],cwd=folder,
+                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,timeout=180)
+            if result.returncode:
+                _storage('浏览器磁盘压缩未完成，沿用原文件')
+            else:
+                _storage(f'浏览器磁盘压缩完成，用时 {time.monotonic()-started:.1f} 秒')
+        else:
+            _storage('当前磁盘不支持 NTFS 压缩，浏览器照常启动')
+    except (OSError,win32api.error,subprocess.SubprocessError):
+        _storage('未能精简浏览器磁盘占用，沿用已验证的文件')
+    # Mark even an unsupported volume or a failed compact command so the
+    # optional optimization cannot delay every startup on the same computer.
+    with suppress(OSError),marker.open('xb'):
+        pass
+    check_stop(event)
 
 
 class DownloadError(Exception):
@@ -368,6 +431,7 @@ def _install_chrome(exe,event,settings):
         if not _plain(exe.parent):
             raise cloud.Stopped('专用浏览器目录指向其他位置，已取消修复')
         if _chrome_io(event,browser_valid,exe,event):
+            _slim_browser(exe,event)
             return exe,None
         previous=_previous_browser(settings,event)
         if previous and _in_use(previous):
@@ -380,7 +444,7 @@ def _install_chrome(exe,event,settings):
             staging=Path(temp)/folder.name
             if previous:
                 stage='迁移文件'
-                _space_needed(CHROME_UNPACKED)
+                _space_needed(CHROME_MIGRATED)
                 print('  阶段   正在迁移已校验的专用 Chrome，无需重新下载',flush=True)
                 for name in _manifest():
                     check_stop(event)
@@ -395,10 +459,12 @@ def _install_chrome(exe,event,settings):
                         check_stop(event)
                         _chrome_io(event,package.extract,member,staging)
             stage='校验文件'
-            print('  阶段   正在校验 305 个浏览器文件',flush=True)
+            print('  阶段   正在检查浏览器文件',flush=True)
             _chrome_io(event,(staging/'INSTALLATION_COMPLETE').touch)
-            if not _chrome_io(event,browser_valid,staging/exe.relative_to(folder),event):
+            staged_exe=staging/exe.relative_to(folder)
+            if not _chrome_io(event,browser_valid,staged_exe,event):
                 raise cloud.Stopped('专用 Chrome 文件校验失败 · 请检查安全软件记录后重新修复')
+            _slim_browser(staged_exe,event)
             check_stop(event)
             print('  阶段   正在安装已校验的浏览器文件',flush=True)
             # Publish only the verified build. Keep a damaged install intact
@@ -418,8 +484,15 @@ def _install_chrome(exe,event,settings):
                     except OSError as exc:
                         raise cloud.Stopped(_install_error('还原旧版',exc)) from exc
                 raise
-        if previous and not _chrome_io(event,browser_valid,exe,event):
+        if (previous or backup) and not _chrome_io(event,browser_valid,exe,event):
             raise cloud.Stopped('迁移后校验失败，原浏览器已保留，请查看安全软件记录后重试')
+        if backup:
+            # Only this repair's backup, and only a recognized Chrome build.
+            # An unrelated file, even one with a known name, must survive.
+            marker=backup/'INSTALLATION_COMPLETE'
+            with suppress(OSError):
+                if _plain(marker) and marker.is_file() and marker.stat().st_size==0:
+                    _retire_browser(backup/exe.relative_to(folder))
         return exe,previous
     except zipfile.BadZipFile as exc:
         raise cloud.Stopped('专用 Chrome 解压失败 · 安装包读取异常，请重新检查') from exc

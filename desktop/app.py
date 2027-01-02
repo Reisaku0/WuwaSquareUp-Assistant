@@ -29,7 +29,7 @@ PANEL=HERE/'ui/panel.html'
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 LOGDIR=HOME/'logs'
 APP_NAME='掷个大的！'
-VERSION='v1.2.7'
+VERSION='v1.2.8'
 GOALS={'fast':'拿满奖励','all':'全部收集','caps':'收瓶盖'}
 FINISHED={'fast':'奖励都领完了','all':'全部打完了','caps':'瓶盖收完了'}
 RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
@@ -42,6 +42,22 @@ REDIRECT={'author':'https://space.bilibili.com/180610935','okww':'https://github
           'cube':'https://github.com/Ryshcyn/ok-cube-duel','setup':'https://github.com/ok-oldking/ok-wuthering-waves/pull/1977'}
 LINKS={'license':HERE/'notices/THIRD_PARTY_NOTICES.txt','source':ROOT/'source.zip'}
 LOCAL_PY=ROOT/'engine/python/python.exe'
+
+
+def notify_launcher(name):
+    """A second instance or failed GUI startup must never consume the installer."""
+    if not re.fullmatch(r'Local\\WuwaBlockDuel\.Ready\.[0-9a-fA-F]{32}',name):
+        return
+    kernel=ctypes.WinDLL('kernel32')
+    kernel.OpenEventW.argtypes=[ctypes.c_ulong,ctypes.c_int,ctypes.c_wchar_p]
+    kernel.OpenEventW.restype=ctypes.c_void_p
+    kernel.SetEvent.argtypes=kernel.CloseHandle.argtypes=[ctypes.c_void_p]
+    event=kernel.OpenEventW(0x0002,False,name)
+    if event:
+        try:
+            kernel.SetEvent(event)
+        finally:
+            kernel.CloseHandle(event)
 
 
 def scrub(text):
@@ -219,6 +235,7 @@ class Engine(QObject):
         self.pending=[]
         self.panel=None
         self.file=LOGDIR/(datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.log')
+        self.ready_event=os.environ.pop('WUWA_DUEL_READY','')
         self.settings=QSettings(str(HOME/'desktop.ini'),QSettings.IniFormat)
         self.launcher=Path(os.environ.get('WUWA_DUEL_LAUNCHER',''))
         if self.launcher.is_absolute() and self.launcher.is_file():
@@ -244,6 +261,9 @@ class Engine(QObject):
         self.current=''
         self.closed=False
         self.bound=False
+        storage=os.environ.pop('WUWA_DUEL_COMPACT','')
+        if storage:
+            self.note('安装',storage)
         self.verified=False
         self.stopping=False
         self.issue=''
@@ -353,6 +373,9 @@ class Engine(QObject):
             self.send(state=self.state,version=VERSION,logs=list(self.history),maximized=self.win.isMaximized())
             if not self.current:
                 self.launch('check')
+            if self.ready_event and self.win.isVisible() and self.proc and self.proc.poll() is None:
+                notify_launcher(self.ready_event)
+                self.ready_event=''
         elif action.startswith('window.'):
             self.win.window_action(action[7:])
         elif action=='uninstall':
@@ -499,6 +522,9 @@ class Engine(QObject):
         if line=='@reused':
             self.reusing=False
             self.note('阶段','沿用已打开的云游戏')
+            return
+        if line.startswith('@storage '):
+            self.note('安装',line[9:])
             return
         if line in ('@walk auto','@walk manual'):
             if self.current in GOALS and not self.stopping:

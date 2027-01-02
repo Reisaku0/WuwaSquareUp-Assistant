@@ -6,8 +6,7 @@ set "WBD_UNINSTALL=%~f0"
 set "WBD_PARENT="
 if /i "%~1"=="--confirmed" set "WBD_PARENT=%~2"
 if not defined WBD_PARENT (
-    echo 所有版本、专用浏览器、云鸣潮的登录信息和设置都会删掉。游戏进度不受影响。
-    "%SystemRoot%\System32\choice.exe" /C YN /N /M "确定卸载吗？输入 Y 卸载，输入 N 取消。"
+    "%SystemRoot%\System32\choice.exe" /C YN /N /M "所有版本、专用浏览器、云鸣潮的登录信息和设置都会删掉。游戏进度不受影响。确定卸载吗？输入 Y 卸载，输入 N 取消。"
     if errorlevel 2 exit /b 0
     if not errorlevel 1 exit /b 1
 )
@@ -91,17 +90,21 @@ rem Windows PowerShell reads the plain script below. No extracted script or poli
             $list -match '(?m)^[a-f0-9]{64}  engine/python/pythonw\.exe\r?$'
     }
 
-    function Test-Download([string]$file) {
-        if ([IO.Path]::GetFileName($file) -notmatch '^pending-[a-f0-9]{16}\.zip$' -or -not (Test-LocalPath $file)) {return $false}
+    function Get-FileDigest([string]$file) {
         $digest = [Security.Cryptography.SHA256]::Create()
         try {
             $stream = [IO.File]::OpenRead($file)
-            $hex = [BitConverter]::ToString($digest.ComputeHash($stream)).Replace('-','')
-            return [IO.Path]::GetFileName($file) -eq ('pending-' + $hex.Substring(0,16) + '.zip')
+            return [BitConverter]::ToString($digest.ComputeHash($stream)).Replace('-','')
         } finally {
             if ($stream) {$stream.Dispose()}
             $digest.Dispose()
         }
+    }
+
+    function Test-Download([string]$file) {
+        if ([IO.Path]::GetFileName($file) -notmatch '^pending-[a-f0-9]{16}\.zip$' -or -not (Test-LocalPath $file)) {return $false}
+        $hex = Get-FileDigest $file
+        return [IO.Path]::GetFileName($file) -eq ('pending-' + $hex.Substring(0,16) + '.zip')
     }
 
     function Test-Browser([string]$build) {
@@ -216,6 +219,17 @@ rem Windows PowerShell reads the plain script below. No extracted script or poli
         }
 
         Write-Host '正在卸载，请稍等。'
+        # An interrupted install may still have its sidecar. A matching name
+        # alone isn't enough, especially when the launcher is in Downloads.
+        foreach ($exe in $launchers) {
+            $where = [IO.Path]::GetDirectoryName($exe)
+            $package = [IO.Path]::Combine($where,'程序包.dat')
+            if (-not (Test-LocalPath $package) -or -not [IO.File]::Exists($package)) {continue}
+            $tag = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).Comments
+            if ($tag -cmatch '\AWuwaBlockDuel SHA256:([0-9a-f]{64})\z' -and (Get-FileDigest $package) -eq $Matches[1]) {
+                Remove-Item -LiteralPath $package -Force
+            }
+        }
         foreach ($folder in @($data) + @($targets.Keys)) {
             if ($targets.ContainsKey($folder)) {
                 $where = $folder

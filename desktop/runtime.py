@@ -69,8 +69,18 @@ def fetch(package, digest):
     return path
 
 
+def unused_component(path):
+    """Shared by clean builds and packaging from an older verified staging tree."""
+    return path.as_posix() in {
+        'PySide6/opengl32sw.dll', 'PySide6/resources/qtwebengine_devtools_resources.pak',
+        'PySide6/QtOpenGL.pyd', 'PySide6/QtOpenGLWidgets.pyd',
+    } or path.match('PIL/_avif*.pyd')
+
+
 def qt_file(path):
     key = path.as_posix()
+    if unused_component(path):
+        return False
     if path.parts[0].endswith('.dist-info'):
         return True
     if key.startswith('shiboken6/'):
@@ -92,7 +102,7 @@ def qt_file(path):
     if path.name.startswith('Qt') and path.suffix == '.pyd':
         return path.stem[2:] in MODULES
     return (path.suffix in ('.py', '.json') or path.name.startswith(('msvcp', 'concrt', 'pyside6'))
-            and path.suffix == '.dll' or path.name in ('QtWebEngineProcess.exe', 'opengl32sw.dll'))
+            and path.suffix == '.dll' or path.name == 'QtWebEngineProcess.exe')
 
 
 def framework_files(root):
@@ -108,7 +118,7 @@ def framework_files(root):
 
 
 def included(path):
-    if ('..' in path.parts or path.is_absolute() or ':' in str(path)
+    if (unused_component(path) or '..' in path.parts or path.is_absolute() or ':' in str(path)
             or any(t.lower() in ('__pycache__', 'test', 'tests', 'demos', 'demo', 'samples',
                                  'examples', 'doc', 'docs', 'include') for t in path.parts)
             or path.suffix in ('.pyc', '.pyo', '.pyi', '.h', '.hpp', '.lib', '.pdb', '.chm')):

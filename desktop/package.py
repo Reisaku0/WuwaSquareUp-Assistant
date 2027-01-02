@@ -8,6 +8,7 @@ import subprocess
 import sys
 import zipfile
 from stage import HERE, PROJECT, BUILD, APP, tree, stage, sources
+from runtime import unused_component
 
 
 def invoke(*cmd):
@@ -16,9 +17,12 @@ def invoke(*cmd):
 
 def package():
     # No logs, per-user browser files, test inputs, or timestamps from a live run.
-    entries=sorted(tree(APP))
+    site=APP/'engine/python/Lib/site-packages'
+    entries=sorted(p for p in tree(APP) if not (p.is_relative_to(site) and unused_component(p.relative_to(site))))
     required={'engine/python/pythonw.exe','engine/working/config.py','desktop/worker.py',
-              'desktop/app.py','desktop/icon.ico','desktop/chrome.sha256','engine/versions.json',
+              'desktop/app.py','desktop/icon.ico','desktop/chrome.sha256','desktop/chrome-retired.sha256',
+              'engine/versions.json',*(f'engine/python/Lib/site-packages/PySide6/Qt6{x}.dll'
+                                       for x in ('OpenGL','OpenGLWidgets','WebEngineCore')),
               'duel/ok_tasks/wwduel/endgame.py','duel/ok_tasks/wwduel/estimates.py',
               'desktop/notices/THIRD_PARTY_NOTICES.txt','duel/ok_tasks/wwduel/numeric/policy/DuelPolicy.exe',
               *(p.relative_to(PROJECT).as_posix() for p in (HERE/'ui').rglob('*') if p.is_file())}
