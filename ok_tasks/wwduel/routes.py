@@ -116,7 +116,8 @@ def cover(done, target):
 
 
 def inventory(done, loot):
-    bag = Counter({'苍白方块':6, '翠蓝方块':1, '深黄方块':1, '机兵模型':1, '命运徽记':1})
+    # The opening card holds one turquoise and five pale dice. Deep yellow is a first-clear drop.
+    bag = Counter({'苍白方块':6, '翠蓝方块':1, '机兵模型':1, '命运徽记':1})
     for key in done:
         bag.update(loot[key])
     return bag

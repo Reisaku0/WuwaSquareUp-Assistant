@@ -16,7 +16,7 @@ def covered(wins):
 
 @lru_cache(None)
 def inventory(wins):
-    counts=Counter([1]*6+[33,35]);curios={1};cores={1}
+    counts=Counter([1]*6+[33]);curios={1};cores={1}
     for i in sorted(covered(wins)):
         r=MATCHES[i]['rewards']
         for k,v in DICE.items():counts[k]+=r.count(v)

@@ -52,8 +52,8 @@ def show(command,samples=0,seed=None):
     print('离线对照路线从 1 级、0 场已计胜利开始。已计入的胜场可省去补胜。')
     for goal,name in goals.items():
         rows=tempo.route(data,name)
-        badges,spend=tempo.check_route(rows,initial_dice=8)
-        score,stars,dice,count,_=tempo.rewards(rows,spend,initial_dice=8)
+        badges,spend=tempo.check_route(rows,initial_dice=7)
+        score,stars,dice,count,_=tempo.rewards(rows,spend,initial_dice=7)
         if samples:
             with Machine() as machine:
                 for row in rows:

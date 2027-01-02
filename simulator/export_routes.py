@@ -15,7 +15,7 @@ def export():
     presets = {}
     for name in SCENARIOS:
         rows = tempo.route(data, name)
-        badges, shop = tempo.check_route(rows,initial_dice=8)
+        badges, shop = tempo.check_route(rows,initial_dice=7)
         if any(len(r['kit'][2])!=RANKS[r['k']-1]['slots'] for r in rows):
             raise ValueError(f'unfilled gear in {name}')
         if shop or len(set(tempo.kit(r) for r in rows if tempo.kit(r)[0] != 1)) > BUILD_LIMIT:

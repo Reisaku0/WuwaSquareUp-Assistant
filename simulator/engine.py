@@ -22,8 +22,8 @@ rules = RulesRepository()
 DICE = {d.id % 1000: d.name for d in rules.dice.values()}
 ITEMS = {d.id % 1000: d.name for d in rules.badges.values()}
 CORES = {i: rules.core_badges[80894000+i].name for i in range(1,8)}
-BASE = (1,(1,1,1,1,33,35),(1,))
-SECOND = (2,(1,1,9,33,35,38),(1,))
+BASE = (1,(1,1,1,1,1,33),(1,))
+SECOND = (2,(1,1,1,9,33,38),(1,))
 POLICIES = ('保守','均衡','激进','速结','追分','保留连击组合','稳健连击','抢先破段','保命反打','冲刺连击')
 def build_names(build, lvl):
     c,d,b = build
