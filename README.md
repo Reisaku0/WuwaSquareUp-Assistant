@@ -10,7 +10,7 @@ Windows 10 / 11（64 位），免费，仅供个人学习交流。<br>
 
 [**⬇ 下载最新版**](../../releases/latest) · [问题反馈](../../issues) · [开发说明](doc/开发说明.md)
 
-网盘备用下载（v1.2.13，打开「1.2.2 → 1.2.13（新版）」）<br>
+网盘备用下载（v1.2.13，打开「1.2.2 → 1.2.13（新版）」，夸克和迅雷稍后补上，先用百度）<br>
 [夸克网盘](https://pan.quark.cn/s/3c576657de2d) · [百度网盘](https://pan.baidu.com/s/1cckIAcwRv_5TH_RenzsrAw?pwd=knab) · [迅雷云盘](https://pan.xunlei.com/s/VPAGuAsHg8n3B45vhjXcceukA1?pwd=y87s)
 
 </div>
