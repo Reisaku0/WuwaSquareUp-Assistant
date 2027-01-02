@@ -1,6 +1,6 @@
 @import './theme.css';
 
-:root { --side: clamp(24px, 4vw, 44px); --gap: clamp(10px, 3.3vh, 32px) }
+:root { --side: clamp(24px, 4vw, 44px); --gap: clamp(10px, 3.3vh, 32px); --block: clamp(10px, 2.2vh, 20px) }
 .sprites { position: absolute; width: 0; height: 0 }
 body {
   height: 100vh;
@@ -61,9 +61,8 @@ main { display: grid; min-height: 0 }
 section { min-height: 0; display: flex; flex-direction: column; padding-block: var(--gap) clamp(6px, 1.4vh, 14px) }
 #home .intro p { margin-top: var(--title-below) }
 .intro h1 { white-space: nowrap }
-.intro b { color: var(--ink) }
 
-#options { display: flex; align-items: center; gap: 16px; flex: none; margin-block: clamp(8px, 1.6vh, 14px) }
+#options { display: flex; align-items: center; gap: 16px; flex: none; margin-block: var(--block) }
 #options button { min-height: 36px }
 #options button span { display: flex; align-items: center; width: 42px; height: 24px; padding: 3px; border-radius: 20px; background: var(--line); outline: 1px solid var(--dim) }
 #options button span::before { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--bone); transition: transform .15s }
@@ -72,14 +71,14 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 #options button:disabled { opacity: .5 }
 #walkHelp { flex: 1; margin: 0; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere }
 #walk[aria-checked=false] ~ #walkHelp { color: var(--gold) }
-#free { margin-left: auto; white-space: nowrap }
+#free { white-space: nowrap }
 #free.short { color: var(--wine-high) }
 
 /* 路线：名字写在难度条上，选中是红条，和游戏里选难度一样。卡片里的字全部居中。 */
 #routes {
   flex: 0 1 470px;
   min-height: 0;
-  margin-top: clamp(10px, 2.6vh, 24px);
+  margin-top: var(--block);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(14px, 2vw, 22px);
@@ -119,8 +118,6 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 }
 .chosen .routeTitle { background-image: url('./game/tab-on.webp') }
 .gets { display: flex; align-items: center; justify-content: center; gap: 8px; margin-block: clamp(8px, 1.6vh, 16px) 4px }
-.gets span { white-space: normal; text-wrap: balance }
-#home:not(.live) .gets { min-height: 2lh }
 .gets img { width: 28px; height: 28px; object-fit: contain }
 .estimate { color: var(--dim) }
 .chosen { border-color: var(--gold) }
@@ -194,8 +191,8 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .live #options { grid-area: 1 / 1 / 2 / -1; margin: 0 }
 .live .intro, .live .route:not(.chosen), .live .tag { display: none }
 .live #routes { grid-template-columns: 1fr; margin: 0 }
-.live .gets img { display: none }
-.live .estimate { color: var(--gold) }
+.live .gets { display: none }
+.live .estimate { margin-top: clamp(8px, 1.6vh, 16px) }
 .live #control { grid-template-columns: 1fr; grid-template-rows: 1fr auto auto; padding: clamp(18px, 4vh, 36px) clamp(22px, 3.4vw, 40px) }
 .live .stage { align-self: center }
 .live #phase { font-size: var(--text-hero) }
@@ -206,21 +203,11 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .live #resume:not([hidden]), .live #resume:not([hidden]) + #run { min-width: 0; padding-inline: 12px; flex: 1; height: 48px }
 .live #resume:not([hidden]) ~ [data-act="panel"] { padding-inline: 12px }
 
-/* 遇到问题：上面查程序，下面看记录。 */
-#help { gap: clamp(10px, 2vh, 18px) }
-.repair p { max-width: 34em }
-.checks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px clamp(20px, 3vw, 36px); margin-top: clamp(10px, 1.8vh, 18px); padding-top: clamp(8px, 1.5vh, 14px); border-top: 1px solid var(--line) }
-.checks > div { display: flex; align-items: center; gap: 8px }
-.checks span { display: grid; place-items: center; width: 20px; height: 20px; color: var(--dim) }
-.checks span:empty::before { content: ''; width: 7px; height: 7px; background: var(--brass); transform: rotate(45deg) }
-.checks .ok { color: var(--jade-high) }
-.checks .bad { color: var(--wine-high) }
-.logView { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 7px }
-.tools { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px; border-bottom: 1px solid var(--line) }
-.tools button { height: 32px; padding-inline: 16px; font-weight: var(--regular); color: var(--dim); border: 1px solid var(--line); border-radius: 999px }
-.tools button:not([aria-pressed=true]):hover { color: var(--ink) }
-.tools [aria-pressed=true] { font-weight: var(--medium); color: var(--sepia); background: var(--bone) }
-#entries { flex: 1; min-height: 0; overflow: auto; user-select: text; padding: 4px 18px; scrollbar-color: var(--brass) transparent }
+/* 遇到问题：先查程序，运行记录要看才展开。 */
+#help { align-items: flex-start; gap: var(--block) }
+.repair { align-self: stretch }
+.repair p { text-wrap: balance }
+#entries { align-self: stretch; flex: 1; min-height: 0; overflow: auto; user-select: text; padding: 10px 24px; scrollbar-color: var(--brass) transparent }
 #entries:focus-visible { outline-offset: -2px }
 .row { display: grid; grid-template-columns: 72px 76px minmax(0, 1fr); gap: 12px; padding-block: 7px; border-bottom: 1px solid #33291f }
 .row:last-child { border: 0 }
@@ -283,5 +270,4 @@ dialog .secondary { color: var(--ink) }
   .live #control { padding-block: 16px }
   #home:not(.live) .face { padding-bottom: 8px }
   #home:not(.live) .routeTitle { line-height: 44px }
-  #home:not(.live):has(.tally:not([hidden])) .gets { min-height: 1lh; margin-block: 4px 0 }
 }

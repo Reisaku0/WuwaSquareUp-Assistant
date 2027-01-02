@@ -101,7 +101,7 @@ def _project(goal, view, stash):
 def _missing(goal, view, stash, path):
     quick=goal==routes.FAST
     n=len((routes.FIRSTS if quick else routes.MAP_KEYS)-view.done)
-    fields=[f'{n} 位对手' if quick else f'{n} 档难度'] if n else []
+    fields=[f'{n} 位对手' if quick else f'{n} 个难度'] if n else []
     if quick:
         medals=sum(bool(step.emblem) for step in (path or ()))
     elif stash and stash.badges is not None:
@@ -114,8 +114,8 @@ def _missing(goal, view, stash, path):
         if goal==routes.ALL and stash and stash.wins_exact and stash.wins is not None and stash.wins<60:
             fields.append(f'{60-stash.wins} 胜')
         elif stash and stash.level is not None and stash.level<30:
-            fields.append(f'秘藏 {30-stash.level} 级')
-    return '还差'+'、'.join(fields) if fields else '还要看任务和奖励'
+            fields.append(f'{30-stash.level} 级')
+    return '还差 '+fields[0] if fields else '只差任务奖励'
 
 
 def _range(missing,lo,hi):
@@ -136,7 +136,7 @@ def _line(goal,view,stash,auto_walk):
     path=_project(goal,view,stash)
     missing=_missing(goal,view,stash,path)
     if path is None or (not path and goal==routes.ALL and (not stash or stash.all_tasks is not True)):
-        return dict(missing=missing,time='看完任务再估算',minutes=None)
+        return dict(missing=missing,time='',minutes=None)
     if not path:
         return _range('还要领取奖励',1,2)
     low,high=_budget(path)

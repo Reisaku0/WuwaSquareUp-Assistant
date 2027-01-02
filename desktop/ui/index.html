@@ -12,7 +12,6 @@
 </head>
 <body>
 <svg class="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
 <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5q0-2 2-1l12 7q2 1 0 2L8 20q-2 1-2-1z"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
 <symbol id="repeat" viewBox="0 0 24 24"><path d="M20 8a9 9 0 1 0 .6 7M20 3v5h-5"/></symbol>
@@ -33,19 +32,19 @@
 </header>
 <main>
 <section id="home">
-<div class="intro"><h1 class="display">想拿哪些奖励？</h1><p>先做完活动任务<b>「方块对决·命运博弈」</b>，开好<b>新联邦的传送点</b>。<br>云鸣潮画质选<b>均衡、60&nbsp;帧</b>，关掉<b>全局滤镜</b>。配装存满时，会改掉<b>最下面那套</b>。</p></div>
+<div class="intro"><h1 class="display">想拿哪些奖励？</h1><p id="before" hidden>先做完任务「方块对决·命运博弈」，开好新联邦的传送点。<br>云鸣潮选均衡画质、60&nbsp;帧，关掉全局滤镜。</p></div>
 <div id="routes" role="group" aria-label="想拿哪些奖励">
 <button class="route chosen" data-goal="fast" aria-pressed="true">
 <span class="art"><img src="art/fast.webp" alt=""></span><span class="tag">推荐</span>
 <span class="face"><span class="routeTitle">拿满奖励</span>
-<span class="gets"><img src="game/star.webp" alt=""><span>秘藏 30&nbsp;级，含 1200&nbsp;星声</span></span>
-<span class="estimate">从头打约 4–5&nbsp;小时</span></span>
+<span class="gets"><img src="game/star.webp" alt=""><span>1200&nbsp;星声，领满 30&nbsp;级</span></span>
+<span class="estimate">约 4–5&nbsp;小时</span></span>
 </button>
 <button class="route" data-goal="all" aria-pressed="false">
 <span class="art"><img src="art/all.webp" alt=""></span>
 <span class="face"><span class="routeTitle">全部收集</span>
 <span class="gets"><img src="game/stash.webp" alt=""><span>打完所有人，拿齐收藏品</span></span>
-<span class="estimate">从头打约 5–6&nbsp;小时</span></span>
+<span class="estimate">约 5–6&nbsp;小时</span></span>
 </button>
 <button class="route" data-goal="caps" aria-pressed="false">
 <span class="art"><img src="art/caps.webp" alt=""></span>
@@ -56,15 +55,14 @@
 </div>
 <div id="options">
 <button id="walk" role="switch" aria-checked="true" aria-describedby="walkHelp"><span aria-hidden="true"></span>自动跑图</button>
+<p id="walkHelp" aria-live="polite">关掉后，最后一段你来跑。</p><span id="free" hidden></span>
 <button id="gameWindow" class="secondary" aria-describedby="walkHelp" hidden>隐藏游戏窗口</button>
-<p id="walkHelp" aria-live="polite">关掉自动跑图，你走最后一段。</p><span id="free" hidden></span>
 </div>
 <div id="control" class="tray">
-<div class="stage" aria-live="polite"><h2 id="phase">正在准备</h2><p id="hint">几秒钟就好，可以先点「开始」。</p></div>
+<div class="stage" aria-live="polite"><h2 id="phase">正在准备</h2><p id="hint">可以先点「开始」，好了会自己跑起来。</p></div>
 <dl class="tally" hidden>
 <div id="overall" hidden><dt id="progressLabel">已击败</dt><dd><strong id="progress"></strong><span id="unit"></span></dd></div>
-<div><dt id="total">本次 0&nbsp;场</dt><dd><strong id="wins">0</strong>胜<strong id="defeats">0</strong>负</dd></div>
-<div><dt>胜率</dt><dd><strong id="rate">—</strong></dd></div>
+<div><dt>本次</dt><dd><strong id="wins">0</strong>胜<strong id="defeats">0</strong>负</dd></div>
 <div><dt>用时</dt><dd><strong id="clockText">00:00</strong></dd></div>
 </dl>
 <div class="actions"><button class="primary" id="resume" data-act="resume" hidden><svg><use href="#play"/></svg>继续<kbd>F9</kbd></button>
@@ -74,20 +72,12 @@
 </div>
 </section>
 <section id="help" hidden>
-<div class="intro"><h1 class="display">遇到问题</h1></div>
 <div class="tray repair">
 <div class="stage"><h2 id="result">正在检查</h2><p id="detail"></p></div>
-<div class="actions"><button class="secondary" data-act="export">导出诊断包</button><button class="secondary" data-act="diagnose">重新检查并修复</button></div>
-<div class="checks">
-<div data-key="core"><span></span>任务数据</div>
-<div data-key="policy"><span></span>对局计算</div>
-<div data-key="vision"><span></span>画面识别</div>
-<div data-key="browser"><span></span>浏览器</div>
+<div class="actions"><button class="secondary" data-act="export">导出诊断包</button><button class="secondary" data-act="diagnose">检查并修复</button></div>
 </div>
-</div>
-<div class="tray logView">
-<div class="tools"><h2>运行记录</h2><button id="issues" aria-pressed="false">只看异常</button></div>
-<div id="entries" tabindex="0" aria-label="运行记录"></div></div>
+<button id="log" class="secondary" aria-expanded="false" aria-controls="entries">查看运行记录</button>
+<div id="entries" class="tray" tabindex="0" aria-label="运行记录" hidden></div>
 </section>
 </main>
 <footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.2.15</span></button></footer>

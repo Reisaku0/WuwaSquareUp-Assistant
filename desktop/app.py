@@ -336,7 +336,7 @@ class Engine(QObject):
             self.settings.setValue('route',choice)
         self.state=dict(mode='checking',goal=choice if choice in GOALS else 'fast',
                         autoWalk=self.settings.value('autoWalk',choice!='table',bool),estimates={},freeMinutes=None,
-                        window='',
+                        window='',fresh=not self.settings.value('played',False,bool),
                         checks={},wins=0,defeats=0,hint='载入任务与识别组件',percent=-1,phase='')
         self.awake=False
         self.walk_now=self.state['autoWalk']
@@ -393,7 +393,7 @@ class Engine(QObject):
             with self.file.open('a',encoding='utf-8') as fp:
                 fp.write(f'{clock}  {tag}  {text}\n')
         except (OSError,UnicodeError):
-            self.send(toast='日志目录写入失败，当前记录仅保留在窗口中。')
+            self.send(toast='运行记录存不下来，看看磁盘是不是满了。')
 
     def flush(self):
         self.state['walkNow']=self.walk_now if self.current in GOALS else self.state['autoWalk']
@@ -416,13 +416,13 @@ class Engine(QObject):
                 write_report(Path(path),meta,chunks)
                 result='诊断包存好了。'
             except (OSError,ValueError,zipfile.LargeZipFile):
-                result='保存失败，请换一个可写位置。'
+                result='没存上，换个文件夹再试。'
             self.exported.emit(result)
         self.exporting=True
         try:
             Thread(target=save).start()
         except RuntimeError:
-            self.on_exported('暂时无法导出诊断包，请稍后再试。')
+            self.on_exported('没存上，过一会儿再试。')
 
     @Slot(str)
     def on_exported(self,result):
@@ -465,23 +465,18 @@ class Engine(QObject):
             self.panel.alert(title,text,important=True)
 
     def pause_notice(self,reason):
-        # One copy of the player-facing language for both panels and the tray.
+        # The notification says exactly what the two windows show.
         if not self.panel:
             return
         panel=self.panel
-        detail=reason.removeprefix('已暂停 · ')
-        if detail.startswith('先做完任务「方块对决·命运博弈」'):
-            panel.alert('先做完任务「方块对决·命运博弈」','跟曼弗雷德学完进阶规则，再点开始',important=True)
-            return
-        if detail.startswith('核对进度已 3 分钟无进展 · '):
-            panel.alert('核对进度已 3 分钟无进展',detail.partition(' · ')[2]+'。回到大世界，再点「继续」。',important=True)
-            return
-        payload=json.dumps(reason)
-        def show(msg):
+        payload=json.dumps(reason.removeprefix('已暂停 · '))
+        say=('advise('+payload+')' if self.state['mode']=='failed'
+             else '(p=>[p.action,p.full])(paused('+payload+'))')
+        def show(text):
+            title,_,detail=(text or '停下来了\n看一下游戏画面，再点「继续」。').partition('\n')
             if self.panel is panel and (self.state.get('resumable') or self.state['mode']=='failed'):
-                panel.alert('停下等你',msg or '看一下游戏画面，再点继续。',important=True)
-        self.win.page.runJavaScript(
-            "(()=>{const p=paused("+payload+");return p.action+'。'+p.full;})()",show)
+                panel.alert(title,detail,important=True)
+        self.win.page.runJavaScript(say+".join('\\n')",show)
 
     @Slot(str)
     def command(self,action):
@@ -503,7 +498,7 @@ class Engine(QObject):
             self.panel.restore()
         elif action in LINKS:
             if not LINKS[action].exists() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(LINKS[action]))):
-                self.send(toast='未能打开本地文件，请检查程序目录。')
+                self.send(toast='文件打不开，重新解压一次完整压缩包就好。')
         elif action in REDIRECT:
             QDesktopServices.openUrl(QUrl(REDIRECT[action]))
         elif action in ('stop','quit'):
@@ -705,7 +700,7 @@ class Engine(QObject):
             match=re.search(r'\|\s*(\d{1,3})% of Chrome(?: · (.+))?',line)
             if match:
                 pct=min(100,int(match[1]))
-                self.state.update(hint=match[2] or '正在下载专用 Chrome',percent=pct)
+                self.state.update(hint=match[2] or '',percent=pct)
                 return
         row=re.fullmatch(r'([\u4e00-\u9fff]{2,6})\s{2,}(.+)',line)
         if not row:
@@ -722,6 +717,10 @@ class Engine(QObject):
             text=str((self.win_offset if tag=='胜场' else self.defeat_offset)+int(text))
             self.crashes=0
             self.state['wins' if tag=='胜场' else 'defeats']=int(text)
+            if self.state['fresh'] and int(text):
+                # 打完过一局，首页就不用再教准备工作了。
+                self.state['fresh']=False
+                self.settings.setValue('played',True)
         text=scrub(text)
         issue=tag=='异常' or any(w in text for w in ('暂停','超时','未能','无法','失败','错误','损坏','未操作','未确认','不完整'))
         if issue or tag=='提示':

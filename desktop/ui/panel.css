@@ -116,9 +116,8 @@ main {
 .current[data-tone="bad"]::before { background: linear-gradient(#64182ee0, #4c1525cc) }
 .lead { display: flex; align-items: center; justify-content: center; gap: 12px }
 #action { font-size: var(--text-display); text-wrap: balance }
-#detail { max-width: none; color: #d8ccba; text-wrap: balance }
+#detail { max-width: none; color: #d8ccba; text-wrap: balance; white-space: pre-line }
 #detail:empty { display: none }
-:is([data-view="recommend"], [data-view="stalled"]) #detail { white-space: pre-line }
 :is([data-view="transfer"], [data-view="lesson"]) #action { font-size: var(--text-title); white-space: pre-line }
 
 /* 赶路：距离最大。 */
@@ -172,7 +171,7 @@ main {
 [data-view="result"] #action { font-size: var(--text-hero) }
 [data-view="result"] #detail { color: var(--sepia-dim) }
 
-.metrics { display: grid; grid-template-columns: 1.25fr 1fr 1fr }
+.metrics { display: grid; grid-template-columns: 1fr 1fr }
 .metrics > div { display: grid; justify-items: center; font-size: var(--text-small); color: var(--dim) }
 .metrics > div + div { border-left: 1px solid var(--line) }
 .value { font-size: var(--text-body); line-height: var(--leading-title); color: var(--ink); white-space: nowrap }
@@ -182,7 +181,7 @@ main {
 .progress { display: flex; align-items: baseline; justify-content: space-between; margin-top: calc(var(--gap) * .7); color: var(--dim); white-space: nowrap }
 #progress { color: var(--ink) }
 #unit:not(:empty) { margin-left: 6px }
-/* 一格是一位对手或一个难度档位。 */
+/* 一格是一位对手或一个难度。 */
 .track {
   height: 10px;
   margin-top: 5px;

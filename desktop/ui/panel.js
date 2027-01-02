@@ -51,10 +51,6 @@ function board(action,detail='',{view='',tone=''}={}){
   if(action===lesson){
     view='lesson';
     action=action.replace('「','\n「');
-  }else if(action===stalledMap){
-    view='stalled';
-    action='3 分钟无进展';
-    detail=detail.split('。')[0]+'\n回到大世界，点「继续」';
   }
   for(const id of ['range','hand','numbers','gauge','sign','emblem'])node(id).hidden=true;
   node('current').dataset.view=view;
@@ -136,7 +132,7 @@ function decision(text){
     bar.setAttribute('aria-label','预计伤害 '+damage+'，对手生命 '+health.enemy);
     bar.firstElementChild.style.width=Math.max(0,Math.min(1,damage/health.enemy))*100+'%';
   }
-  put('detail',reroll?(all?'六颗全用上了，再投六颗':gap>0?'还差 '+gap+'\u00a0点':'再投一次'):gap!==null&&gap<=0?'伤害够了，收手':'先收下，防止空掷');
+  put('detail',reroll?(all?'六颗全用上了，再投六颗':gap>0?'还差 '+gap+'\u00a0点':'再投一次'):gap!==null&&gap<=0?'伤害够了，收手':'先收下，免得白掷');
 }
 function travel(step){
   const urge=step.urge;
@@ -182,7 +178,6 @@ function record(row){
     const [person,why]=text.split(' · ');
     if(tag==='当前桌')note(time,person,tables[why]||why);
   }
-  if(step.recheck)put('level','');
   if(step.recheck||step.recommend||step.action==='选一个排队队列')canGuide=Boolean(step.recheck||step.recommend);
   if(step.recheck!==undefined){
     resumable=step.recheck;
@@ -190,7 +185,6 @@ function record(row){
     put('guideLabel',canGuide?'继续':autoWalk?'我来跑':'让助手跑');
     node('guide').setAttribute('aria-pressed','false');
     node('guide').removeAttribute('data-urge');
-    if(canGuide)note(time,'停下等你',step.action,'warn');
   }
   if(tag==='徽记进度')note(time,'徽记',text.split(' · ')[0]);
   if(step.who!==undefined)opponent(step.who,step.level);

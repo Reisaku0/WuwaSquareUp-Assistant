@@ -411,15 +411,15 @@ def _install_error(stage,exc):
     elif win in (32,33):
         hint='文件被占用，请关闭助手打开的云游戏窗口后重试'
     elif win in (225,226):
-        hint='安全软件拦截了文件，请先查看保护历史记录'
+        hint='被安全软件拦了，放行后再修复一次'
     elif win==206 or exc.errno==errno.ENAMETOOLONG:
         hint=r'文件夹层级太深，把助手挪到浅一点的位置，比如 D:\掷个大的。'
     elif win==5 or isinstance(exc,PermissionError):
         hint='这个文件夹不让写入，把助手挪到别的文件夹再打开。'
     elif isinstance(exc,FileNotFoundError):
-        hint='安装文件缺失，请查看安全软件记录并重新检查'
+        hint='少了文件，可能被安全软件删了，放行后再修复一次'
     else:
-        hint='请重新检查，仍失败请导出诊断包'
+        hint='再修复一次，还不行就导出诊断包'
     detail=f'（系统 {code}）' if code is not None else ''
     return f'专用 Chrome {stage}失败{detail} · {hint}'
 
@@ -463,7 +463,7 @@ def _install_chrome(exe,event,settings):
             _chrome_io(event,(staging/'INSTALLATION_COMPLETE').touch)
             staged_exe=staging/exe.relative_to(folder)
             if not _chrome_io(event,browser_valid,staged_exe,event):
-                raise cloud.Stopped('专用 Chrome 文件校验失败 · 请检查安全软件记录后重新修复')
+                raise cloud.Stopped('专用 Chrome 文件校验失败 · 可能被安全软件拦了，放行后再修复一次')
             _slim_browser(staged_exe,event)
             check_stop(event)
             print('  阶段   正在安装已校验的浏览器文件',flush=True)
@@ -495,7 +495,7 @@ def _install_chrome(exe,event,settings):
                     _retire_browser(backup/exe.relative_to(folder))
         return exe,previous
     except zipfile.BadZipFile as exc:
-        raise cloud.Stopped('专用 Chrome 解压失败 · 安装包读取异常，请重新检查') from exc
+        raise cloud.Stopped('专用 Chrome 解压失败 · 安装包打不开，再修复一次') from exc
     except OSError as exc:
         raise cloud.Stopped(_install_error(stage,exc)) from exc
 

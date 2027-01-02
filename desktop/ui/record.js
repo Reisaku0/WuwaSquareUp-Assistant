@@ -2,12 +2,9 @@
 // 两个窗口共用：战绩、总进度，以及把任务日志翻成一句玩家看得懂的话。
 const goals={fast:'拿满奖励',all:'全部收集',caps:'收瓶盖'};
 function renderRecord(wins=0,defeats=0){
-  const total=wins+defeats;
-  document.getElementById('total').textContent='本次 '+total+'\u00a0场';
   document.getElementById('progressLabel').textContent=({all:'已通关',caps:'已收完'})[goal]||'已击败';
   document.getElementById('wins').textContent=wins;
   document.getElementById('defeats').textContent=defeats;
-  document.getElementById('rate').textContent=total?Math.round(1000*wins/total)/10+'%':'—';
 }
 function elapsed(since){
   const t=Math.max(0,Math.floor((Date.now()-since)/1000)),two=n=>String(n).padStart(2,'0');
@@ -53,17 +50,26 @@ function displayIssue(reason){
   })[kind]||['游戏画面没对齐','看一下云游戏窗口'];
   return [title,tip,size,advice];
 }
+const unknown='没认出游戏画面';
 const lesson='先做完任务「方块对决·命运博弈」';
 const stalledMap='核对进度已 3 分钟无进展';
+// 收瓶盖每人最多补两次，之后再点继续也不会去打这几位。
+function leftover(reason){
+  const names=reason.match(/已补打 2 次，[^·]+ · ([^。]+)/)?.[1].split('、');
+  return names&&['还差 '+names.length+'\u00a0位没收完',names.slice(0,2).join('、')+(names.length>2?'等':'')+'。助手已经补过两次，剩下的要你自己打。'];
+}
 function advise(reason,button='「继续」'){
   if(reason===lesson)return [lesson,'跟曼弗雷德学完进阶规则，再点开始'];
-  if(reason.startsWith(stalledMap+' · '))return [stalledMap,reason.slice(stalledMap.length+3)+'。回到大世界，再点'+button+'。'];
+  if(reason.startsWith(stalledMap))return ['卡住 3 分钟了','回到大世界，再点'+button+'。'];
+  const left=leftover(reason);
+  if(left)return left;
   const issue=displayIssue(reason);
   if(issue)return [issue[0],issue[1]+'，再点'+button+'。'];
   if(/云鸣潮页面已离开/.test(reason))return ['云鸣潮页面已离开','回到原来的云鸣潮页面，再点'+button+'。'];
   const install=reason.match(/^专用 Chrome (.+?失败|安装空间不足)(?:（系统 \d+）)? · (.+)$/);
-  if(install)return ['浏览器'+install[1],install[2]];
-  const [,title,todo]=troubles.find(([words])=>words.test(reason))||[,'停下来了','点「继续」接着打。还是不行，就到「遇到问题」里重新检查。'];
+  if(install)return [install[1]==='安装空间不足'?'磁盘空间不够':'浏览器没装好',install[2].replace(/。?$/,'。')];
+  const known=troubles.find(([words])=>words.test(reason)),{action,full}=paused(reason);
+  const [title,todo]=known?known.slice(1):action!==unknown?[action,full]:['停下来了','点「继续」接着打。还是不行，就到「遇到问题」里检查一下。'];
   return [title,todo.replace('「继续」',button)];
 }
 // 寻路提示很细，玩家只需要知道人在干什么。从上往下第一条匹配的为准。
@@ -79,14 +85,14 @@ const moves=[
 ];
 function recommend(who,why=''){
   const gear=why==='先打别人攒装备';
-  return {kind:'need',action:'你来跑',who,level:'推荐',recommend:true,why,
+  return {kind:'need',action:'你来跑',who,recommend:true,why,
     detail:(gear?'装备还不够打曼弗雷德':'走到谁旁边，就跟谁打')+'\n不用按顺序来',
-    full:(gear?'装备还不够打曼弗雷德，先打'+who+'。':'推荐先打'+who+'。不按顺序也行，走到谁旁边就打谁。')};
+    full:(gear?'装备还不够打曼弗雷德，先打'+who+'。':'建议先打'+who+'，也可以走到谁旁边就打谁。')};
 }
 function paused(reason,local=false){
-  if(reason.startsWith(stalledMap+' · ')){
+  if(reason.startsWith(stalledMap)||leftover(reason)){
     const [action,full]=advise(reason);
-    return {kind:'need',action,detail:full,full,recheck:true,local,reason,who:''};
+    return {kind:'need',action,detail:full.replace(/。$/,'').replace('。','\n'),full,recheck:true,local,reason,who:''};
   }
   const issue=displayIssue(reason);
   if(issue)return {kind:'need',action:issue[0],detail:issue[1],full:issue[1]+'，再点「继续」。',recheck:true,local,reason,who:''};
@@ -95,7 +101,6 @@ function paused(reason,local=false){
     [/云鸣潮页面已离开/,'云鸣潮页面已离开','回到原来的云鸣潮页面，再点继续'],
     [/^配装没换好/,'配装没换好','选好带'+badge+'的那套，再点继续'],
     [/瓶盖不够下注/,'瓶盖不够下注','先去拿几个再来'],
-    [/已补打 2 次/,'这轮补打结束了','还有对手没收完，名单在运行记录里'],
     [/瓶盖.*(未|不清|看不清|变化)|滑块|押注/,'没看清旧瓶盖','看看双方还有多少，再点继续'],
     [/结算按钮/,'结算页还没关','点一下游戏里的确定，再点继续'],
     [/付费时长|畅玩卡权益即将失效/,'接下来要扣付费时长','先处理云鸣潮里的提示，再点继续'],
@@ -109,7 +114,7 @@ function paused(reason,local=false){
     [/方案 08|方案列表末位/,'最下面那套配装没存好','回到挑战详情，再点继续'],
     [/走到|无法抵达|寻路|未能找到|前往.*失败/,'走不到对手身边','你走过去，再点继续'],
     [/连续落败|同一目标多次失败/,'连输了好几把','看看配装对不对，再点继续'],
-    [/徽记.*未核实/,'徽记没记上','看一眼「命运挑战」，回大世界再点继续'],
+    [/徽记.*未核实/,'没看清徽记','回到大世界，再点继续'],
     [/配装|装备|方案|收藏品|槽位/,'配装没换好','看看徽记、方块和收藏品，再点继续'],
     [/任务占用/,'这位对手在忙别的任务','先做完那个任务，再点继续'],
     [/角色|别处登录|登录冲突/,'账号好像换了','确认是要打的号，再点继续'],
@@ -120,7 +125,7 @@ function paused(reason,local=false){
     [/弹窗|提示|确认框/,'游戏里弹了个提示','处理好，再点继续'],
   ].find(([test])=>test.test(reason));
   // 剩下的都是没看清、没点上。原话在「运行记录」里，这里只说怎么接着打。
-  const [,action,detail]=item||[null,'没认出游戏画面','回到大世界，再点继续'];
+  const [,action,detail]=item||[null,unknown,'回到大世界，再点继续'];
   const full=detail.replace('点继续','点「继续」')+'。';
   const person=local?undefined:reason.match(/^(?:未能走到|配装未核实|连续落败 3 次) · ([^，、 ]+)(?=、|，请)/)?.[1];
   return {kind:'need',action,detail,full,recheck:true,local,reason,who:person};
@@ -148,10 +153,10 @@ function explain({tag,text},transferring=false){
     }
     case '带路':{
       const sending=text.match(/^正在送你去(.+)附近$/);
-      if(sending)return work(text,'落地后，最后一段由你跑',{who:sending[1],level:'推荐',transfer:true});
+      if(sending)return work(text,'落地后，最后一段由你跑',{who:sending[1],transfer:true});
       const landed=text.match(/^去找(.+)，跟着追踪标记走$/);
-      if(landed)return {kind:'need',action:text,who:landed[1],level:'推荐',transfer:true};
-      if(name==='等待开局')return {kind:'need',action:'这一档已完成',detail:'你开局，助手来出牌',who:''};
+      if(landed)return {kind:'need',action:text,who:landed[1],transfer:true};
+      if(name==='等待开局')return {kind:'need',action:'都打完了',detail:'还想打就自己开局，助手来出牌',who:''};
       if(name==='等待选桌')return recommend(level,reason);
       if(name==='调整视角')return {kind:'need',action:'看不清是谁',who:level,detail:'转一下视角，或者按 F'};
       if(name==='挑战未响应')return {kind:'need',action:'帮忙按一下 F',who:level,detail:'助手按了没反应'};
