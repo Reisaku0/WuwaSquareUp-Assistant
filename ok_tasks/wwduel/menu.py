@@ -38,27 +38,20 @@ _TRAVEL_BUTTON=(.672,.872,.988,.974)
 def _beacon_rows(t,f,hub=None):
     """Overlap picker only. Do not strip punctuation or guess a partial name."""
     h,w=f.shape[:2]
-    area=(.035,.132,.965,.87)
-    if hub:
-        x,y=hub[0]/w,hub[1]/h
-        # A left-opening picker has its labels at the far edge. Leave room
-        # for the entire row, including the first characters of 中枢信标.
-        area=(max(area[0],x-.28),max(area[1],y-.255),
-              min(area[2],x+.22),min(area[3],y+.255))
-    rows=see.boxes(t,f,area,target_height=1296)
+    # The picker can open at the right edge, far from the clicked hub.
+    # Both selection and safe dismissal require another aligned entry.
+    rows=see.boxes(t,f,(.035,.132,.965,.87),target_height=1296)
     beacons=[b for b in rows if b.name.strip() in _BEACONS]
-    if hub:
-        return beacons
-    # When the footer is obscured, require a second aligned entry before
-    # treating a floating label as a picker we can dismiss.
+    aligned=[]
     for b in beacons:
         x,y=b.center()
         for other in rows:
             u,v=other.center()
             if (abs(u-x)<.105*w and .028*h<abs(v-y)<.13*h
                     and (other in beacons or see.match_name(other.name))):
-                return beacons
-    return []
+                aligned.append(b)
+                break
+    return aligned
 
 
 def _world_map(t,f):
