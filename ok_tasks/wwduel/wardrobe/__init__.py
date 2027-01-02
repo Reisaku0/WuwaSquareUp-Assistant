@@ -144,8 +144,14 @@ class Gear:
         self._wait(DETAILS, '挑战详情')
 
     def _list_frame(self):
-        frame = self._shot()
-        if not self._find(DETAILS, '装备调整', frame) or not self._find(MAIN, '编辑', frame, exact=True):
+        # One scan reads this page a dozen times. A single blurred video frame
+        # must not leave the player in the list with the scan abandoned.
+        for _ in range(3):
+            frame = self._shot()
+            if self._find(DETAILS, '装备调整', frame) and self._find(MAIN, '编辑', frame, exact=True):
+                break
+            self.task.sleep(.25)
+        else:
             raise SetupError('未确认装备方案列表')
         if getattr(self.task,'duel_trace',None):
             from ..records import trace
@@ -537,14 +543,14 @@ class Gear:
                 top = tag.y / h
                 if top<.80:
                     for box in self.task.ocr(.428,top+.081,.486,min(.995,top+.205),frame=frame,threshold=.55):
-                        if re.fullmatch(r'0[1-9]|1[0-9]',box.name):
+                        if re.fullmatch('0[1-8]',box.name):
                             return box.name
                 crop = frame[round((top + .09) * h):round((top + .19) * h), round(.42 * w):round(.48 * w)]
                 if crop.size:
                     crop = cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
                     crop = cv2.copyMakeBorder(crop, 40, 40, 40, 40, cv2.BORDER_REPLICATE)
                     for box in self.task.ocr(frame=crop):
-                        if number := re.fullmatch(r'0[1-9]|1[0-9]', ''.join(box.name.split())):
+                        if number := re.fullmatch('0[1-8]', ''.join(box.name.split())):
                             return number.group()
             self.task.sleep(.4)
         return ''
@@ -591,7 +597,7 @@ class Gear:
         p = self.pending
         if not p or p['last'] not in rows:
             return
-        if not any(same_icons(frame, rows[p['last']], p.get('anchor'), legacy=old)
+        if not any(same_icons(frame, rows[p['last']], p.get('anchor'), legacy=old, items=0)
                    for old in (False, True)):
             return
         slot = p['slot']
@@ -656,10 +662,10 @@ class Gear:
                 return frame,y
         raise _KeepCurrent('保存后未能连续核对方案图标')
 
-    def _reuse(self, current, slot, icons, core):
+    def _reuse(self, current, slot, icons, core, items=3):
         """Only activate a verified card. No button for editing or deleting is used."""
         frame, y = self._locate(slot, current)
-        if (not same_icons(frame, y, icons) or read_emblem(frame, y) != core
+        if (not same_icons(frame, y, icons, items=items) or read_emblem(frame, y) != core
                 or (self.required and not has_curios(frame, self.required, self.unlocked, y))):
             raise _KeepCurrent(f'方案 {slot} 的装备无法复核')
         if current != slot:
@@ -667,7 +673,7 @@ class Gear:
             frame = self._list_frame()
             y = slot_rows(self.task, frame).get(slot)
             use = self._find(MAIN, '使用方案', frame, exact=True)
-            if not (use and y and selected(frame, y) and same_icons(frame, y, icons)
+            if not (use and y and selected(frame, y) and same_icons(frame, y, icons, items=items)
                     and read_emblem(frame, y) == core
                     and (not self.required or has_curios(frame, self.required, self.unlocked, y))):
                 raise _KeepCurrent(f'未确认选中方案 {slot}')
@@ -681,7 +687,8 @@ class Gear:
         if row.get('slot')!=slot or not row.get('icons'):
             return False
         y=slot_rows(self.task,frame).get(slot)
-        if not y or not ROW_TOP<y<ROW_BOTTOM or not same_icons(frame,y,row['icons']):
+        items=len(Plan.restore(row['build']).items)
+        if not y or not ROW_TOP<y<ROW_BOTTOM or not same_icons(frame,y,row['icons'],items=items):
             return False
         from .. import sense
         # Exclude the decorative letters directly below the name. A renamed
@@ -822,7 +829,7 @@ class Gear:
             if not row.get('icons') or Plan.restore(row['build']) != plan:
                 continue
             try:
-                self._reuse(current, row['slot'], row['icons'], plan.core)
+                self._reuse(current, row['slot'], row['icons'], plan.core, len(plan.items))
                 return plan
             except _KeepCurrent:
                 # A moved or edited card is not proof of ownership.
@@ -886,7 +893,14 @@ class Gear:
             self._reuse(current, *fallback, plan.core)
             return None
         if self.pending:
-            raise _KeepCurrent('上次保存尚未核实')
+            # The player may have edited the list, or a rank up changed the
+            # cards, since that save was interrupted. Nothing will ever match
+            # the journal again. Drop it once the end of the list was seen.
+            # An unclaimed card only costs one slot.
+            if not blank and still < 2:
+                raise _KeepCurrent('方案列表没有看完')
+            self._store(records)
+            return self._select(current, records, plan)
         if full_target and not blank:
             self.full = True
             if still < 2 or not rows or max(rows) != LAST_SLOT:
@@ -993,6 +1007,11 @@ class Gear:
                     and not any(Plan.restore(r['build']) == plan and r.get('icons') for r in records.values())):
                 self._check_starter(plan)
                 task.info_set('配装', f'沿用当前{plan.core}方案')
+                return False
+            if (plan.core in getattr(task, 'duel_hand_gear', ()) and page.emblem == plan.core
+                    and page.slots_ok):
+                # Saving failed here before, and the player picked this preset.
+                task.info_set('配装', f'沿用玩家选好的{plan.core}方案')
                 return False
             task.info_set('配装', '检查装备方案')
             frame = self._shot()

@@ -67,6 +67,18 @@ def read_emblem(frame, row=None):
     return ''
 
 
+def _filled(frame, x, y):
+    """Whether a curio position holds anything. A lock counts, an empty rim does not."""
+    h, w = frame.shape[:2]
+    radius = round(.007 * w)
+    cx, cy = round(x * w), round(y * h)
+    patch = frame[cy-radius:cy+radius, cx-radius:cx+radius, :3]
+    if not radius or patch.shape[:2] != (2 * radius, 2 * radius):
+        return None
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+    return bool(gray.std() >= 13 and (gray > 91).mean() >= .025)
+
+
 def has_curios(frame, count, unlocked, row=None):
     """Check the occupied interiors, excluding hexagon rims, labels and locked slots.
 
@@ -83,16 +95,7 @@ def has_curios(frame, count, unlocked, row=None):
     else:
         # Both scales of the active card keep this patch inside the rim.
         x, y = .0745, row + .002
-    radius = round(.007 * w)
-    for i in range(count):
-        cx, cy = round((x + .032 * i) * w), round(y * h)
-        patch = frame[cy-radius:cy+radius, cx-radius:cx+radius, :3]
-        if not radius or patch.shape[:2] != (2 * radius, 2 * radius):
-            return False
-        gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
-        if gray.std() < 13 or (gray > 91).mean() < .025:
-            return False
-    return True
+    return all(_filled(frame, x + .032 * i, y) for i in range(count))
 
 
 def model_in_single_slot(frame, matcher):
@@ -148,7 +151,8 @@ def slot_rows(task, frame):
         if re.fullmatch('[0-9]',number):
             x,y = box.center()
             singles.append((x/w,y/h,number))
-        if re.fullmatch(r'0[1-9]|1[0-9]', number):
+        # There are eight presets. Video noise can turn 03 into 13.
+        if re.fullmatch('0[1-8]', number):
             y = box.center()[1] / h
             if number in rows:
                 return {}
@@ -156,7 +160,7 @@ def slot_rows(task, frame):
     # A selected card grows slightly, and OCR may split 05 into 0 and 5.
     # Require both digits in the correct columns and on the same baseline.
     for x,y,digit in singles:
-        if digit not in '01' or not .435 <= x <= .45:
+        if digit != '0' or not .435 <= x <= .45:
             continue
         right=[(b,c) for a,b,c in singles if .453<=a<=.472 and
                .013<=a-x<=.026 and abs(b-y)<.008]
@@ -164,7 +168,7 @@ def slot_rows(task, frame):
             continue
         b,c=right[0]
         number=digit+c
-        if number=='00':
+        if not re.fullmatch('0[1-8]',number):
             continue
         if number in rows:
             return {}
@@ -249,8 +253,12 @@ def _features(frame, points):
     return data.hex()
 
 
-def same_icons(frame, y, saved, *, legacy=False):
-    """Require every icon to match, allowing small vertical OCR shifts and video compression."""
+def same_icons(frame, y, saved, *, legacy=False, items=3):
+    """Require every icon to match, allowing small vertical OCR shifts and video compression.
+
+    Only the first `items` curio positions are known to have been filled. A rank
+    up removes the lock from a later one, so an empty position there also matches.
+    """
     if not isinstance(saved, str) or not re.fullmatch('[0-9a-f]{380}', saved):
         return False
     ref = np.frombuffer(bytes.fromhex(saved), np.uint8).reshape(10, 19).astype('int16')
@@ -264,6 +272,9 @@ def same_icons(frame, y, saved, *, legacy=False):
             continue
         cur = np.frombuffer(bytes.fromhex(raw), np.uint8).reshape(10, 19)
         delta = np.abs(cur - ref)
+        for i in range(items, 3):
+            if _filled(frame, .0745 + .032 * i, y + dy + .002) is False:
+                delta[7+i] = 0
         if (delta[:, :3].max() <= 27 and delta[:, 3:].mean(axis=1).max() <= 20
                 and delta.mean() <= 12):
             return True

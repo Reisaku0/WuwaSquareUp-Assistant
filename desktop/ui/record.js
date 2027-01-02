@@ -90,8 +90,10 @@ function paused(reason,local=false){
   }
   const issue=displayIssue(reason);
   if(issue)return {kind:'need',action:issue[0],detail:issue[1],full:issue[1]+'，再点「继续」。',recheck:true,local,reason,who:''};
+  const badge=reason.match(/^配装没换好 · .*?带「(.+?)」/)?.[1];
   const item=[
     [/云鸣潮页面已离开/,'云鸣潮页面已离开','回到原来的云鸣潮页面，再点继续'],
+    [/^配装没换好/,'配装没换好','选好带'+badge+'的那套，再点继续'],
     [/瓶盖不够下注/,'瓶盖不够下注','先去拿几个再来'],
     [/已补打 2 次/,'这轮补打结束了','还有对手没收完，名单在运行记录里'],
     [/瓶盖.*(未|不清|看不清|变化)|滑块|押注/,'没看清旧瓶盖','看看双方还有多少，再点继续'],
@@ -120,7 +122,7 @@ function paused(reason,local=false){
   // 剩下的都是没看清、没点上。原话在「运行记录」里，这里只说怎么接着打。
   const [,action,detail]=item||[null,'没认出游戏画面','回到大世界，再点继续'];
   const full=detail.replace('点继续','点「继续」')+'。';
-  const person=local?undefined:reason.match(/^(?:未能走到|配装未核实|连续落败 3 次) · ([^，、 ]+)/)?.[1];
+  const person=local?undefined:reason.match(/^(?:未能走到|配装未核实|连续落败 3 次) · ([^，、 ]+)(?=、|，请)/)?.[1];
   return {kind:'need',action,detail,full,recheck:true,local,reason,who:person};
 }
 const tables={本桌结束:'这桌打完了',当前无需挑战:'这桌的奖励拿过了',暂缓:'这桌先放一放',配装未核实:'配装没换好'};

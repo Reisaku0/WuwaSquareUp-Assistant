@@ -800,6 +800,11 @@ class ScreenPort:
                 if step.emblem or not self.manual:
                     self.last_table=step.name
                     return 'blocked'
+            if t.duel_gear_failed:
+                core=prep.Plan.read(t.duel_build).core
+                t.duel_hand_gear.add(core)
+                if reason.startswith('配装未核实 · '):
+                    reason=f'配装没换好 · 请在装备调整里选好带「{core}」、收藏品放满的方案'
             return self._recover_table(step,reason)
         t.info_set('阶段',f'对局中 · {step.name}')
         t.duel_review=records.Review()

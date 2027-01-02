@@ -403,6 +403,9 @@ class SetupMixin:
         self.require_emblem = self.duel_build_blocked = False
         self._duel_active = self._verified_build = None
         self.duel_build = None
+        # Badges whose preset the player selects, after automatic saving failed.
+        self.duel_hand_gear = set()
+        self.duel_gear_failed = False
         self._prep_rival = ''
 
     def challenge_name(self) -> str:
@@ -416,7 +419,7 @@ class SetupMixin:
             return _start(self, self._prep_rival, allow_wager=allow_wager)
         self._verified_build = None
         self._start_sent = False
-        self.duel_build_blocked = False
+        self.duel_build_blocked = self.duel_gear_failed = False
         self.duel_emblem = ''
         profile = getattr(self, 'duel_profile', '')
         expected, self._prep_rival = self._prep_rival, ''
@@ -432,7 +435,10 @@ class SetupMixin:
                 # Re-enter once to resolve the save journal and activate it.
                 for _ in range(2):
                     gear = Gear(self)
-                    if gear.prepare(page):
+                    self.duel_gear_failed = True
+                    opened = gear.prepare(page)
+                    self.duel_gear_failed = False
+                    if opened:
                         page = _choose(self, difficulty, page.name)
                     if page.slots_ok and not (gear.required and gear.pending):
                         break
