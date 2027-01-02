@@ -48,6 +48,14 @@ function image(id,src){node(id).src='game/'+src+'.webp';node(id).hidden=false}
 // 牌桌上只放一件事。view 决定版式：travel、battle、result，其余是一句话。
 // tone 是整块底色：need 等本人动手，bad 中断；win 和 lose 换成游戏的结算牌。
 function board(action,detail='',{view='',tone=''}={}){
+  if(action===lesson){
+    view='lesson';
+    action=action.replace('「','\n「');
+  }else if(action===stalledMap){
+    view='stalled';
+    action='3 分钟无进展';
+    detail=detail.split('。')[0]+'\n回到大世界，点「继续」';
+  }
   for(const id of ['range','hand','numbers','gauge','sign','emblem'])node(id).hidden=true;
   node('current').dataset.view=view;
   node('current').dataset.tone=tone;

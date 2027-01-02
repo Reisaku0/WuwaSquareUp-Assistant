@@ -118,8 +118,8 @@ main {
 #action { font-size: var(--text-display); text-wrap: balance }
 #detail { max-width: none; color: #d8ccba; text-wrap: balance }
 #detail:empty { display: none }
-[data-view="recommend"] #detail { white-space: pre-line }
-[data-view="transfer"] #action { font-size: var(--text-title); white-space: pre-line }
+:is([data-view="recommend"], [data-view="stalled"]) #detail { white-space: pre-line }
+:is([data-view="transfer"], [data-view="lesson"]) #action { font-size: var(--text-title); white-space: pre-line }
 
 /* 赶路：距离最大。 */
 #range { margin-top: 4px; line-height: var(--leading-title); color: var(--dim); white-space: nowrap }

@@ -8,12 +8,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from collections import deque
 from datetime import datetime
 from queue import Empty,Queue
-from threading import Thread
+from threading import Lock,Thread
 
 from PySide6.QtCore import QEvent,QObject,QTimer,QUrl,Qt,Signal,Slot,QSettings
 from PySide6.QtGui import QColor,QDesktopServices,QIcon
@@ -29,7 +30,7 @@ PANEL=HERE/'ui/panel.html'
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 LOGDIR=HOME/'logs'
 APP_NAME='掷个大的！'
-VERSION='v1.2.11'
+VERSION='v1.2.12-rc1'
 GOALS={'fast':'拿满奖励','all':'全部收集','caps':'收瓶盖'}
 FINISHED={'fast':'奖励都领完了','all':'全部打完了','caps':'瓶盖收完了'}
 RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
@@ -62,9 +63,87 @@ def notify_launcher(name):
 
 def scrub(text):
     text=re.sub(r'\x1b\[[0-9;]*m','',str(text))
-    text=re.sub(r'https?://\S+|[a-zA-Z]:[\\/].*','[已隐去]',text)
-    text=re.sub(r'(?i)(?:uid|user_id|特征码|cookie|token|手机号|密码|验证码)\s*[:=：]?\s*\S+','[已隐去]',text)
+    text=re.sub(r'[\x00-\x1f\x7f]+',' ',text)
+    # Hide the rest of the line as names, paths and cookies can contain spaces.
+    text=re.sub(r'(?i)(?:[a-z][\w+.-]{0,15}://|www\.|[a-z]:[\\/]|\\\\|(?:^|\s)(?:\.{0,2}/|\.{1,2}\\)\w|[?&][\w.-]+=|'
+                r'昵称|用户名|角色名|玩家名|游戏名|(?:游戏|玩家|角色|用户)\s*(?:编号|ID)|[账帐][号户]|特征码|'
+                r'手机号|密码|验证码|uid|user[ _-]?(?:id|name)|nickname|'
+                r'account|game[ _-]?id|cookie|token|password|authorization).*','[已隐去]',text)
     return re.sub(r'\d{7,}|[\w.+-]+@[\w.-]+','[已隐去]',text).strip()[:400]
+
+
+def frame_stats(payload):
+    """Only counters and the two known labels may cross into the diagnostic log."""
+    if len(payload)>1024:
+        return
+    try:
+        values=json.loads(payload)
+    except (ValueError,RecursionError):
+        return
+    if (not isinstance(values,dict) or values.get('renderer') not in ('video','canvas','none')
+            or values.get('event') not in ('sample','end','error','fallback')):
+        return
+    stats={'event':values['event'],'renderer':values['renderer']}
+    for key in ('width','height','scale','zoom','direct','empty','dialog','error','stream','raf','screenshot','fit','front'):
+        value=values.get(key)
+        # Exclude identifiers just as scrub() does for ordinary log lines.
+        if type(value) in (int,float) and 0<=value<1_000_000:
+            stats[key]=value
+    return json.dumps(stats,separators=(',',':'))
+
+
+class DiagnosticLog:
+    """An export contains one task, even when several tasks share a worker and a .log."""
+    def __init__(self):
+        self.data=tempfile.SpooledTemporaryFile(max_size=65536,dir=LOGDIR)
+        self.lock=Lock()
+        self.end=0
+        self.failed=False
+        self.tail=deque(maxlen=250)
+
+    def append(self,line):
+        self.tail.append((self.end,line))
+        if not self.failed:
+            try:
+                with self.lock:
+                    self.data.seek(self.end)
+                    self.end+=self.data.write(line)
+            except (OSError,ValueError):
+                self.failed=True
+
+    def snapshot(self):
+        # Capture the boundary on the GUI thread. The writer can compress this
+        # snapshot while the same task continues or another one replaces it.
+        end,failed,tail=self.end,self.failed,tuple(self.tail)
+        def chunks():
+            pos=0
+            while pos<end:
+                try:
+                    with self.lock:
+                        self.data.seek(pos)
+                        part=self.data.read(min(end-pos,65536))
+                except (OSError,ValueError):
+                    break
+                if not part:
+                    break
+                pos+=len(part)
+                yield part
+            if failed or pos<end:
+                yield '\n提示 临时日志不可用，部分记录可能缺失。\n'.encode()
+                for offset,line in tail:
+                    if offset>=pos:
+                        yield line
+        return chunks()
+
+
+def write_report(target,meta,chunks):
+    if target.suffix.lower()!='.zip':
+        raise ValueError('invalid target')
+    with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as report:
+        report.writestr('diagnosis.json',json.dumps(meta,ensure_ascii=False,indent=2))
+        with report.open('events.log','w') as out:
+            for chunk in chunks:
+                out.write(chunk)
 
 
 def recording_record(settings,mode):
@@ -225,13 +304,21 @@ class LivePanel(QMainWindow):
 
 class Engine(QObject):
     message=Signal(str)
+    exported=Signal(str)
 
     def __init__(self,window):
         super().__init__(window)
-        LOGDIR.mkdir(parents=True,exist_ok=True)
+        try:
+            LOGDIR.mkdir(parents=True,exist_ok=True)
+        except OSError:
+            pass  # Keep the in-memory tail available when the log folder is read-only.
         self.win=window
         self.queue=Queue()
         self.history=deque(maxlen=250)
+        self.events=DiagnosticLog()
+        self.completed_meta=None
+        self.exporting=False
+        self.exported.connect(self.on_exported)
         self.pending=[]
         self.panel=None
         self.file=LOGDIR/(datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.log')
@@ -295,10 +382,15 @@ class Engine(QObject):
         row=dict(time=time.strftime('%H:%M:%S'),tag=tag,text=scrub(text),kind=kind)
         self.pending.append(row)
         self.history.append(row)
+        self.record(row['time'],tag,row['text'])
+
+    def record(self,clock,tag,text):
+        if self.completed_meta is None:
+            self.events.append(f'{clock} {tag} {text}\n'.encode('utf-8','replace'))
         try:
             with self.file.open('a',encoding='utf-8') as fp:
-                fp.write(f"{row['time']}  {tag}  {row['text']}\n")
-        except OSError:
+                fp.write(f'{clock}  {tag}  {text}\n')
+        except (OSError,UnicodeError):
             self.send(toast='日志目录写入失败，当前记录仅保留在窗口中。')
 
     def flush(self):
@@ -309,24 +401,39 @@ class Engine(QObject):
         self.pending=[]
 
     def export(self):
+        if self.exporting:
+            return
         filename=APP_NAME+'-诊断-'+time.strftime('%Y%m%d-%H%M%S')+'.zip'
         path,_=QFileDialog.getSaveFileName(self.win,'导出诊断包',str(LOGDIR/filename),'ZIP 文件 (*.zip)')
         if not path:
             return
+        meta,chunks=self.report_meta(),self.events.snapshot()
+        def save():
+            try:
+                write_report(Path(path),meta,chunks)
+                result='诊断包存好了。'
+            except (OSError,ValueError,zipfile.LargeZipFile):
+                result='保存失败，请换一个可写位置。'
+            self.exported.emit(result)
+        self.exporting=True
         try:
-            self.report(Path(path))
-            self.send(toast='诊断包存好了。')
-        except (OSError,ValueError):
-            self.send(toast='保存失败，请换一个可写位置。')
+            Thread(target=save).start()
+        except RuntimeError:
+            self.on_exported('暂时无法导出诊断包，请稍后再试。')
+
+    @Slot(str)
+    def on_exported(self,result):
+        self.exporting=False
+        self.send(toast=result)
+
+    def report_meta(self):
+        return self.completed_meta or {
+            'version':VERSION,'os':platform.win32_ver()[1],'python':platform.python_version(),
+            'route':self.state['goal'],'mode':self.state['mode'],
+            'checks':{k:scrub(v) for k,v in self.state['checks'].items() if k in PROBES}}
 
     def report(self,target):
-        if target.suffix.lower()!='.zip':
-            raise ValueError('invalid target')
-        meta={'version':VERSION,'os':platform.win32_ver()[1],'python':platform.python_version(),
-              'route':self.state['goal'],'mode':self.state['mode'],'checks':self.state['checks']}
-        with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as report:
-            report.writestr('diagnosis.json',json.dumps(meta,ensure_ascii=False,indent=2))
-            report.writestr('events.log','\n'.join(r['time']+' '+r['tag']+' '+scrub(r['text']) for r in self.history))
+        write_report(target,self.report_meta(),self.events.snapshot())
 
     def uninstall(self):
         if self.proc or self.retry_at or (self.retained and self.retained.poll() is None):
@@ -358,8 +465,15 @@ class Engine(QObject):
         # One copy of the player-facing language for both panels and the tray.
         if not self.panel:
             return
-        payload=json.dumps(reason)
         panel=self.panel
+        detail=reason.removeprefix('已暂停 · ')
+        if detail.startswith('先做完任务「方块对决·命运博弈」'):
+            panel.alert('先做完任务「方块对决·命运博弈」','跟曼弗雷德学完进阶规则，再点开始',important=True)
+            return
+        if detail.startswith('核对进度已 3 分钟无进展 · '):
+            panel.alert('核对进度已 3 分钟无进展',detail.partition(' · ')[2]+'。回到大世界，再点「继续」。',important=True)
+            return
+        payload=json.dumps(reason)
         def show(msg):
             if self.panel is panel and (self.state.get('resumable') or self.state['mode']=='failed'):
                 panel.alert('停下等你',msg or '看一下游戏画面，再点继续。',important=True)
@@ -441,6 +555,8 @@ class Engine(QObject):
         self.state.pop('retained',None)
         self.state.update(percent=-1,phase='',resumable=False)
         if mode in GOALS:
+            self.events=DiagnosticLog()
+            self.completed_meta=None
             if self.panel is None:
                 self.panel=LivePanel(self.win,self.settings)
                 self.panel.bridge.control.connect(self.command)
@@ -519,6 +635,12 @@ class Engine(QObject):
     def parse(self,line):
         if not line:
             return
+        if line.startswith('@frames '):
+            if self.current in GOALS and not self.reusing:
+                stats=frame_stats(line[8:])
+                if stats:
+                    self.record(time.strftime('%H:%M:%S'),'@frames',stats)
+            return
         if line=='@reused':
             self.reusing=False
             self.note('阶段','沿用已打开的云游戏')
@@ -554,6 +676,7 @@ class Engine(QObject):
         if line.startswith('@check '):
             key,value=json.loads(line[7:])
             if key in PROBES:
+                value=scrub(value)
                 self.state['checks'][key]=value
                 self.state.update(hint={'core':'正在启动本地计算服务','policy':'正在测试文字识别',
                     'vision':'正在校验专用 Chrome','browser':'环境检查完成'}[key],percent=-1)
@@ -680,6 +803,8 @@ class Engine(QObject):
             s.update(mode='failed',hint=reason)
             self.note('暂停',reason,'warn')
             self.pause_notice(reason)
+        if not checking:
+            self.completed_meta=self.report_meta()
         self.flush()
         if self.closed:
             self.win.close()
@@ -718,7 +843,8 @@ class Engine(QObject):
                 self.finish(1 if row=='@retained failed' else 0,row)
                 return
             self.parse(row)
-            changed=True
+            if not row.startswith('@frames '):
+                changed=True
         if changed:
             self.flush()
 

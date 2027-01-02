@@ -18,6 +18,43 @@ class _TransferMiss(Paused):
     """Failure to open or use a destination, never an unknown confirmation."""
 
 
+PREREQUISITE='先做完任务「方块对决·命运博弈」'
+
+
+def check_lesson(t,f,label):
+    if see.unfinished_lesson(t,f,label):
+        t.sleep(.22)
+        fresh=shot(t)
+        _check_popup(t,fresh)
+        if see.unfinished_lesson(t,fresh,see.text(t,fresh,(.008,.02,.28,.099))):
+            raise Paused(PREREQUISITE)
+
+
+class MapCheck:
+    """Carry one scan's progress through automatic retries, never through a settlement."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.deadline=None
+        self.known=set()
+        self.place=''
+
+    def check(self,place='',values=None):
+        now=time.monotonic()
+        if self.deadline is not None and now>=self.deadline:
+            raise Paused('核对进度已 3 分钟无进展 · '+self.place)
+        if place:
+            self.place=place
+            if self.deadline is None:
+                self.deadline=now+180
+        if values:
+            new={key for key,state in values.items() if state!='unknown'}-self.known
+            if new:
+                self.known.update(new)
+                self.deadline=now+180
+
+
 def button(t, f, area, label):
     hits=[b for b in see.boxes(t,f,area) if see.clean(b.name)==label]
     return hits[0] if len(hits)==1 else None
@@ -26,6 +63,9 @@ def button(t, f, area, label):
 def _check_popup(t,f):
     if see.confirm(t,f):
         raise Paused('进入地图时检测到确认框，未操作')
+    watch=getattr(t,'_reading_map',None)
+    if watch:
+        watch.check()
 
 
 _BEACONS=('中枢信标','小型信标')
@@ -207,6 +247,10 @@ def _open(t, want_map):
             else:
                 t.sleep(.38)
             continue
+        label=see.text(t,f,(.008,.02,.28,.099))
+        check_lesson(t,f,label)
+        if label=='任务' and getattr(t,'_reading_map',None):
+            t._reading_map.check('停在任务页，未进入对手地图')
         if not left_map and not actions and not opens and _world_map(t,f):
             if manual_walk(t):
                 raise Paused('手动跑图中，请先退出大地图再继续')
@@ -221,7 +265,6 @@ def _open(t, want_map):
             converse(t,'兰德里',after=True)
             end=time.monotonic()+33
             continue
-        label=see.text(t,f,(.008,.02,.28,.099))
         if not daily_checked and not (actions or opens) and _daily_card(t,f):
             daily_checked=True
             end=time.monotonic()+33
@@ -422,8 +465,21 @@ def _stable(t, view, frame, selected=''):
     return view,frame,levels,accepted
 
 
-def snapshot(t, *, opening=False):
+def snapshot(t, *, opening=False, watch=None):
     """Unvisited slots stay unknown. Explicit progress checks always scan all tabs."""
+    # Only check the deadline while reading a map. A reconnect may first
+    # return to combat, an active match or a confirmation owned by the player.
+    t._reading_map=watch or MapCheck()
+    try:
+        result=_snapshot(t,opening,t._reading_map)
+        t._reading_map.check()
+        return result
+    finally:
+        t._reading_map=None
+
+
+def _snapshot(t,opening,watch):
+    watch.check('未进入寻找对手地图')
     states={k:'unknown' for r in ROSTER.values() for k in _slots(r)}
     view,f=open_map(t)
     forecast=(opening and getattr(t,'_caps_scan',None) is None
@@ -435,6 +491,7 @@ def snapshot(t, *, opening=False):
     levels=[]
     first=1 if opening and view.level==1 else view.page
     for page in (first,*(i for i in PAGES if i!=first)):
+        watch.check(f'对手地图第 {page} 页')
         t.info_set('阶段',f'核对各页对手及难度 · 第 {page} 页')
         try:
             if page!=view.page:
@@ -447,6 +504,7 @@ def snapshot(t, *, opening=False):
         trace(t,'frame',scene='map',image=f)
         levels.extend(observations)
         states.update(values)
+        watch.check(values=values)
         t.info_set(f'地图 {page}', '、'.join(view.read))
         if getattr(t,'_caps_scan',None) is not None:
             from . import caps

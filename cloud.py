@@ -201,12 +201,51 @@ _POINTER_OWNER="""install => {
 }"""
 
 
+class _FrameStats:
+    """No text or images from the page may cross the diagnostics channel."""
+    def __init__(self):
+        self.enabled=os.environ.get('DUEL_WORKER_PIPE')=='1'
+        self.width=self.height=0
+        self.scale=self.zoom=1
+        self.renderer='none'
+        self.reset()
+
+    def reset(self):
+        self.counts=dict.fromkeys(('direct','empty','dialog','error','stream','raf','screenshot','fit','front'),0)
+        self.due=time.monotonic()+30
+
+    def record(self,key):
+        if not self.enabled:
+            return
+        self.counts[key]+=1
+        if key in ('error','screenshot') and self.counts[key]==1:
+            self.emit('error' if key=='error' else 'fallback')
+        elif key not in ('empty','dialog','error') and time.monotonic()>=self.due:
+            # Count a miss and the resulting read in the same sample.
+            self.emit('sample')
+
+    def emit(self,event):
+        if not self.enabled or not any(self.counts.values()):
+            return
+        data=dict(event=event,renderer=self.renderer,width=self.width,height=self.height,
+                  scale=round(self.scale,4),zoom=round(self.zoom,4),**self.counts)
+        try:
+            print('@frames '+json.dumps(data,separators=(',',':')),flush=True)
+        except OSError:
+            self.enabled=False
+        # Error snapshots are cumulative within the current 30-second interval.
+        if event in ('end','sample'):
+            self.reset()
+
+
 class _GameDisplay:
     """One dedicated Chrome tab. Keep the stream and OCR at 1080p, scale only its presentation."""
     def __init__(self,page):
         self.cdp=page.context.new_cdp_session(page)
         self.outer=None
         self.scale=self.zoom=1
+        self.lobby=None
+        self.stats=_FrameStats()
 
     def restore(self,page):
         if self.outer is not None:
@@ -218,6 +257,16 @@ class _GameDisplay:
     def fit(self,page,lobby):
         # Measure the content area, excluding the actual tab strip, taskbar
         # and window frame. A maximized and a restored window differ here.
+        if self.outer is not None and self.lobby==lobby:
+            # A retry on the same page must not briefly drop the fitted scale.
+            current=page.evaluate("""() => [outerWidth,outerHeight,!!document.fullscreenElement,
+                innerWidth,innerHeight,visualViewport.scale,devicePixelRatio]""")
+            if (current[:3]==self.outer and current[3:5]==[VIEWPORT['width'],VIEWPORT['height']]
+                    and all(abs(x-1)<=.001 for x in current[5:])):
+                view=self.cdp.send('Page.getLayoutMetrics')['cssVisualViewport']
+                if abs(view.get('zoom',1)-self.zoom)<=.001:
+                    page.evaluate('s=>window.__duelScale=s',self.scale*self.zoom)
+                    return
         self.restore(page)
         self.cdp.send('Emulation.setPageScaleFactor',{'pageScaleFactor':1})
         view=self.cdp.send('Page.getLayoutMetrics')['cssVisualViewport']
@@ -235,6 +284,10 @@ class _GameDisplay:
         self.cdp.send('Emulation.setDeviceMetricsOverride',dict(
             **size,deviceScaleFactor=1/self.zoom,mobile=False,scale=self.scale,dontSetVisibleSize=True))
         self.outer=outer
+        self.lobby=lobby
+        self.stats.width,self.stats.height=w,h
+        self.stats.scale,self.stats.zoom=self.scale,self.zoom
+        self.stats.record('fit')
         page.evaluate('s=>window.__duelScale=s',self.scale*self.zoom)
 
 
@@ -278,6 +331,7 @@ def _player_walk(page,enabled):
 
 
 def _hand_back(page):
+    _stop_frame_stream(page)
     try:
         _player_walk(page,True)
     except Exception:
@@ -985,6 +1039,8 @@ class Controls:
         self.check()
         self.release()
         self.p.bring_to_front()
+        if display:=getattr(self.p,'_duel_display',None):
+            display.stats.record('front')
         self.event.wait(.16)
         self.check()
         # An active tab may still have a control on the cloud toolbar focused.
@@ -1110,7 +1166,7 @@ def watch_stop(event):
 
 # Match CSS input coordinates and the rendered video, not Windows display
 # resolution. An adaptive 720p or 900p stream is fine if it fills the viewport.
-STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
+STREAM_VIEW="""async (elements, {roots, size, action, outer, scale}) => {
     // Playwright :visible includes zero-opacity and off-screen decoder layers.
     const shown=elements.filter(el=>{
         const r=el.getBoundingClientRect();
@@ -1120,7 +1176,10 @@ STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
     const container=el=>el.closest(roots);
     const managed=shown.filter(container);
     const candidates=managed.length ? managed : shown;
-    if (!candidates.length) return 'missing';
+    if (!candidates.length) {
+        window.__duelFrameStream?.stop();
+        return 'missing';
+    }
     const full=candidates.filter(el=>{
         const b=el.getBoundingClientRect();
         return Math.abs(b.width-innerWidth)<=1 && Math.abs(b.height-innerHeight)<=1 &&
@@ -1135,6 +1194,9 @@ STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
             v.tagName===full[1].tagName) return 'multiple';
         v=full.find(el=>el.tagName==='CANVAS');
     }
+    const previous=window.__duelFrameStream;
+    if (previous && (previous.source!==v || previous.width!==v.width || previous.height!==v.height))
+        previous.stop();
     if (action==='probe') return 'present';
     const canvas=v.tagName==='CANVAS';
     const w=canvas?v.width:v.videoWidth, h=canvas?v.height:v.videoHeight;
@@ -1192,14 +1254,14 @@ STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
     }
     if (action!=='capture' && action!=='capture_canvas') return canvas ? 'canvas' : 'video';
     if (canvas!==(action==='capture_canvas')) return issue('resize');
-    if (document.querySelector('[aria-modal=true]:not([hidden])')) return null;
-    const c=document.createElement('canvas');
-    c.width=innerWidth; c.height=innerHeight;
-    try {
-        c.getContext('2d',{alpha:false}).drawImage(v,0,0,c.width,c.height);
+    // A composited dialog must never be silently replaced by the game underneath.
+    const dialog=()=>document.querySelector('[aria-modal=true]:not([hidden])');
+    if (dialog()) return {miss:'dialog'};
+    function read(source) {
+        const c=document.createElement('canvas');
+        c.width=innerWidth; c.height=innerHeight;
+        c.getContext('2d',{alpha:false}).drawImage(source,0,0,c.width,c.height);
         if (canvas) {
-            // Some WebGL players clear the drawing buffer after presenting
-            // each frame. Use the composited surface for blank or tainted data.
             const test=document.createElement('canvas');
             test.width=12; test.height=8;
             const ctx=test.getContext('2d');
@@ -1208,8 +1270,83 @@ STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
             if (!pixels.some((v,i)=>i%4!==3 && v>4)) return null;
         }
         return c.toDataURL('image/jpeg',.97).split(',')[1];
-    } catch(e) { return null; }
+    }
+    let miss='empty';
+    try {
+        const data=read(v);
+        if (data) return {method:'direct',data};
+    } catch { miss='error'; }
+    // WebGL may discard its buffer immediately after presentation. An unattached
+    // video sees completed frames without asking Chrome to change the viewport.
+    function deadline(promise,ms) {
+        let timer;
+        const expired=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),ms)});
+        return Promise.race([promise,expired]).finally(()=>clearTimeout(timer));
+    }
+    function valid() {
+        return v.isConnected && (canvas ? v.width===w && v.height===h : !v.ended) &&
+               innerWidth===size.width && innerHeight===size.height;
+    }
+    if (canvas && v.captureStream) {
+        let state=window.__duelFrameStream;
+        try {
+            if (!state) {
+                const video=document.createElement('video');
+                video.muted=true;
+                video.playsInline=true;
+                const stream=v.captureStream();
+                const stop=()=>{
+                    if (window.__duelFrameStream!==state) return;
+                    delete window.__duelFrameStream;
+                    window.removeEventListener('pagehide',stop);
+                    observer.disconnect();
+                    video.pause();
+                    video.srcObject=null;
+                    for (const track of stream.getTracks()) track.stop();
+                };
+                const observer=new MutationObserver(()=>{if (!v.isConnected) stop()});
+                state=window.__duelFrameStream={source:v,width:w,height:h,video,stop};
+                observer.observe(document,{childList:true,subtree:true});
+                window.addEventListener('pagehide',stop);
+                video.srcObject=stream;
+                await deadline(video.play(),400);
+            }
+            const {video}=state;
+            // Wait for a new presentation, never replay the previous winning frame.
+            let id;
+            const ready=new Promise(resolve=>{
+                id=video.requestVideoFrameCallback(()=>resolve(true));
+            });
+            const fresh=await deadline(ready,180);
+            if (!fresh) video.cancelVideoFrameCallback(id);
+            if (!valid() || state!==window.__duelFrameStream) return issue('resize');
+            if (dialog()) return {miss:'dialog'};
+            const data=fresh && video.readyState>=2 && read(video);
+            if (data) return {method:'stream',miss,data};
+            state.stop();
+        } catch { state?.stop(); }
+    }
+    // Read synchronously inside the callback, before the drawing buffer clears.
+    let id;
+    const pending=new Promise(resolve=>{
+        id=requestAnimationFrame(()=>{
+            try { resolve(valid() && read(v)); } catch { resolve(null); }
+        });
+    });
+    const data=await deadline(pending,200);
+    cancelAnimationFrame(id);
+    if (!valid()) return issue('resize');
+    if (dialog()) return {miss:'dialog'};
+    return data ? {method:'raf',miss,data} : {miss};
 }"""
+
+
+def _stop_frame_stream(page):
+    try:
+        if not page.is_closed():
+            page.evaluate('() => window.__duelFrameStream?.stop()')
+    except Exception:
+        pass  # A discarded execution context already lost its in-page player.
 
 
 _LAYOUT_ERRORS=('resize','refit','bounds','aspect','low')
@@ -1239,6 +1376,14 @@ def stream_view(page,action='layout'):
     result=page.locator(PLAYER).evaluate_all(STREAM_VIEW,dict(
         roots=GAME_ROOTS,size=VIEWPORT,action=action,
         outer=display.outer if display else None,scale=display.scale*display.zoom if display else 1))
+    if action.startswith('capture') and isinstance(result,dict) and 'status' not in result:
+        if display:
+            display.stats.renderer='canvas' if action=='capture_canvas' else 'video'
+            if result.get('miss'):
+                display.stats.record(result['miss'])
+            if result.get('method'):
+                display.stats.record(result['method'])
+        return result.get('data')
     if isinstance(result,dict) and action!='measure':
         result=result['status']
     if action.startswith('capture') and result in ('multiple','missing','waiting',*_LAYOUT_ERRORS):
@@ -1402,6 +1547,8 @@ class Session:
             capture=base64.b64decode(encoded,validate=True)
         else:
             self.guard_input(reading=True)
+            if display:=getattr(self.p,'_duel_display',None):
+                display.stats.record('screenshot')
             capture=capture_css(self.p)
         f = cv2.imdecode(np.frombuffer(capture,np.uint8),cv2.IMREAD_COLOR)
         if f is None:
@@ -1557,6 +1704,7 @@ class _Progress:
         self.used=self.wins=self.defeats=self.failures=self.misses=0
         self.in_flight=False
         self.profile=''
+        self.map_check=None
         self.pipe=os.environ.get('DUEL_WORKER_PIPE')=='1'
 
     def started(self):
@@ -1577,6 +1725,8 @@ class _Progress:
 
     def reset_retries(self):
         self.misses=self.failures=0
+        if self.map_check is not None:
+            self.map_check.reset()
 
     def retry(self,event,reason):
         if event.is_set():
@@ -1706,6 +1856,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
     logging.disable(logging.INFO)
     from onnxocr.onnx_paddleocr import ONNXPaddleOcr
     from BlockDuelTask import BlockDuelTask,exclusive_session
+    from wwduel.menu import MapCheck,PREREQUISITE
     from wwduel.travel import Paused
     from ok.util.config import Config
     from ok.feature.FeatureSet import FeatureSet
@@ -1842,6 +1993,9 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 event.lobby_reader=None
                 host.guard_input()
                 t=LiveTask(host,SimpleNamespace(tr=lambda x:x))
+                if progress.map_check is None:
+                    progress.map_check=MapCheck()
+                t._map_check=progress.map_check
                 t.duel_hotkeys=hotkeys
                 t.config=LaunchSettings(t,root/Config.config_folder/'BlockDuelTask.json')
                 if table:
@@ -1872,6 +2026,14 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                         retained=_return_after_claim(t,page,event)
                     return
                 reason=t.stopped_reason
+                if reason==PREREQUISITE:
+                    # Completing the lesson requires unrestricted player control.
+                    # Keep this tab reusable for a fresh Start, with no retry loop.
+                    print('  提示   '+reason,flush=True)
+                    result=1
+                    if keep_world and not okww:
+                        retained='failed'
+                    return
                 if not progress.automatic:
                     result=1
                     return
@@ -1918,6 +2080,9 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
             finally:
                 if host is not None:
                     host.interaction.release()
+                _stop_frame_stream(page)
+                if display:=getattr(page,'_duel_display',None):
+                    display.stats.emit('end')
                 if t is not None and progress.automatic:
                     progress.wins+=getattr(t,'wins',0)
                     progress.defeats+=getattr(t,'duel_defeats',0)

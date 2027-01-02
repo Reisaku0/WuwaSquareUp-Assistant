@@ -53,7 +53,11 @@ function displayIssue(reason){
   })[kind]||['游戏画面没对齐','看一下云游戏窗口'];
   return [title,tip,size,advice];
 }
+const lesson='先做完任务「方块对决·命运博弈」';
+const stalledMap='核对进度已 3 分钟无进展';
 function advise(reason,button='「继续」'){
+  if(reason===lesson)return [lesson,'跟曼弗雷德学完进阶规则，再点开始'];
+  if(reason.startsWith(stalledMap+' · '))return [stalledMap,reason.slice(stalledMap.length+3)+'。回到大世界，再点'+button+'。'];
   const issue=displayIssue(reason);
   if(issue)return [issue[0],issue[1]+'，再点'+button+'。'];
   if(/云鸣潮页面已离开/.test(reason))return ['云鸣潮页面已离开','回到原来的云鸣潮页面，再点'+button+'。'];
@@ -80,6 +84,10 @@ function recommend(who,why=''){
     full:(gear?'装备还不够打曼弗雷德，先打'+who+'。':'推荐先打'+who+'。不按顺序也行，走到谁旁边就打谁。')};
 }
 function paused(reason,local=false){
+  if(reason.startsWith(stalledMap+' · ')){
+    const [action,full]=advise(reason);
+    return {kind:'need',action,detail:full,full,recheck:true,local,reason,who:''};
+  }
   const issue=displayIssue(reason);
   if(issue)return {kind:'need',action:issue[0],detail:issue[1],full:issue[1]+'，再点「继续」。',recheck:true,local,reason,who:''};
   const item=[

@@ -50,6 +50,7 @@ rem Windows PowerShell reads the plain script below. No extracted script or poli
             'a06de7985a3cbb632a20850fad3d670ae36d808b7b5bf46baf4e868bcb99cfdb'  # 1.2.9
             '657f9b0ed73406e9915ef0102ab430cceccac8e9ed5a4bfe98f376c02dfcdaa3'  # 1.2.10
             'bc9c893596dfa9adb3ccc920e996f9d46f136a7aeb98cbd6aa943638762c1625'  # 1.2.11
+            'd254790140f86ae948137a849c1df85088325aad49bf45ca8177a976d26eb25b'  # 1.2.12-rc1
         )
         '开源许可与致谢.txt' = @(
             '4ce763f2b5fef8a3480a6d1a8c6cc7b7dd837b095bd7d52c1d158319074685b9'  # 1.2.2 - 1.2.6

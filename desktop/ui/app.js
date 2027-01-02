@@ -168,7 +168,8 @@ function paint(s){
   run.disabled=mode==='stopping';
   run.classList.toggle('stop',running);
   run.setAttribute('aria-pressed',String(Boolean(checking&&queued)));
-  run.querySelector('span').textContent=mode==='stopping'?'正在停下':running?'停下':checking&&queued?'准备好就开始':broken?'修复并开始':mode==='failed'||mode==='stopped'?'继续':'开始';
+  const restartLesson=mode==='failed'&&phase===lesson;
+  run.querySelector('span').textContent=mode==='stopping'?'正在停下':running?'停下':checking&&queued?'准备好就开始':broken?'修复并开始':restartLesson?'开始':mode==='failed'||mode==='stopped'?'继续':'开始';
   run.querySelector('use').setAttribute('href',waiting?'#wait':running?'#stop':broken?'#repeat':'#play');
   run.querySelector('svg').classList.toggle('spin',waiting);
   run.querySelector('kbd').hidden=mode!=='running';

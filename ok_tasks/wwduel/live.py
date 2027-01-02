@@ -137,6 +137,7 @@ class ScreenPort:
             return False
         if sense.read_map(t,f):
             return False
+        menu.check_lesson(t,f,sense.text(t,f,(.008,.02,.28,.099)))
         if stash.current_page(t,f):
             self._entry_stash=self.inspect(claim=False)
             return False
@@ -171,8 +172,9 @@ class ScreenPort:
                 t.sleep(.21)
                 world=shot(t)
         t.info_set('阶段','核对各页对手及难度')
+        watch=getattr(t,'_map_check',None) or menu.MapCheck()
         for turn in range(3):
-            level,states=menu.snapshot(t,opening=self._initial_read)
+            level,states=menu.snapshot(t,opening=self._initial_read,watch=watch)
             self.nearby=t._entry_table or self.nearby
             try:
                 view=Map.read(level,states)
@@ -183,6 +185,7 @@ class ScreenPort:
                 continue
             # _stable has already retried uncertain slots locally. The planner
             # can use verified objectives and never credits an unknown stamp.
+            watch.reset()
             t.info_set('地图识别',f'命运等级 {view.level} · 已首胜 {len(routes.FIRSTS & view.done)}/{len(routes.FIRSTS)} 人 · 已确认 {len(view.done)}/64 档')
             trace(t,'map',rank=view.level,
                   states={'/'.join(k):v for k,v in states.items()})

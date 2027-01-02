@@ -286,6 +286,40 @@ def once(t,f):
 def title(line):
     return '命运博弈' in line or '方块对决' in line
 
+
+def unfinished_lesson(t,f,label):
+    """Require the selected quest's title, a lesson objective and its empty checkbox."""
+    if label!='任务':
+        return False
+    rows=boxes(t,f,(.43,.075,.88,.36),target_height=1440)
+    heading=next((b for b in rows if clean(b.name)=='方块对决命运博弈'),None)
+    if not heading:
+        return False
+    h=f.shape[0]
+    for b in rows:
+        line=clean(b.name)
+        if '进阶规则' not in line or not ('命运博弈' in line or '曼弗雷德' in line):
+            continue
+        y=b.center()[1]
+        if not .06*h<y-heading.center()[1]<.21*h:
+            continue
+        # OCR sometimes merges the square into the text, or reads it as 口.
+        # Inspect the rim and interior at the left edge of the quest heading.
+        x=heading.x
+        patch=f[y-round(.026*h):y+round(.026*h),x-round(.012*h):x+round(.044*h),:3]
+        gray=cv2.cvtColor(patch,cv2.COLOR_BGR2GRAY)
+        mask=(gray>120).astype('uint8')
+        for u,v,w,d,_ in cv2.connectedComponentsWithStats(mask)[2][1:]:
+            if not (.018*h<w<.035*h and .018*h<d<.035*h and .79<w/d<1.25):
+                continue
+            box=mask[v:v+d,u:u+w]
+            edges=(box,box[::-1],box.T,box.T[::-1])
+            middle=patch[v+d//4:v+d-d//4,u+w//4:u+w-w//4]
+            if middle.max()<145 and all(edge[:len(edge)//4].max(axis=0).mean()>.8 for edge in edges):
+                return True
+    return False
+
+
 def active_page(f):
     bright=[_white(f,(.054,y-.023,.081,y+.023)) for y in (.283+.089*i for i in range(7))]
     i=int(np.argmax(bright))
