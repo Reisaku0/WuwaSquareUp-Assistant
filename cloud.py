@@ -325,6 +325,12 @@ def capture_css(page,*,clip=None,timeout=4200):
     return base64.b64decode(image['data'],validate=True)
 
 
+def _show_game(page):
+    window=getattr(page,'_duel_window',None)
+    if window is not None:
+        window.show()
+
+
 def _player_walk(page,enabled):
     if getattr(page,'_duel_display',None) is not None and not page.is_closed() and page.url.startswith(CLOUD):
         page.evaluate('enabled=>window.__duelPlayerWalk?.(enabled)',enabled)
@@ -332,6 +338,7 @@ def _player_walk(page,enabled):
 
 def _hand_back(page):
     _stop_frame_stream(page)
+    _show_game(page)
     try:
         _player_walk(page,True)
     except Exception:
@@ -349,22 +356,44 @@ def dedicated_page(pw,event,*,manual=False,browser_installer=None):
     exe=(browser_installer or chrome_binary)(pw,event)
     if event.is_set():
         raise Stopped('已按 F8 停止')
-    try:
-        context=pw.chromium.launch_persistent_context(
-            user_data_dir=profile,executable_path=exe,headless=False,chromium_sandbox=True,
+    factory=None if manual else getattr(event,'window_factory',None)
+    hidden=bool(factory and event.background and not event.manual.is_set())
+
+    def open_chrome(background):
+        return pw.chromium.launch_persistent_context(
+            user_data_dir=profile,executable_path=exe,headless=background,chromium_sandbox=True,
             no_viewport=True,locale='zh-CN',accept_downloads=False,
             ignore_default_args=['--password-store=basic','--use-mock-keychain'],
-            args=['--start-maximized','--no-default-browser-check','--no-first-run',
+            args=[factory.size() if background else '--start-maximized','--no-default-browser-check','--no-first-run',
                   '--disable-extensions','--disable-sync','--force-device-scale-factor=1',
                   '--force-color-profile=srgb','--disable-direct-composition',
                   '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows',
                   '--disable-renderer-backgrounding'])
-    except BrowserError as exc:
-        raise Stopped('无法启动专用 Chrome，请勿重复启动任务，并检查浏览器目录是否可写') from exc
+    context=None
     try:
+        while True:
+            try:
+                context=open_chrome(hidden)
+                page=context.pages[0] if context.pages else context.new_page()
+                page._duel_display=_GameDisplay(page)
+                if factory:
+                    page._duel_window=factory(page,event,hidden)
+                break
+            except Exception as exc:
+                # Only switch before navigation. Never reconnect a live game
+                # merely to display it, or wait on an unreturnable window.
+                if not hidden:
+                    raise Stopped('无法启动专用 Chrome，请勿重复启动任务，并检查浏览器目录是否可写') from exc
+                if context:
+                    context.close()
+                    context=None
+                if event.is_set():
+                    raise Stopped('已按 F8 停止')
+                hidden=False
+                event.background=False
+                print('@background fallback',flush=True)
+                print('  提示   无法验证后台窗口，已切换至可见窗口',flush=True)
         print(f'  阶段   专用 Chrome {context.browser.version} · 扩展和同步已禁用',flush=True)
-        page=context.pages[0] if context.pages else context.new_page()
-        page._duel_display=_GameDisplay(page)
         if not manual:
             page.add_init_script(script=f'if (location.origin==="https://mc.kurogames.com") ({_POINTER_OWNER})({FAKE_POINTER_LOCK_JS})')
         try:
@@ -375,7 +404,7 @@ def dedicated_page(pw,event,*,manual=False,browser_installer=None):
             raise Disconnected('专用 Chrome 暂时无法连接云鸣潮') from exc
         yield page
     finally:
-        if context.browser and context.browser.is_connected():
+        if context and context.browser and context.browser.is_connected():
             context.close()
 
 
@@ -683,12 +712,17 @@ def resume_stream(page,event,*,wait_login=False):
     while True:
         if event.is_set() or page.is_closed() or not page.url.startswith(CLOUD):
             raise Stopped('云游戏页面已离开或收到停止指令')
+        window=getattr(page,'_duel_window',None)
+        if window is not None:
+            window.sync()
         text=check_cloud_notice(page)
         # The player may have to choose the queue. Neither queue status uses
         # up the login or launch timeout, even when a canvas already exists.
         pending=_queue_state(text)
         if pending:
             if queue!=pending:
+                if pending==_QUEUE_PICK:
+                    _show_game(page)
                 restore_lobby(page,force=True)
                 print('  阶段   '+pending,flush=True)
             queue=pending
@@ -723,6 +757,7 @@ def resume_stream(page,event,*,wait_login=False):
                 event.wait(.35)
                 continue
             if login_until is None:
+                _show_game(page)
                 print('  阶段   请在专用 Chrome 完成登录或验证，登录后自动继续 · F8 停止',flush=True)
                 login_until=time.monotonic()+600
             event.wait(.75)
@@ -759,6 +794,7 @@ def resume_stream(page,event,*,wait_login=False):
                     if not notified and dismissals<3 and _dismiss_lobby_cover(page,event):
                         dismissals+=1
                     elif not notified:
+                        _show_game(page)
                         print('  阶段   '+_LOBBY_WAIT,flush=True)
                         notified=True
                     event.wait(.6)
@@ -827,6 +863,7 @@ def resume_stream(page,event,*,wait_login=False):
                 launched=True
                 print('  阶段   等待恢复云端画面',flush=True)
             elif elapsed>=7 and not days and minutes is None:
+                _show_game(page)
                 _time_check(text,event)
                 restore_lobby(page,force=True)
                 awaiting_entry=True
@@ -1019,6 +1056,8 @@ class Controls:
     def player_walk(self,enabled):
         self.release()
         if not self.event.is_set():
+            if enabled:
+                _show_game(self.p)
             _player_walk(self.p,enabled)
 
     @property
@@ -1038,9 +1077,10 @@ class Controls:
         # Called only after repeated failed movement on a verified world screen.
         self.check()
         self.release()
-        self.p.bring_to_front()
-        if display:=getattr(self.p,'_duel_display',None):
-            display.stats.record('front')
+        if not getattr(getattr(self.p,'_duel_window',None),'hidden',False):
+            self.p.bring_to_front()
+            if display:=getattr(self.p,'_duel_display',None):
+                display.stats.record('front')
         self.event.wait(.16)
         self.check()
         # An active tab may still have a control on the cloud toolbar focused.
@@ -1078,6 +1118,7 @@ class TaskEvent(threading.Event):
         self.guide=None
         self.manual=threading.Event()
         self.auto_walk=auto
+        self.background=False
         if not auto:
             self.manual.set()
         self.expected_minutes=EXPECTED_MINUTES.get(goal,0)
@@ -1095,7 +1136,7 @@ class TaskEvent(threading.Event):
             if not self.is_set() and self.walk_override:
                 _walk_state(self,self.auto_walk)
 
-    def request_start(self,goal,auto,limit):
+    def request_start(self,goal,auto,limit,*,background=False):
         # Only a fresh click after the handoff may re-arm this worker. Neither
         # queued input from the last route nor a second click can do it.
         with self.lock:
@@ -1105,6 +1146,7 @@ class TaskEvent(threading.Event):
             self.guide=None
             self.expected_minutes=EXPECTED_MINUTES[goal]
             self.has_estimate=False
+            self.background=background
             self.auto_walk=auto
             if auto:
                 self.manual.clear()
@@ -1520,6 +1562,9 @@ class Session:
         return status
 
     def guard_input(self,*,reading=False):
+        window=getattr(self.p,'_duel_window',None)
+        if reading and window is not None:
+            window.sync(playing=True)
         status=self.video_layout()
         if (reading and status in _LAYOUT_ERRORS and
                 not self.interaction.held and not self.interaction.buttons):
@@ -1983,6 +2028,8 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 launched=reconnect and resume_stream(page,event,wait_login=not okww)
                 fit_viewport(page)
                 host=Session(page,None,event,launched=launched)
+                if progress.pipe:
+                    print('@renderer '+host.renderer,flush=True)
                 host.reconnect=reconnect
                 host.budget_used=0
                 templates=dict(okww_config['template_matching'])

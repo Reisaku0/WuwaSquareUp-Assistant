@@ -63,15 +63,15 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .intro h1 { white-space: nowrap }
 .intro b { color: var(--ink) }
 
-#options { display: flex; align-items: center; gap: 16px; min-height: 36px; margin-block: clamp(8px, 1.6vh, 14px) }
-#walk { min-height: 36px }
-#walk span { display: flex; align-items: center; width: 42px; height: 24px; padding: 3px; border-radius: 20px; background: var(--line); outline: 1px solid var(--dim) }
-#walk span::before { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--bone); transition: transform .15s }
-#walk[aria-checked=true] span { background: var(--jade); outline-color: var(--jade-high) }
-#walk[aria-checked=true] span::before { transform: translateX(18px) }
-#walk:disabled { opacity: .5 }
-#walkHelp { flex: 1; margin: 0; text-wrap: balance }
-#walk[aria-checked=false] + #walkHelp { color: var(--gold) }
+#options { display: flex; align-items: center; gap: 16px; flex: none; margin-block: clamp(8px, 1.6vh, 14px) }
+#options button { min-height: 36px }
+#options button span { display: flex; align-items: center; width: 42px; height: 24px; padding: 3px; border-radius: 20px; background: var(--line); outline: 1px solid var(--dim) }
+#options button span::before { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--bone); transition: transform .15s }
+#options [aria-checked=true] span { background: var(--jade); outline-color: var(--jade-high) }
+#options [aria-checked=true] span::before { transform: translateX(18px) }
+#options button:disabled { opacity: .5 }
+#walkHelp { flex: 1; margin: 0; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere }
+#walk[aria-checked=false] ~ #walkHelp { color: var(--gold) }
 #free { margin-left: auto; white-space: nowrap }
 #free.short { color: var(--wine-high) }
 
@@ -265,6 +265,9 @@ dialog .secondary { color: var(--ink) }
   corner-shape: bevel;
 }
 
+@media (max-width: 1024px) {
+  #free.short { max-width: 12em; text-align: right; white-space: normal; word-break: keep-all }
+}
 @media (max-width: 900px) {
   .face { padding-inline: 12px }
   .primary { min-width: 200px }
@@ -280,4 +283,5 @@ dialog .secondary { color: var(--ink) }
   .live #control { padding-block: 16px }
   #home:not(.live) .face { padding-bottom: 8px }
   #home:not(.live) .routeTitle { line-height: 44px }
+  #home:not(.live):has(.tally:not([hidden])) .gets { min-height: 1lh; margin-block: 4px 0 }
 }

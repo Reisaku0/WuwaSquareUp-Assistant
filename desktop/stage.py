@@ -34,7 +34,7 @@ def stage():
     copy(PROJECT/'cloud.py',APP/'duel/cloud.py')
     for path in tree(BUILD/'policy-stage/policy'):
         copy(path,APP/'duel/ok_tasks/wwduel/numeric/policy'/path.name)
-    for name in ['worker.py','app.py','icon.ico','chrome.sha256','chrome-retired.sha256']:
+    for name in ['worker.py','app.py','background.py','icon.ico','chrome.sha256','chrome-retired.sha256']:
         if (HERE/name).is_file():
             copy(HERE/name,APP/'desktop'/name)
     for name in ['ui','notices']:
