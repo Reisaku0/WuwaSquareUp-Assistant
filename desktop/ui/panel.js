@@ -53,7 +53,7 @@ function board(action,detail='',{view='',tone=''}={}){
   node('current').dataset.tone=tone;
   put('action',action);
   put('detail',detail.replace(/(\d+) (枚|点|秒|米|分|轮)/g,'$1\u00a0$2'));
-  node('guide').hidden=!(canGuide&&(view==='travel'||tone==='need'));
+  node('guide').hidden=!(canGuide&&(view==='travel'||view==='transfer'||tone==='need'));
 }
 function opponent(name,level=''){
   if(name!==rival){health=null;distance=null;put('level','')}
@@ -161,11 +161,12 @@ function record(row){
     return;
   }
   if(tag==='当前决策')return decision(text);
-  let step=explain(row);
+  let step=explain(row,node('current').dataset.view==='transfer'&&!autoWalk);
   if(!step||step.early&&rival)return;
   if(tag==='建议对手')suggestion=step;
   if(tag==='带路'&&step.recommend&&!step.why&&suggestion?.who===step.who)step=suggestion;
-  waiting=step.recheck?'已暂停':step.recommend?'你在跑图':step.kind==='need'?'等你操作':
+  const walking=step.recommend||(step.transfer&&step.kind==='need');
+  waiting=step.recheck?'已暂停':walking?'你在跑图':step.kind==='need'?'等你操作':
     step.action==='正在排队'?'排队中':'';
   if(tag==='配装'&&text.startsWith('方案已满 · '))note(time,'改了最下面那套配装');
   if(tag==='提示'&&text.includes('时长可能不足'))note(time,'时长可能不够',text.split(' · ')[0],'warn');
@@ -185,7 +186,11 @@ function record(row){
   }
   if(tag==='徽记进度')note(time,'徽记',text.split(' · ')[0]);
   if(step.who!==undefined)opponent(step.who,step.level);
-  if(step.kind==='travel')travel(step);
+  if(step.transfer){
+    canGuide=true;
+    node('guide').removeAttribute('data-urge');
+    board(step.action.replace('，','，\n'),step.detail,{view:'transfer',tone:step.kind==='need'?'need':''});
+  }else if(step.kind==='travel')travel(step);
   else if(step.kind==='battle'){health=null;battle('准备投掷','throw')}
   else if(step.kind==='result'){
     health=null;

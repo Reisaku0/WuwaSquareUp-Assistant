@@ -173,7 +173,10 @@ _POINTER_OWNER="""install => {
     window.__duelPlayerWalk=enabled=>{
         if (player===enabled) return;
         player=enabled;
-        if (player) release.call(document);
+        // Only drop our simulated lock. The SDK interprets the synthetic
+        // unlock event from release() as Escape and opens the terminal.
+        // A real player-initiated exit still uses the native method above.
+        if (player) window.__okFakePointerLock=null;
         else unlock();
     };
     // CDP scales client coordinates, but Chrome reports camera deltas in
@@ -534,8 +537,81 @@ def login_prompt(page,event=None):
     return visible
 
 
+_LOBBY_HINT='点击空白区域关闭'
+_LOBBY_WAIT='先关掉云鸣潮的弹窗 · 关掉后助手会接着来'
+
+
+def _lobby_cover(page,entry):
+    """A plain overlay can intercept the entry even without a dialog role."""
+    if page.locator('dialog:visible,[aria-modal=true]:visible,[role=dialog]:visible').count():
+        return True
+    if page.get_by_text(_LOBBY_HINT,exact=True).filter(visible=True).count():
+        return True
+    return entry.evaluate_all("""buttons => {
+        if (buttons.length!==1) return true;
+        const el=buttons[0];
+        const r=el.getBoundingClientRect();
+        const top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        return !!top && !el.contains(top) && !top.contains(el);
+    }""")
+
+
+def _dismiss_lobby_cover(page,event):
+    """Only a verified, non-interactive part of the hint's own backdrop."""
+    hint=page.get_by_text(_LOBBY_HINT,exact=True).filter(visible=True)
+    entry=page.get_by_text('进入游戏',exact=True).filter(visible=True)
+    if hint.count()!=1 or entry.count()!=1 or login_prompt(page,event):
+        return False
+    label=hint.element_handle(timeout=500)
+    button=entry.element_handle(timeout=500)
+    text=check_cloud_notice(page)
+    if (_queue_state(text) or _DISCONNECT.search(text) or not page.url.startswith(CLOUD)
+            or event.is_set()):
+        return False
+    # Hit-test and dispatch together. A fading overlay must never pass a
+    # physical click to the underlying lobby, even during a long cloud frame.
+    return page.evaluate(r"""([label,entry,expected,notice])=>{
+        if (!label?.isConnected || !entry?.isConnected || label.innerText?.trim()!==expected ||
+            document.body.innerText.replace(/\s+/g,'').replaceAll('：',':')!==notice) return false;
+        const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
+        if (!visible(label) || !visible(entry) ||
+            [...document.querySelectorAll('input,textarea,[contenteditable=true],iframe')].some(visible))
+            return false;
+        const dialogs=[...document.querySelectorAll('dialog,[aria-modal=true],[role=dialog]')].filter(visible);
+        if (dialogs.some(d=>!d.contains(label))) return false;
+        let layer=label;
+        while (layer.parentElement && layer.parentElement!==document.body &&
+               !layer.parentElement.contains(entry) && !dialogs.includes(layer))
+            layer=layer.parentElement;
+        if (layer===label || layer.contains(entry) ||
+            /领取|购买|支付|登录|充值|兑换|续费|库币/.test(layer.innerText)) return false;
+        const r=layer.getBoundingClientRect();
+        const active='button,a,input,textarea,select,label,iframe,video,canvas,img,svg,[role=button],[role=link],[tabindex],[contenteditable=true]';
+        const range=document.createRange();
+        const walker=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT);
+        const avoid=[];
+        for(let n; n=walker.nextNode();) {
+            if (!n.data.trim()) continue;
+            range.selectNodeContents(n);
+            avoid.push(...range.getClientRects());
+        }
+        for (const [fx,fy] of [[.12,.18],[.88,.18],[.12,.78],[.88,.78],[.5,.85]]) {
+            const x=r.x+fx*r.width, y=r.y+fy*r.height;
+            const hit=document.elementFromPoint(x,y);
+            if (!hit || !layer.contains(hit) || hit.closest(active) ||
+                !['DIV','SECTION','DIALOG','ASIDE'].includes(hit.tagName) ||
+                (hit!==layer && (hit.onclick || getComputedStyle(hit).cursor==='pointer')) ||
+                avoid.some(b=>x>=b.left-8 && x<=b.right+8 && y>=b.top-8 && y<=b.bottom+8)) continue;
+            hit.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y}));
+            return true;
+        }
+        return false;
+    }""",[label,button,_LOBBY_HINT,text])
+
+
 def resume_stream(page,event,*,wait_login=False):
     """Let the user handle a first login. Only enter an authenticated cloud session."""
+    from playwright.sync_api import TimeoutError as BrowserTimeout
     restore_lobby(page)
     _forget_time(event)
     end=time.monotonic()+240
@@ -547,6 +623,8 @@ def resume_stream(page,event,*,wait_login=False):
     retried=False
     sample=None
     awaiting_entry=False
+    covered=notified=False
+    dismissals=0
     scans=0
     while True:
         if event.is_set() or page.is_closed() or not page.url.startswith(CLOUD):
@@ -560,6 +638,7 @@ def resume_stream(page,event,*,wait_login=False):
                 restore_lobby(page,force=True)
                 print('  阶段   '+pending,flush=True)
             queue=pending
+            covered=notified=False
             login_until=disconnected_at=None
             login_seen=entry_seen=None
             awaiting_entry=False
@@ -580,6 +659,7 @@ def resume_stream(page,event,*,wait_login=False):
             _forget_time(event)
             launched=False
             entry_seen=sample=None
+            covered=notified=False
             awaiting_entry=False
             # A saved login initially paints the signed-out shell.
             if login_seen is None:
@@ -599,6 +679,7 @@ def resume_stream(page,event,*,wait_login=False):
             login_until=None
         if _DISCONNECT.search(text):
             _forget_time(event)
+            covered=notified=False
             entry_seen=sample=None
             awaiting_entry=False
             if disconnected_at is None:
@@ -614,6 +695,28 @@ def resume_stream(page,event,*,wait_login=False):
             return launched
         elif not launched and entry.count()==1:
             disconnected_at=None
+            try:
+                if _lobby_cover(page,entry):
+                    if not covered:
+                        _forget_time(event)
+                    covered=True
+                    entry_seen=sample=None
+                    end=time.monotonic()+240
+                    if not notified and dismissals<3 and _dismiss_lobby_cover(page,event):
+                        dismissals+=1
+                    elif not notified:
+                        print('  阶段   '+_LOBBY_WAIT,flush=True)
+                        notified=True
+                    event.wait(.6)
+                    continue
+            except BrowserTimeout:
+                # The overlay or the entry vanished while it was being read.
+                sample=None
+                event.wait(.35)
+                continue
+            if covered:
+                covered=notified=awaiting_entry=False
+                end=time.monotonic()+240
             if awaiting_entry:
                 # A late balance update cannot click through a manual decision.
                 event.wait(1)
@@ -632,9 +735,7 @@ def resume_stream(page,event,*,wait_login=False):
             days=_pass_days(text)
             minutes=next(iter(values)) if len(values)==1 else None
             visual=None
-            modal='dialog:visible,[aria-modal=true]:visible,[role=dialog]:visible'
-            blocked=page.locator(modal).count()
-            if (not values and not days and elapsed>=3 and scans<3 and not blocked
+            if (not values and not days and elapsed>=3 and scans<3
                     and not re.search(r'(?:每日|领取|赠送|购买|兑换|上限)(?:剩余)?免费',text)):
                 scans+=1
                 try:
@@ -644,7 +745,7 @@ def resume_stream(page,event,*,wait_login=False):
                     print('  提示   大厅时长识别暂不可用 · '+type(exc).__name__,flush=True)
                     scans=3
             current=(minutes,days,visual is not None)
-            if (not blocked and (days or minutes is not None) and current==sample
+            if ((days or minutes is not None) and current==sample
                     and elapsed>=(2 if days or minutes else 5)):
                 # Revalidate after a slow screenshot/model load. Never mix
                 # readings from different lobby states or act behind a modal.
@@ -652,17 +753,26 @@ def resume_stream(page,event,*,wait_login=False):
                     continue
                 fresh=check_cloud_notice(page)
                 if (_queue_state(fresh) or _DISCONNECT.search(fresh) or _minute_values(fresh)!=values
-                        or _pass_days(fresh)!=days or page.locator(modal).count()):
+                        or _pass_days(fresh)!=days or _lobby_cover(page,entry)):
                     sample=None
                     event.wait(.4)
                     continue
                 _time_check(fresh,event,visual=visual)
                 if event.is_set():
                     raise Stopped('已按 F8 停止，未进入云游戏')
-                entry.click(timeout=2500)
+                try:
+                    entry.click(timeout=2500)
+                except BrowserTimeout:
+                    check_cloud_notice(page)
+                    if entry.count()==1 and not _lobby_cover(page,entry):
+                        raise
+                    # No blind retry. Classify the cover, login or queue on
+                    # the next pass, discarding both old balance samples.
+                    entry_seen=sample=None
+                    continue
                 launched=True
                 print('  阶段   等待恢复云端画面',flush=True)
-            elif elapsed>=7 and (blocked or (not days and minutes is None)):
+            elif elapsed>=7 and not days and minutes is None:
                 _time_check(text,event)
                 restore_lobby(page,force=True)
                 awaiting_entry=True
@@ -1633,8 +1743,6 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
             host.guard_input()
 
         def next_frame(self):
-            if getattr(event,'manual',None) and event.manual.is_set():
-                self.duel_follow=''
             frame=super().next_frame()
             profile=getattr(self,'duel_profile','')
             if progress.automatic and profile:

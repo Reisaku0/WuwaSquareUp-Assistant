@@ -29,7 +29,7 @@ PANEL=HERE/'ui/panel.html'
 HOME=Path(os.environ['LOCALAPPDATA'])/'WuwaBlockDuel'
 LOGDIR=HOME/'logs'
 APP_NAME='掷个大的！'
-VERSION='v1.2.9'
+VERSION='v1.2.10'
 GOALS={'fast':'拿满奖励','all':'全部收集','caps':'收瓶盖'}
 FINISHED={'fast':'奖励都领完了','all':'全部打完了','caps':'瓶盖收完了'}
 RETAINED={'@retained world':'已回到大世界，请自行关闭云游戏。',
@@ -422,7 +422,7 @@ class Engine(QObject):
     def set_walk(self,auto):
         self.settings.setValue('autoWalk',auto)
         self.state['autoWalk']=auto
-        self.note('路线','已开启自动跑图' if auto else '自己跑图 · 可自行选择对手')
+        self.note('路线','已开启自动跑图' if auto else '自己跑图 · 助手先送你到附近，你走最后一段')
 
     def launch(self,mode):
         if self.proc or self.retry_at:
@@ -592,6 +592,10 @@ class Engine(QObject):
             return
         if tag=='阶段' and self.current not in GOALS:
             self.state.update(hint=text,percent=-1)
+        elif tag=='阶段' and text.startswith('先关掉云鸣潮的弹窗'):
+            title,_,hint=text.partition(' · ')
+            self.state.update(phase=title,hint=hint)
+            self.alert_once(title,hint)
         elif tag=='阶段' and text.startswith('请确认免费时长'):
             self.state.update(phase='没读到免费时长',hint=text)
             self.alert_once('没读到免费时长','还有时长，就在云鸣潮里点「进入游戏」，后面助手接着来。')

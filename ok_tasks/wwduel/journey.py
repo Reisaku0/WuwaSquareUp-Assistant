@@ -176,7 +176,8 @@ class Journey:
                         reason=hint='先打别人攒装备'
                 io.message('当前桌',table+' · '+reason)
             io.message('建议对手',recommend.name+' · '+hint)
-            table=io.wait_table(recommend.name,exclude,need_gear=need_gear)
+            table=io.wait_table(recommend.name,exclude,mode=recommend.mode,
+                                repeat=recommend.target in view.done,need_gear=need_gear)
             if table is None or table=='@rescan':
                 return table
         return None
@@ -372,8 +373,24 @@ class Journey:
                 raise Unfinished('未经规划的重复挑战')
             self.following=''
             after=_credit(stash,view,step)
-            if not manual and plan is None and step.mode!='挑战赛' and not repeated and self.played+1<self.limit:
-                upcoming=self._ordinary(view.won(step),after)
+            if not repeated and self.played+1<self.limit:
+                won=view.won(step)
+                upcoming=None
+                if manual:
+                    # Finishing another useful difficulty at this same table
+                    # takes precedence over any shortcut to the map.
+                    if step.mode=='挑战赛' and step.name!=FINAL:
+                        # A promotion requires a fresh map even when every
+                        # other row on the old map was locked.
+                        self.following='核对新等级'
+                    elif plan is not None:
+                        rest=[s for s in plan if s.key!=step.key]
+                        if not any(s.name==step.name for s in rest):
+                            upcoming=self._choose(rest)
+                    elif not self._local(won,after,step.name,None):
+                        upcoming=self._ordinary(won,after)
+                elif plan is None and step.mode!='挑战赛':
+                    upcoming=self._ordinary(won,after)
                 if upcoming and upcoming.name!=step.name:
                     self.following=upcoming.name
             # Prefer a disposable assistant preset over replacing slot 08.

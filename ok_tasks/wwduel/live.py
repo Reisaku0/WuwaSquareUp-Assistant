@@ -21,6 +21,7 @@ class ScreenPort:
         self.nearby = None
         self.last_table = None
         self._interrupted = None
+        self._sent = self._landed = None
         self._arrival = None
         self._f_attempts = 0
         self._f_time = 0
@@ -75,10 +76,9 @@ class ScreenPort:
 
     def progress(self, run, view, step):
         self._offer_help=run.missed[step.key]>=2
-        # If F9 asked us to walk just this leg, the next trip belongs to the
-        # player. Do not use the result panel's shortcut to the next opponent.
-        temporary=getattr(getattr(self.t.executor,'exit_event',None),'walk_override',False)
-        self.t.duel_follow='' if self.manual or temporary else run.following
+        # This only authorizes opening the map. The destination is chosen
+        # again after settlement, also when a temporary F9 leg expires.
+        self.t.duel_follow=run.following
         self.t.duel_badge_reuse_only=getattr(run,'reuse_only',False)
         self.t.duel_reserved=run.reserved
         self._report_map(view)
@@ -118,6 +118,7 @@ class ScreenPort:
             t.info_set('负场',t.duel_defeats)
         else:
             return
+        self._landed=None
         self.finish_walk_leg()
 
     def enter(self):
@@ -364,19 +365,60 @@ class ScreenPort:
         t.send_key('f',down_time=.12,after_sleep=.62)
         return True
 
-    def wait_table(self,recommended_name,exclude=None,*,need_gear=False,join_only=False):
-        """The recommendation never authorizes input or constrains the player's choice."""
+    def _deliver(self,name,mode,exclude,repeat):
+        """Keep the next-opponent map open until the planned transfer is done."""
+        t=self.t
+        if self._sent==name:
+            return
+        if self.last_table==name or getattr(t.executor.exit_event,'walk_override',False):
+            # A player taking over an automatic walk stays exactly where they are.
+            self._sent=name
+            self._landed=None
+            return
+        # The initial scan may have opened a map right over a useful table.
+        nearby,self.nearby=self.nearby,None
+        if nearby and nearby!=exclude:
+            if nearby==name:
+                self._sent=name
+            return
+        f=_frame(t)
+        if sense.hud(f):
+            state,who=self._table_state(f)
+            if state!='away' and not (exclude and (who==exclude or state in ('dice','obscured'))):
+                if who==name:
+                    self._sent=name
+                return
+        elif not menu._on_return_path(t,f):
+            # Never interrupt a player's own dialogue, match or draft.
+            return
+        if not self.manual:
+            return
+        self._sent=name
+        self._landed=None
+        self.message('带路',f'正在送你去{name}附近')
+        if menu.send_nearby(t,name,mode,repeat=repeat):
+            self._landed=name
+
+    def wait_table(self,recommended_name,exclude=None,*,mode=None,repeat=False,need_gear=False,join_only=False):
+        """A transfer never constrains the player's actual choice of table."""
         t=self.t
         t.duel_follow=''
         t._guard_entry=False
         self._arrival=None
         if not self.manual:
             return None
+        self._left_manual=True
+        if recommended_name and mode and not join_only and not need_gear:
+            self._deliver(recommended_name,mode,exclude,repeat)
+        if not self.manual:
+            self.message('带路','结束')
+            return None
         previous=None
         f=self._local_frame()
         normal='等待开局' if join_only else '等待选桌 · '+(recommended_name or '')
+        if recommended_name and self._landed==recommended_name:
+            normal=f'去找{recommended_name}，跟着追踪标记走'
         waiting=normal+(' · 先打别人攒装备' if need_gear else '')
-        self._left_manual=True
         try:
             self._player_walk(True)
             self.message('带路',waiting)
@@ -446,7 +488,6 @@ class ScreenPort:
     def select_local(self,step,repeated,retry):
         """Open the verified nearby challenge only. Never call approach or menu.select."""
         t=self.t
-        t.duel_follow=''
         self._repeated=repeated
         arrival,self._arrival=self._arrival,None
         if not self.manual:
@@ -560,6 +601,7 @@ class ScreenPort:
         """One local check on handing back control, before any teleport."""
         t=self.t
         paused,self._interrupted=self._interrupted,None
+        landed,self._landed=self._landed,None
         f=shot(t)
         if sense.hud(f):
             focus=getattr(t.executor.interaction,'restore_game_input',None)
@@ -574,9 +616,11 @@ class ScreenPort:
             if kind=='dialogue':
                 converse(t,name)
             return t.challenge_name()==name
-        if kind not in ('near','away','obscured') or (who and who!=name):
+        if kind not in ('near','away','obscured'):
             return False
-        if who!=name and not sense.npc(t,f,name):
+        if landed!=name and who and who!=name:
+            return False
+        if landed!=name and who!=name and not sense.npc(t,f,name):
             # No visible name. Only look around if we last saw the marker
             # within 4 m and the player is still on the same spot and floor.
             if not paused or paused[0]!=name or not paused[1]:
@@ -584,9 +628,15 @@ class ScreenPort:
             now=sense.coordinates(t,f)
             if not now or dist(paused[1],now)>3:
                 return False
-        t.info_set('阶段',f'{name} · 接回自动跑图，先在附近找桌位')
+        t.info_set('阶段',f'{name} · 从当前位置接着走' if landed==name else
+                   f'{name} · 接回自动跑图，先在附近找桌位')
         try:
-            approach(t,name,timeout=20)
+            if landed==name:
+                # The walker may already be far from the beacon, or too
+                # close to the NPC for its tracking icon to be visible.
+                approach(t,name)
+            else:
+                approach(t,name,timeout=20)
         except NavigationMiss:
             return False
         return t.challenge_name()==name

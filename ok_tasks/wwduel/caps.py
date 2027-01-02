@@ -423,7 +423,7 @@ def run(io,limit):
         if manual:
             best=recommended or next(iter(choices))
             io.message('建议对手',best+' · '+choices[best])
-            name=same if same in choices else io.wait_table(best,exclude)
+            name=same if same in choices else io.wait_table(best,exclude,mode=choices[best])
             if name=='@rescan':
                 played+=1
                 view=stash=same=exclude=None
@@ -457,9 +457,11 @@ def run(io,limit):
             exclude=None
             continue
         following=''
-        if duel and not io.manual and played+1<limit:
+        if io.manual and kind=='挑战赛' and played+1<limit:
+            following=t.duel_follow='核对新等级'
+        elif duel and played+1<limit:
             event=getattr(getattr(t,'executor',None),'exit_event',None)
-            if not getattr(event,'walk_override',False):
+            if io.manual or not getattr(event,'walk_override',False):
                 # This hint only opens the map on a win. The next iteration
                 # chooses and verifies the target again using the real result.
                 others=_choices(t,view,locked,missed,losses,name,skip=name)

@@ -72,8 +72,8 @@ function paintOptions(s,running){
   const auto=s.autoWalk!==false;
   $('#walk').setAttribute('aria-checked',String(auto));
   $('#walk').disabled=mode==='stopping';
-  $('#walkHelp').textContent=!auto&&running?'打开就换助手跑。':!auto?'你来跑，战报告诉你去找谁。不按顺序也行，走到谁旁边就打谁。':
-    running?'想自己走一段就按 F9，打完那桌助手接着跑。':'关掉就由你跑，战报会告诉你去找谁。';
+  $('#walkHelp').textContent=!auto?'你来跑，助手先送你到附近。不按顺序也行，走到谁旁边就打谁。':
+    running?'想自己走一段就按 F9，打完那桌助手接着跑。':'关掉后，助手先送你到附近，最后一段由你跑。';
   const estimates=s.estimates||{};
   for(const c of cards){
     const e=estimates[c.id],done=e?.minutes===0;
@@ -219,7 +219,7 @@ function receive(json){
     if(mode==='running'){
       for(const row of event.logs){
         count=readProgress(row,goal)??count;
-        const now=explain(row);
+        const now=explain(row,step?.transfer);
         if(!now||now.early&&who)continue;
         if(row.tag==='带路'&&now.recommend&&!now.why&&step?.recommend&&now.who===step.who)continue;
         if(now.who!==undefined)who=now.who;

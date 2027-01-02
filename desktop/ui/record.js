@@ -118,7 +118,7 @@ function paused(reason,local=false){
 const tables={本桌结束:'这桌打完了',当前无需挑战:'这桌的奖励拿过了',暂缓:'这桌先放一放',配装未核实:'配装没换好'};
 // kind：travel 赶路，battle 对局，result 结算，need 要本人动手，work 其他。who 是对手名字。
 // 返回 null 表示玩家看到的画面不用变。
-function explain({tag,text}){
+function explain({tag,text},transferring=false){
   const [name,level,reason]=text.split(' · ');
   const work=(action,detail='',more)=>({kind:'work',action,detail,...more});
   switch(tag){
@@ -136,7 +136,11 @@ function explain({tag,text}){
       const meters=text.match(/(\d+) 米/)?.[1];
       return {kind:'travel',who:name,meters,action:meters<=8?'快到了':!meters?'':text.includes('隧铠')?'正在飞行':'正在步行'};
     }
-    case '带路':
+    case '带路':{
+      const sending=text.match(/^正在送你去(.+)附近$/);
+      if(sending)return work(text,'落地后，最后一段由你跑',{who:sending[1],level:'推荐',transfer:true});
+      const landed=text.match(/^去找(.+)，跟着追踪标记走$/);
+      if(landed)return {kind:'need',action:text,who:landed[1],level:'推荐',transfer:true};
       if(name==='等待开局')return {kind:'need',action:'这一档已完成',detail:'你开局，助手来出牌',who:''};
       if(name==='等待选桌')return recommend(level,reason);
       if(name==='调整视角')return {kind:'need',action:'看不清是谁',who:level,detail:'转一下视角，或者按 F'};
@@ -147,6 +151,7 @@ function explain({tag,text}){
 
       if(name==='建议接管')return {kind:'travel',who:level,action:'一直没走到',urge:true};
       return null;
+    }
     case '开局':
       if(name==='仍在原桌')return work('再点一次开始');
       if(name==='等待棋局')return work('正在进棋局');
@@ -178,6 +183,7 @@ function explain({tag,text}){
       if(/^已暂停|退出/.test(text))return null;
       if(name==='正在排队')return work('正在排队','排到了自动进游戏',{who:''});
       if(name==='正在核对云游戏时长')return work('正在看剩余时长','',{who:''});
+      if(name==='先关掉云鸣潮的弹窗')return {kind:'need',action:name,detail:'关掉后助手会接着来',who:'',recheck:false};
       if(name==='请确认免费时长')return {kind:'need',action:'没读到免费时长',detail:'还有时长就点「进入游戏」',full:'还有免费时长，就在云鸣潮里点「进入游戏」，后面助手接着来。',who:'',recheck:false};
       if(name==='请自行选择排队队列')return {kind:'need',action:'选一个排队队列',detail:'在云鸣潮里选，选完自动继续',who:''};
       if(name==='正在重连云游戏')return work('正在重连','进度都在，连上接着打');
@@ -196,6 +202,8 @@ function explain({tag,text}){
       if(/自动对话|就近寻找兰德里|救援|任务占用|解救|劫持/.test(text))return work('正在做前置任务','做完才能挑战这位对手');
       if(/核对挑战|原地续打|原地接续/.test(text))return work('准备开局');
       if(/云端画面/.test(text))return work('正在进入云鸣潮');
+      // 选人和翻页属于这次传送。保留带路提示，暂停、接手和切回自动跑图仍照常显示。
+      if(transferring&&/活动|对手地图|核对各页|重试前往|已核实二次传送提示/.test(text))return null;
       if(/^寻找/.test(text))return {kind:'travel',action:'正在出发',who:text.slice(2)};
       if(/^核对(游戏画面|各页)/.test(text))return work('正在看打到哪了','打过的会跳过');
       for(const [words,action] of moves)if(words.test(text))return {kind:'travel',action};
