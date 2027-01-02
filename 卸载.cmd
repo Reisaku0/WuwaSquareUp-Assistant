@@ -55,13 +55,14 @@ rem Windows PowerShell reads the plain script below. No extracted script or poli
             '2c3f708a2d7f40b17e95be19525ac3b8bef6a82d14cc888412ee85173bc702be'  # 1.2.12
             '87ac3a7a41ef038ce54d8c7fc91a418c6710028d48edfc640fbf8a6bec7866ef'  # 1.2.13
             'c8bb1342af99efd9ff2649c594b2c9d746486ec01c35281e16860076d2d55a9f'  # 1.2.14
+            'f18b50540c24a30fd9f6da762140613242f29cf6f600e84f23b9c5e4373e752c'  # 1.2.15
         )
         '开源许可与致谢.txt' = @(
             '4ce763f2b5fef8a3480a6d1a8c6cc7b7dd837b095bd7d52c1d158319074685b9'  # 1.2.2 - 1.2.6
-            '32f01e6274a7d7cc894771cd442c07be57f54f38e4618d9edd2f4b85b1f51104'  # 1.2.7 - 1.2.14
+            '32f01e6274a7d7cc894771cd442c07be57f54f38e4618d9edd2f4b85b1f51104'  # 1.2.7 - 1.2.15
         )
         'LICENSE.txt' = @(
-            '8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef'  # 1.2.2 - 1.2.14
+            '8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef'  # 1.2.2 - 1.2.15
         )
     }
 
