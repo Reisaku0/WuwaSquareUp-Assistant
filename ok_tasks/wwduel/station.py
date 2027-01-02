@@ -3,7 +3,7 @@ import math
 import time
 
 from . import sense
-from .travel import NavigationMiss, Paused, _QuestMotion, approach, shot, turn, walk, converse, station_dialogue
+from .travel import NavigationMiss, Paused, _QuestMotion, approach, shot, turn, walk, converse, station_dialogue, manual_walk
 
 _HOSTAGE=(13267,-5008)
 _TABLE=(13270,-4999)
@@ -76,8 +76,7 @@ def from_plateau(t,f):
             previous=xy
         return False
     finally:
-        request=getattr(t,'_guide_request',None)
-        if not (request and request.is_set()):
+        if not manual_walk(t):
             flight.land(t)
 
 

@@ -206,6 +206,8 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .live .tally { justify-content: space-between; gap: 16px; margin: 0; padding-block: clamp(12px, 2.4vh, 22px) }
 .live .tally > div { display: grid; gap: 0 }
 .live .actions { padding-top: 4px }
+.live #resume:not([hidden]), .live #resume:not([hidden]) + #run { min-width: 0; padding-inline: 12px; flex: 1; height: 48px }
+.live #resume:not([hidden]) ~ [data-act="panel"] { padding-inline: 12px }
 
 /* 遇到问题：上面查程序，下面看记录。 */
 #help { gap: clamp(10px, 2vh, 18px) }

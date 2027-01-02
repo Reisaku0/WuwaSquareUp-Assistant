@@ -40,7 +40,21 @@ const troubles=[
   [/连接|云端(连接|视频)|画布|云游戏画面|画面已消失|画面状态|视频/,'连不上云鸣潮','检查网络，再点「继续」。'],
   [/奖励|进度|秘藏|徽记|目标|领取|解锁|对局结果|任务页|完成状态/,'有些进度没核对上','打过的都算数，点「继续」会重新核对。'],
 ];
+function displayIssue(reason){
+  const [,kind,size,advice]=reason.split(' · ');
+  if(reason.startsWith('云端视频未铺满'))return ['云游戏画面未对齐','检查窗口大小和云游戏清晰度'];
+  if(!reason.startsWith('画面校准失败 · '))return null;
+  const [title,tip]=({
+    '浏览器视口':['浏览器缩放未恢复','最大化浏览器，再按 Ctrl+0'],
+    '播放器边界':['游戏画面没铺满','最大化窗口，切换一次全屏'],
+    '视频比例':['游戏画面比例不符','将云游戏分辨率调为 16:9'],
+    '画面低于 720p':['云端画质低于 720p','切换到高清，等画面清晰'],
+  })[kind]||['云游戏画面未对齐','请检查云游戏窗口'];
+  return [title,tip,size,advice];
+}
 function advise(reason,button='「继续」'){
+  const issue=displayIssue(reason);
+  if(issue)return [issue[0],issue[1]+'，再点'+button+'。'];
   const install=reason.match(/^专用 Chrome (.+?失败|安装空间不足)(?:（系统 \d+）)? · (.+)$/);
   if(install)return ['浏览器'+install[1],install[2]];
   const [,title,todo]=troubles.find(([words])=>words.test(reason))||[,'任务中断了','点「继续」接着打。还是不行，就到「遇到问题」里重新检查。'];
@@ -58,12 +72,23 @@ const moves=[
   [/寻找|传送/,'正在出发'],
 ];
 function recommend(who,why=''){
-  return {kind:'need',action:'推荐下一位',who,level:'',recommend:true,
+  if(why==='先打别人攒装备')return {kind:'need',action:why,who,level:'',recommend:true,why,
+    detail:'曼弗雷德的配装还没凑齐\n推荐先打上方对手，也可以换人',
+    full:'曼弗雷德的配装还没凑齐。推荐先打'+who+'，也可以换人。获得新装备后会重新判断。'};
+  return {kind:'need',action:'推荐下一位',who,level:'',recommend:true,why,
     detail:(why?why+'\n':'')+'也可以先打其他对手\n走到桌旁，助手会自动接手',
     full:'推荐先打'+who+(why?'，'+why:'')+'。也可以先打其他对手，走到桌旁就会自动接手。'};
 }
 function paused(reason,local=false){
+  const issue=displayIssue(reason);
+  if(issue){
+    const [action,detail,size,advice]=issue;
+    const full=[size,advice||detail,'处理后按 F9 '+(local?'原地继续':'重新核对')].filter(Boolean).join('\n');
+    return {kind:'need',action,detail,full,recheck:true,local,reason,who:''};
+  }
   const item=[
+    [/付费时长|畅玩卡权益即将失效/,'即将使用付费时长','请先在云鸣潮处理付费提示'],
+    [/^连续 3 次核对失败/,'连续 3 次核对失败','请检查游戏画面后点继续或按 F9'],
     [/游玩时间已全部耗尽/,'游玩时间已全部耗尽','请自行补充时长或按 F8 停止'],
     [/未能核实免费时长/,'请确认免费时长','请核实免费权益后按 F9 重新检查'],
     [/免费时长已用完|时长不足/,'免费时长不足','请核实剩余时长，助手不会用库币'],
@@ -89,7 +114,7 @@ function paused(reason,local=false){
 // kind：travel 赶路，battle 对局，result 结算，need 要本人动手，work 其他。who 是对手名字。
 // 返回 null 表示玩家看到的画面不用变。
 function explain({tag,text}){
-  const [name,level]=text.split(' · ');
+  const [name,level,reason]=text.split(' · ');
   const work=(action,detail='',more)=>({kind:'work',action,detail,...more});
   switch(tag){
     case '徽记进度':return work('徽记任务 '+name,level,{who:''});
@@ -106,16 +131,13 @@ function explain({tag,text}){
       return {kind:'travel',who:name,meters,action:meters<=8?'快到了':!meters?'':text.includes('隧铠')?'正在飞行':'正在步行'};
     }
     case '带路':
-      if(name==='等待选桌')return recommend(level);
+      if(name==='等待选桌')return recommend(level,reason);
       if(name==='调整视角')return {kind:'need',action:'看不清对手',who:level,detail:'请转动视角或按 F 进入挑战详情'};
       if(name==='挑战未响应')return {kind:'need',action:'挑战键没响应',who:level,detail:'请按 F 打开挑战，助手会自动接手'};
       if(name==='选择再战')return {kind:'need',action:'请选「再次挑战」',who:level,detail:'打开挑战详情后会自动接手'};
       if(name==='退出详情')return {kind:'need',action:'此桌无需再打',who:level,detail:'请退出详情，可自行选择下一位'};
       if(name==='离开对话')return {kind:'need',action:'此桌无需再打',who:level,detail:'请选择「离开」，再去找其他对手'};
-      if(name==='手动')return {kind:'need',who:level,action:'请走到对手旁边',detail:'看到挑战提示就松手，不用开局'};
-      if(name==='对手不同')return {kind:'need',who:level,action:'当前对手不符',detail:'回到大世界，走到指定对手身边'};
-      if(name==='等待离桌')return {kind:'need',who:level,action:'请先离开牌桌',detail:'走到空地后会自动继续'};
-      if(name==='自动')return {kind:'travel',who:level,action:'正在重新找路'};
+
       if(name==='建议接管')return {kind:'travel',who:level,action:'一直没走到',urge:true};
       return null;
     case '开局':
@@ -138,6 +160,7 @@ function explain({tag,text}){
     case '重试':
       return /断|重连|连接|重启|校准/.test(text)?work('正在重连','进度不会丢，连上后接着打'):/组合无效/.test(text)?null:work('正在重试','不用管，会自己恢复');
     case '阶段':
+      if(name==='正在校准云游戏画面')return work(name,'正在调整画面，暂不发送操作',{who:'',recheck:false});
       if(name==='已松键并保留云游戏'){
         const reason=text.split(' · ').slice(3).join(' · ')||'请查看运行记录';
         return paused(reason,text.includes('F9 原地继续'));

@@ -68,7 +68,8 @@
 <div><dt>胜率</dt><dd><strong id="rate">—</strong></dd></div>
 <div><dt>用时</dt><dd><strong id="clockText">00:00</strong></dd></div>
 </dl>
-<div class="actions"><button class="primary" id="run"><svg><use href="#play"/></svg><span>开始</span><kbd hidden>F8</kbd></button>
+<div class="actions"><button class="primary" id="resume" data-act="resume" hidden><svg><use href="#play"/></svg>继续<kbd>F9</kbd></button>
+<button class="primary" id="run"><svg><use href="#play"/></svg><span>开始</span><kbd hidden>F8</kbd></button>
 <button class="secondary" data-act="panel" hidden>打开战报</button></div>
 <div class="meter" hidden><div></div></div>
 </div>
@@ -90,7 +91,7 @@
 <div id="entries" tabindex="0" aria-label="运行记录"></div></div>
 </section>
 </main>
-<footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.2.5</span></button></footer>
+<footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.2.6</span></button></footer>
 <dialog id="comparison" aria-labelledby="compareTitle">
 <button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
 <h2 id="compareTitle">按当前进度对比</h2>

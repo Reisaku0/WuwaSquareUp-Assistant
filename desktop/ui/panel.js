@@ -16,7 +16,7 @@ const portraits={
 const badges={命运:1,深岩:2,灵药:3,共舞:4,聚响:5,热焰:6,不夜:7};
 let host,goal='fast',start,mode,rival='',health,distance,canGuide=false;
 let events=[],wins=0,defeats=0,badge=0,problem='',renderPending=false;
-let waiting='',suggestion;
+let waiting='',suggestion,autoWalk=true,resumable=false;
 function clock(){if(start&&mode==='running')put('elapsed',elapsed(start))}
 // 战果列表：放得下几条就显示几条，不留半截字。
 function redraw(){
@@ -143,11 +143,10 @@ function record(row){
   const count=readProgress(row,goal);
   if(count!==null)progress(count);
   if(tag==='对手'||tag==='配装')badge=badges[[...text.matchAll(/(..)徽记/g)].at(-1)?.[1]]||badge;
-  if(tag==='带路'){
-    const manual=/^(手动|等待离桌|对手不同)/.test(text);
-    canGuide=manual||/^(可接管|建议接管)/.test(text);
-    node('guide').setAttribute('aria-pressed',String(manual));
-    put('guideLabel',manual?'恢复自动':'手动带路');
+  if(tag==='带路'&&!resumable){
+    canGuide=/^(可接管|建议接管)/.test(text);
+    node('guide').setAttribute('aria-pressed',String(!autoWalk));
+    put('guideLabel',autoWalk?'自己跑图':'自动跑图');
     if(!canGuide)node('guide').hidden=true;
     else if(text.startsWith('可接管')&&node('current').dataset.view==='travel')node('guide').hidden=false;
   }
@@ -165,7 +164,7 @@ function record(row){
   let step=explain(row);
   if(!step||step.early&&rival)return;
   if(tag==='建议对手')suggestion=step;
-  if(tag==='带路'&&step.recommend&&suggestion?.who===step.who)step=suggestion;
+  if(tag==='带路'&&step.recommend&&!step.why&&suggestion?.who===step.who)step=suggestion;
   waiting=step.recheck?'已暂停':step.recommend?'等你到桌':step.kind==='need'?'等你操作':
     step.action==='正在排队'?'排队中':'';
   if(tag==='配装'&&text.startsWith('方案已满 · '))note(time,'调整末位方案','08');
@@ -177,8 +176,9 @@ function record(row){
   if(step.recommend)put('level','');
   if(step.recheck||step.recommend||step.action==='请选择排队队列')canGuide=Boolean(step.recheck);
   if(step.recheck!==undefined){
+    resumable=step.recheck;
     canGuide=step.recheck;
-    put('guideLabel',canGuide?(step.local?'原地继续':'重新核对'):'手动带路');
+    put('guideLabel',canGuide?'继续':autoWalk?'自己跑图':'自动跑图');
     node('guide').setAttribute('aria-pressed','false');
     node('guide').removeAttribute('data-urge');
     if(canGuide)note(time,'等待处理',step.local?'按 F9 原地继续':'按 F9 重新核对','warn');
@@ -201,14 +201,20 @@ function receive(json){
   const event=JSON.parse(json);
   if(event.reset){
     start=event.started;goal=event.goal;mode='running';
-    waiting='';suggestion=null;
+    waiting='';suggestion=null;resumable=false;autoWalk=true;
     events=[];problem='';wins=defeats=badge=0;canGuide=false;
     document.body.dataset.mode=mode;put('status',modes[mode]);
     renderRecord();opponent('');progress();redraw();clock();
     board('正在打开云鸣潮');
   }
   if(event.pinned!==undefined)node('pin').setAttribute('aria-pressed',String(event.pinned));
+  if(event.autoWalk!==undefined)autoWalk=event.autoWalk;
   for(const row of event.logs||[])record(row);
+  if(event.resumable!==undefined)resumable=event.resumable;
+  if(!resumable){
+    put('guideLabel',autoWalk?'自己跑图':'自动跑图');
+    node('guide').setAttribute('aria-pressed',String(!autoWalk));
+  }
   if(!event.mode)return;
   clock();
   mode=event.mode;
@@ -236,7 +242,8 @@ setInterval(clock,1000);
 function request(name){host?.action(name)}
 node('drag').onpointerdown=e=>{if(e.button===0&&!e.target.closest('button'))request('move')};
 node('resize').onpointerdown=e=>{if(e.button===0)request('resize')};
-for(const id of ['pin','hide','guide'])node(id).onclick=()=>request(id);
+for(const id of ['pin','hide'])node(id).onclick=()=>request(id);
+node('guide').onclick=()=>request(resumable?'resume':autoWalk?'walk.manual':'walk.auto');
 if(window.qt){
   const api=document.createElement('script');api.src='qrc:///qtwebchannel/qwebchannel.js';
   api.onload=()=>new QWebChannel(qt.webChannelTransport,c=>{

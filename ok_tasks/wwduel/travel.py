@@ -19,22 +19,28 @@ class NavigationMiss(Paused):
     """Only raised in a stable overworld where re-opening the map is safe."""
 
 
-class GuideRequested(Exception):
-    """Unwind the old navigation path before waiting for manual movement."""
+class WalkSwitched(Exception):
+    """Release navigation inputs before handing movement to the player."""
+
+
+def manual_walk(t):
+    flag=getattr(getattr(t.executor,'exit_event',None),'manual',None)
+    return flag is not None and flag.is_set()
+
+
+def _walk_check(t):
+    if getattr(t,'_auto_navigating',False) and manual_walk(t):
+        raise WalkSwitched()
 
 
 def _frame(t):
     t.executor.check_enabled()
+    _walk_check(t)
     f=t.next_frame()
     if (f is None or f.ndim!=3 or f.shape[2] not in (3,4)
             or f.shape[0]<720 or abs(f.shape[1]/f.shape[0]-16/9)>.015):
         raise Paused('请使用 16:9 云游戏画面，最低 1280×720')
-    request=getattr(t,'_guide_request',None)
-    manual=getattr(getattr(t.executor,'exit_event',None),'manual',None)
-    if (manual is not None and manual.is_set() and getattr(request,'navigation',False)):
-        raise GuideRequested()
-    if request is not None and request.is_set() and see.hud(f) and not see.confirm(t,f):
-        raise GuideRequested()
+    _walk_check(t)
     return f
 
 
@@ -56,11 +62,7 @@ def _race_guide(t,f):
 
 def shot(t):
     f=_frame(t)
-    manual=getattr(getattr(t.executor,'exit_event',None),'manual',None)
-    if manual is not None and manual.is_set():
-        return f
-    if (not getattr(t,'_track_profile',False) or t.config.get('运行模式')!='自动推进'
-            or getattr(t,'_guide_request',None) and t._guide_request.is_set()):
+    if manual_walk(t) or not getattr(t,'_track_profile',False) or t.config.get('运行模式')!='自动推进':
         return f
     for _ in range(4):
         action=_race_guide(t,f)
@@ -118,9 +120,11 @@ def turn(t, dx, dy):
     # relative camera movements so the pointer never reaches the Chrome edge.
     io=t.executor.interaction
     t.executor.check_enabled()
+    _walk_check(t)
     try:
         t.send_key_down('alt')
         t.sleep(.18)
+        _walk_check(t)
         io.move(t.width//2,t.height//2)
         t.sleep(.12)
     finally:
@@ -129,6 +133,7 @@ def turn(t, dx, dy):
     steps=max(1,ceil(max(abs(dx),abs(dy))/45))
     for i in range(1,steps+1):
         t.executor.check_enabled()
+        _walk_check(t)
         io.move(round(t.width/2+dx*i/steps),round(t.height/2+dy*i/steps))
     t.sleep(.39)
 
@@ -140,16 +145,25 @@ def walk(t, keys, seconds, jump=False):
     with ExitStack() as held:
         for key in keys:
             t.executor.check_enabled()
+            _walk_check(t)
             held.callback(io.send_key_up,key)
             t.send_key_down(key)
         if jump:
             t.sleep(.12)
+            _walk_check(t)
             try:
                 t.send_key_down('space')
                 t.sleep(.1)
             finally:
                 io.send_key_up('space')
+        if getattr(t,'_auto_navigating',False):
+            while seconds>.2:
+                _walk_check(t)
+                t.sleep(.2)
+                seconds-=.2
+            _walk_check(t)
         t.sleep(seconds)
+        _walk_check(t)
     t.sleep(.32)
 
 

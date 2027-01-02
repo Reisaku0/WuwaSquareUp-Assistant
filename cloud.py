@@ -202,29 +202,36 @@ class _GameDisplay:
     def __init__(self,page):
         self.cdp=page.context.new_cdp_session(page)
         self.outer=None
-        self.scale=1
+        self.scale=self.zoom=1
 
     def restore(self,page):
         if self.outer is not None:
             self.cdp.send('Emulation.clearDeviceMetricsOverride')
             self.outer=None
-            self.scale=1
+            self.scale=self.zoom=1
             page.evaluate('window.__duelScale=1')
 
     def fit(self,page,lobby):
         # Measure the content area, excluding the actual tab strip, taskbar
         # and window frame. A maximized and a restored window differ here.
         self.restore(page)
-        w,h,*outer=page.evaluate('[innerWidth,innerHeight,outerWidth,outerHeight,!!document.fullscreenElement]')
+        self.cdp.send('Emulation.setPageScaleFactor',{'pageScaleFactor':1})
+        view=self.cdp.send('Page.getLayoutMetrics')['cssVisualViewport']
+        w,h=view['clientWidth'],view['clientHeight']
+        # Chrome remembers site zoom independently of monitor DPI. Compensate
+        # in this tab only, without shortcuts or changing the user's setting.
+        self.zoom=view.get('zoom',1)
+        outer=page.evaluate('[outerWidth,outerHeight,!!document.fullscreenElement]')
         if min(w,h)<=0:
             raise DisplayChanged('窗口不可见，正在等待云游戏画面')
         # Playwright's lobby locators expect 1:1 input. Once in game all
         # input goes through Controls, including camera motion and drags.
         self.scale=1 if lobby else min(w/VIEWPORT['width'],h/VIEWPORT['height'])
+        size={key:round(value*self.zoom) for key,value in VIEWPORT.items()}
         self.cdp.send('Emulation.setDeviceMetricsOverride',dict(
-            **VIEWPORT,deviceScaleFactor=1,mobile=False,scale=self.scale,dontSetVisibleSize=True))
+            **size,deviceScaleFactor=1/self.zoom,mobile=False,scale=self.scale,dontSetVisibleSize=True))
         self.outer=outer
-        page.evaluate('s=>window.__duelScale=s',self.scale)
+        page.evaluate('s=>window.__duelScale=s',self.scale*self.zoom)
 
 
 def fit_viewport(page,*,lobby=False):
@@ -249,7 +256,14 @@ def capture_css(page,*,clip=None,timeout=4200):
         if clip:
             return page.screenshot(timeout=timeout,clip=clip)
         return page.screenshot(timeout=timeout,scale='css',type='jpeg',quality=97)
-    options=dict(clip=dict(**clip,scale=1)) if clip else dict(format='jpeg',quality=97)
+    if clip:
+        # Chrome's screenshot clip is expressed in zoomed page units.
+        view=display.cdp.send('Page.getLayoutMetrics')['cssVisualViewport']
+        if abs(view.get('zoom',1)-display.zoom)>.001 or abs(view['scale']-1)>.001:
+            raise DisplayChanged('大厅缩放已改变，未读取旧位置的时长')
+        options=dict(clip=dict(scale=1,**{k:v*display.zoom for k,v in clip.items()}))
+    else:
+        options=dict(format='jpeg',quality=97)
     image=display.cdp.send('Page.captureScreenshot',dict(fromSurface=True,**options),timeout=timeout)
     return base64.b64decode(image['data'],validate=True)
 
@@ -475,9 +489,11 @@ def check_cloud_notice(page):
         raise Stopped('免费时长已用完，请自行确认剩余权益，未使用库币')
     if re.search('别处登录|其他设备登录|异地登录|账号冲突|是否退出游戏|顶号|强制登录',text):
         raise Stopped('发现退出或登录冲突提示，未操作')
+    if re.search(r'(?:免费时长即将耗尽|畅玩卡权益即将失效).{0,12}使用付费时长',text):
+        raise Stopped('即将使用付费时长，请先在云鸣潮处理付费提示，助手未确认付费')
     if re.search(r'确认支付|确认购买|确认付费|确认扣费|自动续费|(?:使用|扣除|消耗|支付|扣取|花费|扣减).{0,10}库币|'
                  r'库币(?:支付|购买|不足|扣费|继续|消耗中|计费中)|(?:付费|购买)继续|(?:继续|开始)付费|'
-                 r'付费时长(?:消耗中|计费中)|(?:即将|自动|正在)(?:切换至|转为|使用)(?:付费时长|付费模式)',text):
+                 r'付费时长(?:消耗中|计费中)|(?:即将|将|将会|自动|正在)(?:优先|自动)?(?:切换至|转为|使用|消耗)(?:付费时长|付费模式)',text):
         raise Stopped('云游戏出现付费提示，请自行选择，未使用库币')
     if re.search('时长不足(?![0-9])',text) and not _free_minutes(text):
         raise Stopped('云游戏提示时长不足，请核对免费权益，未使用库币')
@@ -869,7 +885,8 @@ class Controls:
     def scroll(self,x,y,count):
         self.move(x,y)
         self.check()
-        self.p.mouse.wheel(0,-count*100*self._scale)
+        zoom=getattr(getattr(self.p,'_duel_display',None),'zoom',1)
+        self.p.mouse.wheel(0,-count*100*self._scale/zoom)
 
     def drag(self,x0,y0,x1,y1):
         """A bounded drag on a verified, non-action region of a scroll panel."""
@@ -885,13 +902,29 @@ class Controls:
             self.mouse_up()
 
 
-def toggle_guide(event):
+def set_auto_walk(event,auto):
+    """The switch and F9 share the worker's persistent per-run walking mode."""
+    if event.is_set() or not hasattr(event,'manual'):
+        return
+    if auto:
+        event.manual.clear()
+    else:
+        event.manual.set()
+    print('@walk '+('auto' if auto else 'manual'),flush=True)
+
+
+def resume_paused(event):
+    # A second click in the same pause must never turn into a travel command.
     signal=getattr(event,'guide',None)
     if signal is not None and not event.is_set():
-        if signal.is_set():
-            signal.clear()
-        else:
-            signal.set()
+        signal.set()
+
+
+def handle_f9(event):
+    if getattr(event,'guide',None) is not None:
+        resume_paused(event)
+    elif hasattr(event,'manual'):
+        set_auto_walk(event,event.manual.is_set())
 
 
 def watch_stop(event):
@@ -902,7 +935,7 @@ def watch_stop(event):
         if hasattr(event,'guide'):
             pressed=bool(ctypes.windll.user32.GetAsyncKeyState(0x78)&0x8000)
             if pressed and not held:
-                toggle_guide(event)
+                handle_f9(event)
             held=pressed
 
 
@@ -934,16 +967,53 @@ STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
         v=full.find(el=>el.tagName==='CANVAS');
     }
     if (action==='probe') return 'present';
-    if (outer) {
-        if (outerWidth && outerHeight && (outerWidth!==outer[0] || outerHeight!==outer[1] ||
-            !!document.fullscreenElement!==outer[2])) return 'refit';
-        window.__duelScale=scale;
-    }
-    if (innerWidth !== size.width || innerHeight !== size.height) return 'resize';
     const canvas=v.tagName==='CANVAS';
     const w=canvas?v.width:v.videoWidth, h=canvas?v.height:v.videoHeight;
+    const rect=v.getBoundingClientRect();
+    const issue=(status,b=rect,x=w,y=h)=>({
+        status,viewport:[innerWidth,innerHeight],source:[x,y],
+        window:[outerWidth,outerHeight,!!document.fullscreenElement],
+        visible:[visualViewport.width,visualViewport.height].map(Math.round),
+        box:[b.width,b.height,b.left,b.top].map(Math.round)
+    });
+    if (outer) {
+        if (outerWidth && outerHeight && (outerWidth!==outer[0] || outerHeight!==outer[1] ||
+            !!document.fullscreenElement!==outer[2])) return issue('refit');
+        window.__duelScale=scale;
+    }
+    if (innerWidth!==size.width || innerHeight!==size.height ||
+        Math.abs(visualViewport.scale-1)>.001 || (outer && Math.abs(devicePixelRatio-1)>.001))
+        return issue('resize');
     if (!w || !h || (!canvas && (v.readyState<2 || v.paused))) return 'waiting';
-    if (!full.length || h<720 || Math.abs(w/h-innerWidth/innerHeight)>.015) return 'mismatch';
+    // Enhancement may hide the actual decoder or leave it at its native size.
+    // Only use a live decoder in this player's own container. A hidden movie
+    // elsewhere on the page is not evidence of the stream resolution.
+    const sources=new Set(pool);
+    if (canvas && container(v)) {
+        for (const video of container(v).querySelectorAll('video')) {
+            if (video.readyState<2 || video.paused || video.ended) continue;
+            if (video.classList.contains('gmsdk-video-player') ||
+                video.srcObject?.getVideoTracks?.().some(t=>t.readyState==='live'))
+                sources.add(video);
+        }
+    }
+    for (const el of sources) {
+        const x=el.tagName==='CANVAS'?el.width:el.videoWidth;
+        const y=el.tagName==='CANVAS'?el.height:el.videoHeight;
+        if (!x || !y) return 'waiting';
+        if (Math.abs(x-y*16/9)>1) return issue('aspect',rect,x,y);
+        if (y<720 || x<1280) return issue('low',rect,x,y);
+    }
+    if (!full.length) return issue('bounds');
+    // The player can report a full-size video while its old parent clips it.
+    for (let el=v.parentElement; el && el!==document.body; el=el.parentElement) {
+        const style=getComputedStyle(el);
+        if (style.overflowX==='visible' && style.overflowY==='visible') continue;
+        const b=el.getBoundingClientRect();
+        if ((style.overflowX!=='visible' && (b.left>1 || b.right<innerWidth-1)) ||
+            (style.overflowY!=='visible' && (b.top>1 || b.bottom<innerHeight-1))) return issue('bounds',b);
+    }
+    if (visualViewport.width<innerWidth-1 || visualViewport.height<innerHeight-1) return issue('resize');
     if (action==='focus') {
         // A plain canvas/video silently ignores focus(). On a stalled
         // stream this left subsequent T and movement events on a button.
@@ -952,7 +1022,7 @@ STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
         return document.activeElement===v && document.hasFocus() ? 'focused' : 'unfocused';
     }
     if (action!=='capture' && action!=='capture_canvas') return canvas ? 'canvas' : 'video';
-    if (canvas!==(action==='capture_canvas')) return 'resize';
+    if (canvas!==(action==='capture_canvas')) return issue('resize');
     if (document.querySelector('[aria-modal=true]:not([hidden])')) return null;
     const c=document.createElement('canvas');
     c.width=innerWidth; c.height=innerHeight;
@@ -973,16 +1043,36 @@ STREAM_VIEW="""(elements, {roots, size, action, outer, scale}) => {
 }"""
 
 
+_LAYOUT_ERRORS=('resize','refit','bounds','aspect','low')
+
+
+def _layout_message(view):
+    def size(pair):
+        return f'{pair[0]}×{pair[1]}'
+    viewport='视口 '+size(view['viewport'])
+    source='源画面 '+size(view['source'])
+    if view['status']=='low':
+        kind,detail,advice='画面低于 720p',source,'请在云游戏中切换到高清，等画面清晰后再试'
+    elif view['status']=='aspect':
+        kind,detail,advice='视频比例',source+'，需要 16:9','请在云游戏中选择 16:9 分辨率'
+    elif view['status']=='bounds':
+        box=view['box']
+        kind,detail='播放器边界',f'画面 {size(box)}，偏移 ({box[2]}, {box[3]})，{viewport}'
+        advice='请最大化窗口并切换一次云游戏全屏'
+    else:
+        kind,detail='浏览器视口',viewport+'，可见 '+size(view['visible'])
+        advice='请最大化窗口后按 Ctrl+0'
+    return f'画面校准失败 · {kind} · {detail} · {advice}'
+
+
 def stream_view(page,action='layout'):
     display=getattr(page,'_duel_display',None)
-    for attempt in range(2):
-        result=page.locator(PLAYER).evaluate_all(STREAM_VIEW,dict(
-            roots=GAME_ROOTS,size=VIEWPORT,action=action,
-            outer=display.outer if display else None,scale=display.scale if display else 1))
-        if result!='refit' or attempt:
-            break
-        fit_viewport(page)
-    if action.startswith('capture') and result in ('multiple','missing','resize','refit','waiting','mismatch','canvas'):
+    result=page.locator(PLAYER).evaluate_all(STREAM_VIEW,dict(
+        roots=GAME_ROOTS,size=VIEWPORT,action=action,
+        outer=display.outer if display else None,scale=display.scale*display.zoom if display else 1))
+    if isinstance(result,dict) and action!='measure':
+        result=result['status']
+    if action.startswith('capture') and result in ('multiple','missing','waiting',*_LAYOUT_ERRORS):
         raise DisplayChanged('云端画面布局变化，已取消旧坐标操作')
     return result
 
@@ -1003,26 +1093,14 @@ class Session:
         self.reader = reader
         self.exit_event = event
         self.interaction = Controls(page,self.guard_input,event)
+        self._frame_valid=False
         self.device_manager = SimpleNamespace(get_preferred_device=lambda:{'device':'browser'},
                                               supported_ratio=16/9)
         # On a cold start the cloud player can exist long before the first
         # decoded game frame. Do not use that time for menu navigation.
         deadline = time.monotonic()+(100 if launched else 40)
         self.launch_deadline = deadline if launched else 0
-        consecutive=0
-        resized=False
-        while consecutive<2:
-            status=self.video_layout()
-            if status=='resize' and not resized:
-                fit_viewport(self.p)
-                resized=True
-            consecutive=consecutive+1 if status in ('canvas','video') else 0
-            if time.monotonic()>=deadline:
-                if status in ('resize','mismatch'):
-                    raise Stopped('云端视频未铺满 1920×1080 视口或源画面低于 720p，未发送操作')
-                raise Disconnected('等待云游戏画面超时，未提交登录或排队操作')
-            if consecutive<2:
-                self.sleep(.2 if consecutive else .5)
+        self._await_layout(deadline)
         self.next_frame()
         if self.renderer=='canvas':
             # A full-sized canvas can precede the first decoded cloud frame.
@@ -1032,6 +1110,7 @@ class Session:
                 return cv2.resize(self.frame[140:925,300:1620],(160,90),interpolation=cv2.INTER_AREA)
             first=sample()
             while True:
+                self._calibration_notice()
                 self.sleep(.24)
                 self.next_frame()
                 current=sample()
@@ -1040,6 +1119,48 @@ class Session:
                 if time.monotonic()>=deadline:
                     raise Disconnected('云游戏画布没有更新，未发送游戏输入')
         self.method = SimpleNamespace(width=self.frame.shape[1],height=self.frame.shape[0])
+
+    def _calibration_notice(self):
+        if self._notice_at and time.monotonic()>=self._notice_at:
+            print('  阶段   正在校准云游戏画面',flush=True)
+            self._notice_at=None
+
+    def _await_layout(self,deadline):
+        """Re-measure a settled window and request reflow, never stretch an unverified frame."""
+        self._notice_at=time.monotonic()+3
+        previous=failed_at=observed=fitted=None
+        notified=False
+        while True:
+            status=self.video_layout()
+            self._calibration_notice()
+            now=time.monotonic()
+            if status in ('canvas','video') and status==previous:
+                return status
+            if status in _LAYOUT_ERRORS:
+                if failed_at is None:
+                    failed_at=now
+                if now>=min(deadline,failed_at+8):
+                    raise Stopped(_layout_message(self._measurement))
+                if status=='bounds' and not notified:
+                    # The player may have mounted after Chrome's resize event.
+                    self.p.evaluate("window.dispatchEvent(new Event('resize'))")
+                    notified=True
+                elif status in ('resize','refit'):
+                    # Wait for the user to finish dragging the window. Refit
+                    # each distinct settled geometry at most once.
+                    if observed==self._measurement and fitted!=observed:
+                        fit_viewport(self.p)
+                        fitted=observed
+                    observed=self._measurement
+                elif status=='bounds' and not fitted and now-failed_at>=1.5:
+                    fit_viewport(self.p)
+                    fitted=self._measurement
+            else:
+                failed_at=None
+            if now>=deadline:
+                raise Disconnected('等待云游戏画面超时，未提交登录或排队操作')
+            previous=status
+            self.sleep(.2 if status in ('canvas','video') else .4)
 
     def check_enabled(self,*args,**kwargs):
         if self.exit_event.is_set():
@@ -1076,16 +1197,27 @@ class Session:
             raise Stopped('页面需要用户输入，已停止操作')
         if _TIME_LABEL.search(text) or _PASS_DAYS.search(text):
             _time_check(text,self.exit_event,playing=True)
-        status=stream_view(self.p)
+        status=stream_view(self.p,'measure')
+        if isinstance(status,dict):
+            self._measurement=status
+            return status['status']
         if status=='multiple':
             raise Stopped('云游戏画面不唯一，未接管')
         return status
 
-    def guard_input(self):
+    def guard_input(self,*,reading=False):
         status=self.video_layout()
+        if (reading and status in _LAYOUT_ERRORS and
+                not self.interaction.held and not self.interaction.buttons):
+            status=self._await_layout(time.monotonic()+10)
         if status=='missing':
+            self._frame_valid=False
             raise Disconnected('云游戏画面已消失，已停止操作')
-        if status not in ('canvas','video') or status!=getattr(self,'renderer',status):
+        # Never repair the display and then continue an input based on the
+        # old frame. Only a new successful capture can authorize coordinates.
+        if (status not in ('canvas','video') or status!=getattr(self,'renderer',status)
+                or (not reading and not self._frame_valid)):
+            self._frame_valid=False
             raise DisplayChanged('云端画面布局变化，已取消旧坐标操作')
         self.renderer=status
         self.check_enabled()
@@ -1093,19 +1225,24 @@ class Session:
     def next_frame(self):
         import cv2
         import numpy as np
-        self.guard_input()
+        self._frame_valid=False
+        self.guard_input(reading=True)
         import base64
         encoded=stream_view(self.p,'capture' if self.renderer=='video' else 'capture_canvas')
         if encoded:
             capture=base64.b64decode(encoded,validate=True)
         else:
-            self.guard_input()
+            self.guard_input(reading=True)
             capture=capture_css(self.p)
         f = cv2.imdecode(np.frombuffer(capture,np.uint8),cv2.IMREAD_COLOR)
-        if f is None or f.shape[:2]!=(VIEWPORT['height'],VIEWPORT['width']):
+        if f is None:
             raise DisplayChanged('云端捕获尺寸变化，已取消旧坐标操作')
+        if f.shape[:2]!=(VIEWPORT['height'],VIEWPORT['width']):
+            raise Stopped(f'画面校准失败 · 浏览器视口 · 截图 {f.shape[1]}×{f.shape[0]}，需要 1920×1080'
+                          ' · 请最大化窗口后按 Ctrl+0')
         self.check_enabled()
         self.frame = f
+        self._frame_valid=True
         if self.scene is not None:
             self.scene.reset()
         return f
@@ -1151,6 +1288,9 @@ def run(root,limit,scan,goal,calibrate,audit=False,reconnect=False,okww=False,st
         keep_world=True,browser_installer=None):
     """Only explicit live launches may install a browser or open the game."""
     event=stop_event or threading.Event()
+    if goal in ('fast','clear','all') and not hasattr(event,'manual'):
+        event.manual=threading.Event()
+        event.guide=None
     result=None
     threading.Thread(target=watch_stop,args=(event,),daemon=True).start()
     try:
@@ -1170,11 +1310,15 @@ def run(root,limit,scan,goal,calibrate,audit=False,reconnect=False,okww=False,st
 # Only known transient stops are eligible. In particular, confirmations,
 # changes of player, uncertain payouts and unverified result clicks stay put.
 _UNRESPONSIVE={'重开活动列表后点击仍未响应','大世界中 F1 和终端均未响应'}
-_RETRYABLE=_UNRESPONSIVE | {
+_START_TRANSIENT={
+    '对手姓名不清楚或已切换','未同时确认装备调整和开始挑战','无法确认难度选中状态',
+    '开局前难度发生变化','开局前配装发生变化','挑战详情发生变化，未打开配装',
+    '挑战画面尚未稳定','配装点击未送达',
+}
+_RETRYABLE=_UNRESPONSIVE | _START_TRANSIENT | {
     '未找到活动入口。可从大世界、方块对决活动页或寻找对手地图启动',
-    '开局前配装发生变化','开局前命运等级变化，未启动挑战','开局前对手变化，未启动挑战',
-    '选择对手期间命运等级变化，未前往','未同时确认装备调整和开始挑战',
-    '对手姓名不清楚或已切换','无法确认难度选中状态','开局前难度发生变化',
+    '开局前命运等级变化，未启动挑战','开局前对手变化，未启动挑战',
+    '选择对手期间命运等级变化，未前往',
     '目标详情与地图反复不符','对手地图分页或选中对象不稳定',
     '无法核对活动地图','看不清当前命运等级','命运等级与挑战赛进度矛盾',
     '未能从对手地图返回方块对决活动页','离开挑战详情后未能核实当前画面',
@@ -1187,8 +1331,26 @@ _RETRYABLE=_UNRESPONSIVE | {
     '加油站事件未能确认结束，未重新传送',
     '云鸣潮未返回画面，已暂停对局操作','未能确认对局或结算画面，已停止操作',
     '方块对决未收到画面','骰子动画超过 25 秒未结束','对局画面未确定',
+    '快速旅行未生效，未继续确认','投掷按钮未响应，已停止重复点击',
+    '未能读取挑战详情','未核实洞窟追踪标记',
     '秘藏页变化或文字无法复核，已保留进度','秘藏侧栏标记不明，未切换标签',
 }
+
+
+def _retryable(reason):
+    # Match complete messages, never just a fragment of a confirmation or receipt.
+    if reason in _RETRYABLE:
+        return True
+    from wwduel.rivals import ROSTER
+    name='(?:'+'|'.join(map(re.escape,ROSTER))+')'
+    place=r'[\u3400-\u9fff·]{1,20}'
+    kind=r'(?:简单|困难|挑战赛)'
+    return bool(re.fullmatch(
+        rf'{name}的{kind}难度标记不稳定，未前往|未能核实{name}的{kind}难度标记，未前往|'
+        rf'无法复核挑战详情中的{name}，未开局|未核实(?:大厅对手)?{name}，未开局|{name} 的前往按钮不可用|'
+        rf'未读到第 [1-7] 页的{name}，未点击|未能核对第 [1-7] 页{name}?，已停止选择|'
+        rf'未能核实{place}地图|未核实{place}(?:小型|中枢)信标，未传送|{place}传送后未核实追踪标记|'
+        r'方块对决状态停滞超过 \d+ 秒，已停止操作',reason))
 
 
 def _hold_page(page,event,reason,*,at_table=False):
@@ -1217,7 +1379,7 @@ class _Progress:
     def __init__(self,limit,automatic):
         self.limit=limit
         self.automatic=automatic
-        self.used=self.wins=self.defeats=self.failures=0
+        self.used=self.wins=self.defeats=self.failures=self.misses=0
         self.in_flight=False
         self.profile=''
         self.pipe=os.environ.get('DUEL_WORKER_PIPE')=='1'
@@ -1230,6 +1392,17 @@ class _Progress:
         if self.pipe:
             print(f'@used {self.used}',flush=True)
 
+    def retry_task(self,reason):
+        if not _retryable(reason):
+            return False
+        # Browser reconnections have a separate backoff and do not spend
+        # a game-screen attempt. The third failed check waits for the player.
+        self.misses+=1
+        return self.misses<3
+
+    def reset_retries(self):
+        self.misses=self.failures=0
+
     def retry(self,event,reason):
         if event.is_set():
             raise Stopped('已按 F8 停止')
@@ -1241,6 +1414,33 @@ class _Progress:
         print(f'  重试   {reason} · {delay} 秒后重新核对进度',flush=True)
         if event.wait(delay):
             raise Stopped('已按 F8 停止')
+
+
+def _recover_world(task):
+    """Back out of recognised menus only. ScreenPort.enter owns active games."""
+    from wwduel import menu,sense
+    from wwduel.travel import shot
+    f=shot(task)
+    if sense.confirm(task,f)=='travel':
+        # Only a verified Cancel is allowed for a stale travel request.
+        task._guard_entry=True
+        menu.open_map(task)
+    else:
+        menu._check_popup(task,f)
+        if sense.hud(f):
+            return
+        label=sense.text(task,f,(.006,.016,.29,.107))
+        if '切换地图' in sense.text(task,f,(.637,.859,.926,.975)):
+            fresh=shot(task)
+            menu._check_popup(task,fresh)
+            if '切换地图' not in sense.text(task,fresh,(.637,.859,.926,.975)):
+                return
+            task.send_key('esc',after_sleep=1.2)
+        elif not (sense.read_map(task,f) or menu._event_button(task,f,label) or menu.terminal(task,f)
+                  or any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览'))):
+            return
+    task.info_set('阶段','返回大世界，重新核对进度')
+    menu._return_to_world(task)
 
 
 def _finish_world(task):
@@ -1326,10 +1526,23 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
     class LiveTask(BlockDuelTask):
         receipt=False
 
+        def _run_route(self):
+            manual=getattr(event,'manual',None)
+            if progress.misses and not progress.in_flight and not (manual and manual.is_set()):
+                _recover_world(self)
+            return super()._run_route()
+
         def hold_table(self, reason):
             """F9 before a match must not tear down the current Journey."""
             host=self.executor
             host.interaction.release()
+            manual=getattr(event,'manual',None)
+            if (progress.automatic and not progress.in_flight and not (manual and manual.is_set())
+                    and reason in _START_TRANSIENT and getattr(self,'_start_sent',None) is False
+                    and getattr(self,'duel_build_blocked',None) is False):
+                # Only the automatic route may abandon a stale, unstarted table.
+                # Hand it to the same bounded recovery as other recognition misses.
+                raise Paused(reason)
             if not _hold_page(host.p,event,reason,at_table=True):
                 raise Stopped('云游戏页面已离开或收到停止指令')
             host.guard_input()
@@ -1388,11 +1601,11 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                     progress.in_flight=False
                 if key=='胜场':
                     value+=progress.wins
-                    progress.failures=0
+                    progress.reset_retries()
                 elif key=='负场':
                     value+=progress.defeats
-                    progress.failures=0
-                if key=='阶段' and value.startswith('已暂停 · ') and value[6:] in _RETRYABLE:
+                    progress.reset_retries()
+                if key=='阶段' and value.startswith('已暂停 · ') and _retryable(value[6:]):
                     return super().info_set(key,value)
             if key in ('进度','首胜进度','徽记进度','战况','对手','追踪','大厅','带路','阶段','胜场','负场','特殊效果','当前决策','地图识别','开局','打法','建议对手','当前桌',
                        '配装','推荐','策略来源','重试','剩余任务','路线','领奖','秘藏','诊断','对话','提示','复盘') and self.info.get(key)!=value:
@@ -1462,10 +1675,12 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                     return
                 # A fresh Journey otherwise erases local failure limits without
                 # ever spending a game. A verified result clears this counter.
-                if reason not in _RETRYABLE or progress.failures>=3:
+                if not progress.retry_task(reason):
                     host.interaction.release()
+                    if progress.misses>=3:
+                        reason='连续 3 次核对失败 · '+reason
                     if _hold_page(page,event,reason):
-                        progress.failures=0
+                        progress.reset_retries()
                         continue
                     result=1
                     return
@@ -1557,7 +1772,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                             print(f'  提示   操作暂停 · {reason}',flush=True)
                             if not _hold_page(page,event,reason):
                                 raise
-                            progress.failures=0
+                            progress.reset_retries()
                 except (BrowserError,Stopped) as error:
                     if crashed.is_set():
                         raise Disconnected('专用 Chrome 渲染进程异常') from error

@@ -7,7 +7,7 @@ import numpy as np
 
 from . import sense
 from .marker import locate_marker
-from .travel import Paused, shot, turn, walk, _miss, restore_focus
+from .travel import Paused, shot, turn, walk, _miss, restore_focus, manual_walk
 
 # White pixels in 16x16 key icons from 1080p play. No character or world images.
 _SCAN=0x0000000000000000034006701c18100c10041c1c063003600000000000000000
@@ -1008,8 +1008,7 @@ def fly(t,name,f,attempt,*,short_hop=None,terrace=False,hall_entry=False):
             _tunnel_landing(t)
     finally:
         event=getattr(t.executor,'exit_event',None)
-        request=getattr(t,'_guide_request',None)
-        if not (event and event.is_set() or request and request.is_set()):
+        if not (event and event.is_set() or manual_walk(t)):
             f=shot(t)
             if _piloting(t,f) and not sense.confirm(t,f):
                 land(t)

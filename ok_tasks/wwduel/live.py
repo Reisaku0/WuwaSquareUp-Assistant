@@ -1,5 +1,4 @@
 """Link the pure planner to positively identified Chinese game screens."""
-import threading
 import time
 from math import dist
 from . import menu, sense, stash, records, prep, routes
@@ -8,7 +7,7 @@ from .cube.engine.models import BattlePhase
 from .journey import MissedTarget, QuestOccupied, Unfinished
 from .records import trace
 from .routes import Map, MAP_KEYS, maxed
-from .travel import Paused, DialogueInterrupted, NavigationMiss, GuideRequested, approach, converse, shot, speaker_name, _frame
+from .travel import Paused, DialogueInterrupted, NavigationMiss, WalkSwitched, manual_walk, approach, converse, shot, speaker_name, _frame
 
 
 class ScreenPort:
@@ -31,9 +30,7 @@ class ScreenPort:
 
     @property
     def manual(self):
-        stop=getattr(self.t.executor,'exit_event',None)
-        flag=getattr(stop,'manual',None)
-        return flag is not None and flag.is_set()
+        return manual_walk(self.t)
 
     def _player_walk(self,enabled):
         switch=getattr(getattr(self.t.executor,'interaction',None),'player_walk',None)
@@ -340,7 +337,7 @@ class ScreenPort:
         t.send_key('f',down_time=.12,after_sleep=.62)
         return True
 
-    def wait_table(self,recommended_name,exclude=None):
+    def wait_table(self,recommended_name,exclude=None,*,need_gear=False):
         """The recommendation never authorizes input or constrains the player's choice."""
         t=self.t
         t.duel_follow=''
@@ -350,7 +347,8 @@ class ScreenPort:
             return None
         previous=None
         f=self._local_frame()
-        waiting='等待选桌 · '+(recommended_name or '')
+        normal='等待选桌 · '+(recommended_name or '')
+        waiting=normal+(' · 先打别人攒装备' if need_gear else '')
         self._left_manual=True
         try:
             self._player_walk(True)
@@ -364,6 +362,7 @@ class ScreenPort:
                         self._f_attempts=0
                     if kind=='away':
                         exclude=None
+                        waiting=normal
                         self.message('带路',waiting)
                     elif kind in ('dice','near') and self._f_attempts and time.monotonic()-self._f_time<2.5:
                         # Keep polling through the cloud's input delay.
@@ -484,6 +483,10 @@ class ScreenPort:
             if not self.manual:
                 raise
             kind,who=self._table_state(_frame(t))
+            if kind=='other' and t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE:
+                # The player finished the dialogue and started before us.
+                # wait_table will verify the active board on two fresh frames.
+                return False
             if kind=='busy' or (kind=='dialogue' and who==name) or kind=='other':
                 self._hold_table(str(exc))
             return False
@@ -493,44 +496,29 @@ class ScreenPort:
         t=self.t
         if self.manual:
             return False
-        stop=getattr(t.executor,'exit_event',None)
-        if not hasattr(stop,'guide'):
-            return self._select(step,repeated,retry)
-        # A new event belongs exclusively to this attempt. No request for
-        # one opponent may pause the next game or a different opponent.
-        request=threading.Event()
-        request.navigation=True
-        t._guide_request=stop.guide=request
+        t._auto_navigating=True
         try:
-            if self.manual:
-                return False
             t.info_set('带路',('建议接管' if getattr(self,'_offer_help',False) else '可接管')+' · '+step.name)
-            try:
-                if getattr(self,'_left_manual',False):
-                    self._left_manual=False
-                    t._guard_entry=True
-                    self._repeated=repeated
-                    if self._resume_walk(step.name):
-                        return True
-                return self._select(step,repeated,retry)
-            except GuideRequested:
-                t._guide_request=None
-                t.executor.interaction.release()
-                if self.manual:
-                    # A switch within a few steps of the table is not a
-                    # failed walk. Keep no destination across a game/restart.
-                    if getattr(t,'_close_walk',None)==step.name:
-                        self._interrupted=step.name,sense.coordinates(t,_frame(t))
-                    return False
-                try:
-                    return self._guided(step.name,request)
-                except GuideRequested:
-                    t.executor.interaction.release()
-                    return False
-                except NavigationMiss as error:
-                    raise MissedTarget(str(error)) from error
+            if getattr(self,'_left_manual',False):
+                self._left_manual=False
+                t._guard_entry=True
+                self._repeated=repeated
+                if self._resume_walk(step.name):
+                    return not self.manual
+            return self._select(step,repeated,retry) and not self.manual
+        except WalkSwitched:
+            t.executor.interaction.release()
+            t._auto_navigating=False
+            t._guard_entry=False
+            t.duel_follow=''
+            self._left_manual=True
+            # A near-table marker helps only if control comes back at the
+            # same coordinates. It never limits which table the player picks.
+            if getattr(t,'_close_walk',None)==step.name:
+                self._interrupted=step.name,sense.coordinates(t,_frame(t))
+            return False
         finally:
-            t._guide_request=stop.guide=None
+            t._auto_navigating=False
             t.info_set('带路','结束')
 
     def _resume_walk(self,name):
@@ -567,68 +555,6 @@ class ScreenPort:
         except NavigationMiss:
             return False
         return t.challenge_name()==name
-
-    def _wait_guide(self,name,request):
-        # Read-only until the requested table is confirmed twice. Do not
-        # infer identity from proximity, a generic F prompt or a waypoint.
-        t=self.t
-        t.info_set('带路','手动 · '+name)
-        last=''
-        while True:
-            # While the player is guiding, never dismiss a tutorial or a popup.
-            f=_frame(t)
-            if self.manual:
-                return False
-            state=''
-            if not sense.confirm(t,f):
-                if sense.hud(f):
-                    if sense.prompt(t,f):
-                        here=sense.table_name(t,f)
-                        if here==name:
-                            state='near'
-                        elif here and request.is_set():
-                            t.info_set('带路','对手不同 · '+name)
-                        elif not request.is_set():
-                            t.info_set('带路','等待离桌 · '+name)
-                    elif not request.is_set():
-                        state='auto'
-                else:
-                    here=prep._rival(t,f)
-                    if here==name:
-                        state='detail'
-                    elif here:
-                        t.info_set('带路','对手不同 · '+name)
-                    elif sense.dialogue_icons(f) and speaker_name(t,f)==name:
-                        state='dialogue'
-            if state and state==last:
-                return state
-            last=state
-            t.sleep(.42)
-
-    def _guided(self,name,request):
-        t=self.t
-        try:
-            self._player_walk(True)
-            state=self._wait_guide(name,request)
-        finally:
-            self._player_walk(False)
-        if not state:
-            return False
-        t.executor.exit_event.guide=None
-        request.clear()
-        if self.manual:
-            return False
-        # The F9 handoff is over, but turning off automatic travel must
-        # still interrupt the last approach before the next challenge.
-        t._guide_request=request
-        t.info_set('带路','自动 · '+name)
-        if state=='dialogue':
-            converse(t,name)
-        elif state!='detail':
-            approach(t,name,timeout=25 if state=='near' else 165)
-        if t.challenge_name()!=name:
-            raise Paused('手动带路后对手未核实，未开局')
-        return True
 
     def _select(self,step,repeated,retry):
         t=self.t
@@ -769,9 +695,17 @@ class ScreenPort:
                     '开局前难度发生变化','开局前配装发生变化','挑战详情发生变化，未打开配装',
                     '挑战画面尚未稳定','配装点击未送达'))):
                 t.sleep(.4)
-                if self._table_state(_frame(t))==('detail',step.name) and t.challenge_name()==step.name:
+                state=self._table_state(_frame(t))
+                if state==('detail',step.name) and t.challenge_name()==step.name:
                     t.info_set('阶段','原地复核牌桌 · '+step.name)
                     continue
+                if (self.manual and not t.duel_build_blocked and state[0]!='busy'
+                        and reason in ('对手姓名不清楚或已切换','未同时确认装备调整和开始挑战',
+                                       '挑战画面尚未稳定')):
+                    # The player can start (including the VS transition) or
+                    # change tables between the name check and the first tap.
+                    # Drop the old build and wait for a verified table/board.
+                    return 'reselect'
             if t.duel_build_blocked:
                 # The challenge has not started. A different missing badge
                 # can be prepared on this same, positively identified page.

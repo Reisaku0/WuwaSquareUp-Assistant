@@ -79,11 +79,11 @@ class Journey:
             raise ValueError('自动推进目标或对局预算无效')
         routes.verify()
 
-    def _choose(self, actions):
+    def _choose(self, actions, *, local=False):
         later=None
         for step in actions:
             key=step.key
-            if key in self.blocked or self.losses[key]>=step.attempts or self.missed[key]>=4:
+            if key in self.blocked or self.losses[key]>=step.attempts or (not local and self.missed[key]>=4):
                 continue
             if self.delayed.get(key,0)<=self.played:
                 return step
@@ -117,7 +117,7 @@ class Journey:
         return endgame.best_path(view,stash,here=nearby,excluded=excluded,
                                   current=self.current,prepared=self.prepared)
 
-    def _local(self,view,stash,name,plan):
+    def _local(self,view,stash,name,plan,*,allow_preset=False):
         choices=routes.at_table(self.goal,view,stash,name,six=self.six)
         if plan is not None:
             # A player can choose the order of useful tables. Repeating a
@@ -141,31 +141,44 @@ class Journey:
                          and category(s) in useful and routes.can_wear(s,bag)]
             if not choices and name==FINAL and plan and not routes.maxed(stash):
                 choices=routes.at_table(self.goal,view,stash,name,six=self.six)
-        return self._choose(s for s in choices if self.losses[s.key]<3)
+        if name==FINAL and not allow_preset:
+            # An early visit is optional. Never probe six incomplete builds
+            # while the other tables still have equipment to earn.
+            bag=routes.bag_for(view)
+            choices=[s for s in choices if routes.can_wear(s,bag)]
+        return self._choose((s for s in choices if self.losses[s.key]<3),local=True)
 
     def _wait(self,io,view,stash,recommend,plan,held,exclude):
-        if held:
-            step=self._local(view,stash,held,plan)
-            if step:
-                return step
-            exclude=held
-            io.message('当前桌',held+' · '+('暂缓' if any(k.startswith(held+'/') for k in self.blocked)
-                                            else '本桌结束'))
         why=(recommend.build.core if recommend.emblem else
              '补累计胜场' if recommend.target in view.done else
              '困难胜利同时计入简单' if recommend.mode=='困难' and (recommend.name,'简单') not in view.done
              else '推进命运等级' if recommend.mode=='挑战赛' else '补'+recommend.mode+'首胜')
-        io.message('建议对手',recommend.name+' · '+why)
+        table=held
         while io.manual:
             io.check()
-            table=io.wait_table(recommend.name,exclude)
+            hint=why
+            need_gear=False
+            if table:
+                # Once the route itself needs the final table, prep can
+                # still verify a player's existing preset not seen on the map.
+                step=self._local(view,stash,table,plan,allow_preset=recommend.name==FINAL)
+                if step:
+                    return step
+                exclude=table
+                reason='本桌结束' if table==held else '当前无需挑战'
+                if any(k.startswith(table+'/') for k in self.blocked):
+                    reason='暂缓'
+                if table==FINAL:
+                    bag=routes.bag_for(view)
+                    need_gear=view.level<7 or any(not routes.can_wear(s,bag)
+                        for s in routes.at_table(self.goal,view,stash,table,six=self.six))
+                    if need_gear:
+                        reason=hint='先打别人攒装备'
+                io.message('当前桌',table+' · '+reason)
+            io.message('建议对手',recommend.name+' · '+hint)
+            table=io.wait_table(recommend.name,exclude,need_gear=need_gear)
             if table is None or table=='@rescan':
                 return table
-            step=self._local(view,stash,table,plan)
-            if step:
-                return step
-            exclude=table
-            io.message('当前桌',table+' · 当前无需挑战')
         return None
 
     def run(self, io):
@@ -182,6 +195,7 @@ class Journey:
         unchanged = stale = 0
         uncertain=Counter()
         rechecked=set()
+        missing_gear={}
         retraced=set()
         held=exclude=None
         badge_probe=False
@@ -211,6 +225,15 @@ class Journey:
             manual=getattr(io,'manual',False)
             if not manual:
                 held=exclude=None
+            if missing_gear:
+                bag=routes.bag_for(view)
+                for key,(rank,previous) in list(missing_gear.items()):
+                    if view.level>rank or bag-previous:
+                        # A failed badge setup only describes that inventory.
+                        # Preserve real losses and all other retry limits.
+                        self.blocked.discard(key)
+                        rechecked.discard(key)
+                        del missing_gear[key]
             if (stash and stash.badges is None and not badge_probe and routes.FINAL_TABLE in view.done
                     and (self.goal==ALL or not routes.maxed(stash)) and hasattr(io,'inspect_badges')):
                 badge_probe=True
@@ -285,7 +308,7 @@ class Journey:
                     raise Unfinished('配装未核实 · '+targets+'，请检查徽记、方块和收藏品')
                 stuck=[k.split('/')[0] for k,v in self.missed.items() if v>=4]
                 if stuck:
-                    raise Unfinished('未能走到 · '+stuck[0]+'，请走到对手身边后按 F9')
+                    raise Unfinished('未能走到 · '+stuck[0]+'，请走到对手身边后点继续或按 F9')
                 candidates=list(routes.ordinary(self.goal,view,stash,six=self.six))
                 if any(self.losses[s.key]>=s.attempts for s in candidates+
                        routes.remaining(self.goal,view,stash,six=self.six)):
@@ -393,6 +416,8 @@ class Journey:
                     io.save(self,view,'原地复核徽记',step)
                     continue
                 self.blocked.add(step.key)
+                if step.emblem:
+                    missing_gear[step.key]=view.level,routes.bag_for(view)
                 if manual and hasattr(io,'message'):
                     io.message('当前桌',step.name+' · 配装未核实')
                 io.save(self,view,'装备未能核实',step)

@@ -246,6 +246,8 @@ def _steady(task, pages, *, frame=None, after_claim=False):
                 return _View(v.frame, stable, v.page, prev.frame)
         prev = v
         task.sleep(.24)
+    if after_claim:
+        raise Paused('领取后未核实奖励回执，已保留进度')
     raise Paused('秘藏页变化或文字无法复核，已保留进度')
 
 

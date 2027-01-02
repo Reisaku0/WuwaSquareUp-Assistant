@@ -399,15 +399,10 @@ def main():
                 while b'\n' in pending:
                     line,pending=pending.split(b'\n',1)
                     command=line.strip()
-                    if command==b'walk.manual':
-                        event.manual.set()
-                        request=event.guide
-                        if getattr(request,'navigation',False):
-                            request.set()
-                    elif command==b'walk.auto':
-                        event.manual.clear()
-                    elif command==b'guide':
-                        cloud.toggle_guide(event)
+                    if command in (b'walk.manual',b'walk.auto'):
+                        cloud.set_auto_walk(event,command==b'walk.auto')
+                    elif command==b'resume':
+                        cloud.resume_paused(event)
                     else:
                         return
                 if len(pending)>16:

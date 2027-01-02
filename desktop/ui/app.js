@@ -86,7 +86,9 @@ function paintOptions(s,running){
   const auto=s.autoWalk!==false;
   $('#walk').setAttribute('aria-checked',String(auto));
   $('#walk').disabled=mode==='stopping';
-  $('#walkHelp').textContent=auto?'关闭后可自由选人，助手负责配装和开局。':'可不按推荐顺序。走到对手身边，助手自动配装开局。';
+  $('#walkHelp').textContent=s.resumable?'处理提示后，点「继续」或按 F9。':
+    auto?(running?'按 F9 切换为自己跑图，可自由选人。':'关闭后可自由选人，助手负责配装和开局。'):
+      (running?'自由选人，到桌自动接手。按 F9 恢复自动跑图。':'可不按推荐顺序。走到对手身边，助手自动配装开局。');
   const estimates=s.estimates||{};
   const ready=cards.every(c=>estimates[c.id]);
   $('#compare').hidden=!ready;
@@ -161,7 +163,7 @@ function message(s){
   }
   if(!step)return ['正在打开云鸣潮',''];
   if(step.kind==='need'||step.kind==='work')return [step.action,step.full||step.detail||''];
-  if(step.kind==='travel'&&who)return ['正在前往'+who,step.urge?'一直没走到，可以按 F9 自己走过去。':step.meters?'还有 '+step.meters+'\u00a0米':step.action];
+  if(step.kind==='travel'&&who)return ['正在前往'+who,step.urge?'按 F9 自己跑图，也可以换个对手。':step.meters?'还有 '+step.meters+'\u00a0米':step.action];
   if(step.kind==='battle')return [who?'正在对战'+who:'正在打牌',''];
   if(step.kind==='result')return [step.name==='本局'?step.action:step.won?'击败'+step.name:step.lost?'输给'+step.name:'打完'+step.name,step.detail];
   return [step.action,step.full||step.detail||''];
@@ -186,6 +188,7 @@ function paint(s){
   control.classList.toggle('bad',broken||mode==='failed');
   control.classList.toggle('done',mode==='complete');
   const run=$('#run'),waiting=checking&&queued||mode==='stopping';
+  $('#resume').hidden=mode!=='running'||!(s.resumable??step?.recheck);
   run.disabled=mode==='stopping';
   run.classList.toggle('stop',running);
   run.setAttribute('aria-pressed',String(Boolean(checking&&queued)));
@@ -242,7 +245,7 @@ function receive(json){
         count=readProgress(row,goal)??count;
         const now=explain(row);
         if(!now||now.early&&who)continue;
-        if(row.tag==='带路'&&now.recommend&&step?.recommend&&now.who===step.who)continue;
+        if(row.tag==='带路'&&now.recommend&&!now.why&&step?.recommend&&now.who===step.who)continue;
         if(now.kind==='need'&&now.action!==step?.action)$('#comparison').close();
         if(now.who!==undefined)who=now.who;
         if(now.action===''&&step?.kind==='travel')now.action=step.action;
