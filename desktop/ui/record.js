@@ -17,6 +17,12 @@ function readProgress({tag,text},goal){
   const m=/^(首胜进度|地图识别)$/.test(tag)&&text.match(/(\d+)\s*\/\s*43.*?(\d+)\s*\/\s*64/);
   return m?Number(m[goal==='all'?2:1]):null;
 }
+// 藏起和叫回游戏窗口。轮到玩家操作时不给藏；点下去到窗口真正变化之前先按住，免得连点。
+function gameButton(button,running,state){
+  button.hidden=!running||!['shown','hidden','moving'].includes(state);
+  button.disabled=state==='moving';
+  if(state!=='moving')button.textContent=state==='hidden'?'显示游戏窗口':'隐藏游戏窗口';
+}
 // 停下来的原因翻成两句话：出了什么事，要做什么。原话留在「运行记录」里。从上往下第一条匹配的为准。
 const troubles=[
   [/登录超时|用户登录|需要用户输入|输入要求/,'还没登录','点「继续」，在弹出的浏览器里登录云鸣潮。'],

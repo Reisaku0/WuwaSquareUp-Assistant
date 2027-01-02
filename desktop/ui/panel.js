@@ -16,7 +16,7 @@ const portraits={
 const badges={命运:1,深岩:2,灵药:3,共舞:4,聚响:5,热焰:6,不夜:7};
 let host,goal='fast',start,mode,rival='',health,distance,canGuide=false;
 let events=[],wins=0,defeats=0,badge=0,problem='',renderPending=false;
-let waiting='',suggestion,autoWalk=true,resumable=false;
+let waiting='',suggestion,autoWalk=true,resumable=false,gameWindow='';
 function clock(){if(start&&mode==='running')put('elapsed',elapsed(start))}
 // 战果列表：放得下几条就显示几条，不留半截字。
 function redraw(){
@@ -226,6 +226,8 @@ function receive(json){
   clock();
   mode=event.mode;
   document.body.dataset.mode=mode;
+  gameWindow=event.window;
+  gameButton(node('gameWindow'),mode==='running',gameWindow);
   put('status',mode==='running'&&waiting?waiting:modes[mode]);
   document.body.toggleAttribute('data-waiting',mode==='running'&&Boolean(waiting));
   node('stopKey').hidden=mode!=='running';
@@ -250,6 +252,7 @@ node('drag').onpointerdown=e=>{if(e.button===0&&!e.target.closest('button'))requ
 node('resize').onpointerdown=e=>{if(e.button===0)request('resize')};
 for(const id of ['pin','hide'])node(id).onclick=()=>request(id);
 node('guide').onclick=()=>request(resumable?'resume':'swap');
+node('gameWindow').onclick=()=>request(gameWindow==='hidden'?'game.show':'game.hide');
 if(window.qt){
   const api=document.createElement('script');api.src='qrc:///qtwebchannel/qwebchannel.js';
   api.onload=()=>new QWebChannel(qt.webChannelTransport,c=>{

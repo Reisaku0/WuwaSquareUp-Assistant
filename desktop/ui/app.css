@@ -71,6 +71,7 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 #options button:disabled { opacity: .5 }
 #walkHelp { flex: 1; margin: 0; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere }
 #walk[aria-checked=false] ~ #walkHelp { color: var(--gold) }
+#gameWindow { margin-left: auto }
 #free { white-space: nowrap }
 #free.short { color: var(--wine-high) }
 
@@ -119,7 +120,7 @@ section { min-height: 0; display: flex; flex-direction: column; padding-block: v
 .chosen .routeTitle { background-image: url('./game/tab-on.webp') }
 .gets { display: flex; align-items: center; justify-content: center; gap: 8px; margin-block: clamp(8px, 1.6vh, 16px) 4px }
 .gets img { width: 28px; height: 28px; object-fit: contain }
-.estimate { color: var(--dim) }
+.estimate { min-height: 1lh; color: var(--dim) }
 .chosen { border-color: var(--gold) }
 .tag {
   position: absolute;

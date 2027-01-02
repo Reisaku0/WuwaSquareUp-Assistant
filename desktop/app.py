@@ -201,7 +201,7 @@ class LocalPage(QWebEnginePage):
 
 
 class PanelBridge(QObject):
-    """Window controls, travel mode and an explicit resume command."""
+    """Window controls, travel mode, the game window and an explicit resume command."""
     message=Signal(str)
     control=Signal(str)
 
@@ -227,7 +227,7 @@ class PanelBridge(QObject):
             self.backlog.clear()
         elif name=='hide':
             self.win.collapse()
-        elif name in ('resume','swap'):
+        elif name in ('resume','swap','game.hide','game.show'):
             self.control.emit(name)
         elif name=='pin':
             self.win.pinned=not self.win.pinned
@@ -400,7 +400,8 @@ class Engine(QObject):
         self.send(state=self.state,logs=self.pending)
         if self.panel and self.state['mode'] not in ('checking','ready','broken'):
             self.panel.bridge.post(mode=self.state['mode'],logs=self.pending,retained=self.state.get('retained'),
-                                   autoWalk=self.walk_now,resumable=self.state.get('resumable',False))
+                                   autoWalk=self.walk_now,resumable=self.state.get('resumable',False),
+                                   window=self.state['window'])
         self.pending=[]
 
     def export(self):

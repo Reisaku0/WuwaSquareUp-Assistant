@@ -34,9 +34,9 @@ def shop_hint(view,stash):
     if not missing:
         return ''
     if view.owned and all(view.owned.get(name)==0 for name in missing):
-        return '收藏品还差'+'、'.join(missing)+'，去旧伊甸的柜台用瓶盖换。'
+        return f'还有 {len(missing)} 件收藏品，去旧伊甸的柜台用瓶盖换。'
     # A completed collection milestone does not identify which shop-only items were bought.
-    return '收藏品若还差'+'、'.join(missing)+'，去旧伊甸的柜台用瓶盖换。'
+    return '收藏品没齐的话，去旧伊甸的柜台用瓶盖换。'
 
 # These three wins only bridge the 51-win milestone. The other steps
 # either give a first clear, unlock equipment, or earn a missing emblem.

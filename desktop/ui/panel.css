@@ -209,11 +209,16 @@ footer {
 }
 .shortcut { display: flex; align-items: center; gap: 8px; margin-left: auto }
 .shortcut kbd { line-height: 18px }
+#gameWindow { width: auto; height: 28px; margin-left: auto; padding-inline: 11px; font-size: var(--text-body); color: var(--ink); border: 1px solid var(--brass); border-radius: 999px }
+#gameWindow:disabled { opacity: .5 }
 #resize { align-self: flex-end; cursor: nwse-resize }
 
 @media (max-width: 380px) {
   :root { --pad: 13px; --inset: 20px; --die: 36px }
   .state { margin-right: 2px }
+  /* 放不下三样时署名先让位，主窗口一直有。 */
+  footer:has(#gameWindow:not([hidden])) > span:first-child { display: none }
+  #gameWindow { margin-left: 0 }
   #hand { gap: 8px }
   .diceGroup { gap: 3px }
   #name, .value b { font-size: var(--text-title) }

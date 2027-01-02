@@ -76,11 +76,7 @@ function paintOptions(s,running){
   const preferred=s.autoWalk!==false,auto=running?s.walkNow??preferred:preferred;
   $('#walk').setAttribute('aria-checked',String(preferred));
   $('#walk').disabled=mode==='stopping';
-  // 轮到玩家操作时不给藏。点下去到窗口真正变化之前先按住，免得连点。
-  const view=$('#gameWindow');
-  view.hidden=mode!=='running'||!['shown','hidden','moving'].includes(s.window);
-  view.disabled=s.window==='moving';
-  if(s.window!=='moving')view.textContent=s.window==='hidden'?'显示游戏窗口':'隐藏游戏窗口';
+  gameButton($('#gameWindow'),mode==='running',s.window);
   const help=walkHelp(s,running,auto);
   if($('#walkHelp').textContent!==help)$('#walkHelp').textContent=help;
   $('#before').hidden=!s.fresh;
@@ -88,9 +84,11 @@ function paintOptions(s,running){
   for(const c of cards){
     const e=estimates[c.id],done=e?.minutes===0;
     c.gets.textContent=e?(done?'已经拿满了':units(e.missing)):c.original;
-    c.estimate.textContent=!e?c.fromScratch:e.time?'还要'+span(e.time):'';
-    c.estimate.hidden=done||!c.estimate.textContent;
+    c.estimate.textContent=done?'':!e?c.fromScratch:e.time?'还要'+span(e.time):'';
   }
+  // 三张卡并排时，有一张写了时间就都留出这一行，牌子才在同一高度。
+  const timed=cards.some(c=>c.estimate.textContent&&(!running||c.id===goal));
+  for(const c of cards)c.estimate.hidden=!timed;
   const free=s.freeMinutes,known=Number.isInteger(free)&&free>=0,need=estimates[goal]?.minutes;
   // 有畅玩卡就不用操心时长。
   const short=known&&free<need;
