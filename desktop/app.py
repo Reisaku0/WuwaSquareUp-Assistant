@@ -336,11 +336,12 @@ class Engine(QObject):
             self.settings.setValue('route',choice)
         self.state=dict(mode='checking',goal=choice if choice in GOALS else 'fast',
                         autoWalk=self.settings.value('autoWalk',choice!='table',bool),estimates={},freeMinutes=None,
-                        background=self.settings.value('background',False,bool),backgroundActive=False,
+                        window='',
                         checks={},wins=0,defeats=0,hint='载入任务与识别组件',percent=-1,phase='')
         self.awake=False
         self.walk_now=self.state['autoWalk']
         self.reusing=False
+        self.window_hidden=False
         self.shop=''
         self.notified=set()
         QApplication.instance().aboutToQuit.connect(self.release_sleep)
@@ -510,10 +511,10 @@ class Engine(QObject):
             self.stop()
         elif action=='diagnose' and not self.proc and not self.retry_at:
             self.launch('diagnose')
-        elif action in ('walk.manual','walk.auto','background.on','background.off','resume','swap') and self.state['mode']!='stopping':
+        elif action in ('walk.manual','walk.auto','game.hide','game.show','resume','swap') and self.state['mode']!='stopping':
             if action in ('resume','swap') and (action=='resume')!=bool(self.state.get('resumable')):
                 return
-            if action=='background.on' and not self.state.get('walkNow',self.state['autoWalk']):
+            if action in ('game.hide','game.show') and self.state['window']!=dict(hide='shown',show='hidden')[action[5:]]:
                 return
             if self.current in GOALS and self.proc:
                 try:
@@ -525,10 +526,8 @@ class Engine(QObject):
             if action in ('walk.auto','walk.manual'):
                 self.set_walk(action=='walk.auto')
                 self.flush()
-            elif action in ('background.on','background.off'):
-                self.state.pop('backgroundFallback',None)
-                self.state['background']=action=='background.on'
-                self.settings.setValue('background',self.state['background'])
+            elif action in ('game.hide','game.show'):
+                self.state['window']='moving'
                 self.flush()
         elif action.startswith(('choose.','start.')) and action.split('.',1)[1] in GOALS and self.current not in GOALS:
             goal=action.split('.',1)[1]
@@ -589,7 +588,7 @@ class Engine(QObject):
             self.game_count=0
             self.reusing=True
             try:
-                request=f"start {mode} {int(self.walk_now)} {self.remaining} {int(self.state['background'])}\n"
+                request=f"start {mode} {int(self.walk_now)} {self.remaining}\n"
                 self.proc.stdin.write(request.encode('ascii'))
                 self.proc.stdin.flush()
                 return
@@ -599,11 +598,11 @@ class Engine(QObject):
         self.spawn_worker(mode)
 
     def spawn_worker(self,mode):
-        self.state.pop('backgroundFallback',None)
+        self.state['window']=''
         self.game_count=0
         command=[str(LOCAL_PY),'-I','-B','-u','-X','utf8',str(HERE/'worker.py'),mode]
         env=dict(os.environ,DUEL_WORKER_PIPE='1',PYTHONUTF8='1',DUEL_AUTO_WALK=str(int(self.state['autoWalk'])),
-                 DUEL_BACKGROUND=str(int(self.state['background'])),DUEL_REMAINING_GAMES=str(self.remaining))
+                 DUEL_REMAINING_GAMES=str(self.remaining))
         try:
             self.proc=subprocess.Popen(command,cwd=HOME,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -658,13 +657,12 @@ class Engine(QObject):
         if line.startswith('@storage '):
             self.note('安装',line[9:])
             return
-        if line=='@background fallback':
-            self.state.update(backgroundFallback=True,backgroundActive=False)
-            return
-        if line in ('@background on','@background off'):
-            self.state.pop('backgroundFallback',None)
-            self.state['backgroundActive']=line=='@background on'
-            self.note('窗口','云鸣潮已在后台运行' if self.state['backgroundActive'] else '已显示云鸣潮窗口')
+        if line in ('@window shown','@window hidden','@window needed'):
+            hidden=line=='@window hidden'
+            if hidden!=self.window_hidden:
+                self.window_hidden=hidden
+                self.note('窗口','已隐藏游戏窗口' if hidden else '已显示游戏窗口')
+            self.state['window']=line[8:]
             return
         if line in ('@renderer canvas','@renderer video'):
             self.note('画面','画布模式（Canvas）' if line=='@renderer canvas' else '视频模式（Video）')
@@ -769,8 +767,8 @@ class Engine(QObject):
 
     def finish(self,code,retained=None):
         self.state['resumable']=False
-        self.state.pop('backgroundFallback',None)
-        self.state['backgroundActive']=False
+        self.state['window']=''
+        self.window_hidden=False
         self.reusing=False
         if retained:
             self.retained=self.proc

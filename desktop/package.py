@@ -20,7 +20,7 @@ def package():
     site=APP/'engine/python/Lib/site-packages'
     entries=sorted(p for p in tree(APP) if not (p.is_relative_to(site) and unused_component(p.relative_to(site))))
     required={'engine/python/pythonw.exe','engine/working/config.py','desktop/worker.py',
-              'desktop/app.py','desktop/background.py','desktop/icon.ico','desktop/chrome.sha256','desktop/chrome-retired.sha256',
+              'desktop/app.py','desktop/gamewindow.py','desktop/icon.ico','desktop/chrome.sha256','desktop/chrome-retired.sha256',
               'engine/versions.json',*(f'engine/python/Lib/site-packages/PySide6/Qt6{x}.dll'
                                        for x in ('OpenGL','OpenGLWidgets','WebEngineCore')),
               'duel/ok_tasks/wwduel/endgame.py','duel/ok_tasks/wwduel/estimates.py',

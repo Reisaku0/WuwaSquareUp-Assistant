@@ -55,7 +55,7 @@ $('#about').onclick=()=>$('#credits').showModal();
 $('[data-act=uninstall]').onclick=()=>{$('#removing').close();request('uninstall');};
 $('#uninstall').onclick=()=>{$('#credits').close();$('#removing').showModal();};
 $('#walk').onclick=()=>request(last.autoWalk===false?'walk.auto':'walk.manual');
-$('#background').onclick=()=>request(last.background?'background.off':'background.on');
+$('#gameWindow').onclick=()=>request(last.window==='hidden'?'game.show':'game.hide');
 const cards=all('.route').map(button=>{
   const gets=button.querySelector('.gets span');
   return {id:button.dataset.goal,button,gets,estimate:button.querySelector('.estimate'),original:gets.textContent,
@@ -70,27 +70,22 @@ function span(text=''){
 }
 const units=text=>String(text??'').replace(/(\d) *(分钟|小时|胜|级|人|件|枚|档|局|秒|次|项|场)/g,'$1\u00a0$2');
 function walkHelp(s,running,auto){
-  if(running&&auto&&s.background&&s.backgroundFallback)return '后台暂不可用，已显示云鸣潮。关掉后台挂机再打开可重试。';
-  if(running&&s.walkNow!=null&&s.walkNow!==s.autoWalk){
-    if(!auto)return s.background?'这段你来跑，任选对手。恢复自动跑图后再隐藏云鸣潮。':'这段你来跑，任选对手。打完这桌助手接着跑。';
-    return s.backgroundActive?'这段助手跑，云鸣潮已隐藏。关掉后台挂机或接管时会显示。':'这段助手跑。打完这桌由你跑，也可以按 F9 接管。';
-  }
-  if(s.backgroundActive)return '云鸣潮已隐藏。关掉后台挂机、按 F9 接管或停下时会显示。';
-  if(!auto)return s.background?'助手先送你到附近，走到谁旁边就打谁。恢复自动跑图后再隐藏。':
-    '你来跑，助手先送你到附近。不按顺序也行，走到谁旁边就打谁。';
-  if(s.background){
-    if(!running)return '运行时隐藏云鸣潮。关闭后台挂机、需要你操作或停下时会显示。';
-    return s.resumable?'云鸣潮已显示，继续后会自动隐藏。':'助手接手后会隐藏云鸣潮，需要你操作时自动显示。';
-  }
-  return running?'想自己走一段就按 F9，打完那桌助手接着跑。':'关掉自动跑图，你走最后一段。开启后台挂机会隐藏云鸣潮。';
+  if(running&&s.window==='hidden')return '游戏窗口藏起来了，助手照常打。需要你操作时会自动回来。';
+  if(running&&s.walkNow!=null&&s.walkNow!==s.autoWalk)
+    return auto?'这段助手跑。打完这桌由你跑，也可以按 F9 接管。':'这段你来跑，任选对手。打完这桌助手接着跑。';
+  if(!auto)return '你来跑，助手先送你到附近。不按顺序也行，走到谁旁边就打谁。';
+  return running?'想自己走一段就按 F9，打完那桌助手接着跑。':'关掉自动跑图，你走最后一段。';
 }
 function paintOptions(s,running){
-  // F9 只切换这段路。主开关始终显示保存的偏好，后台挂机跟随当前跑图状态。
+  // F9 只切换这段路。主开关始终显示保存的偏好。
   const preferred=s.autoWalk!==false,auto=running?s.walkNow??preferred:preferred;
   $('#walk').setAttribute('aria-checked',String(preferred));
   $('#walk').disabled=mode==='stopping';
-  $('#background').setAttribute('aria-checked',String(!!s.background));
-  $('#background').disabled=mode==='stopping'||(!auto&&!s.background);
+  // 轮到玩家操作时不给藏。点下去到窗口真正变化之前先按住，免得连点。
+  const view=$('#gameWindow');
+  view.hidden=mode!=='running'||!['shown','hidden','moving'].includes(s.window);
+  view.disabled=s.window==='moving';
+  if(s.window!=='moving')view.textContent=s.window==='hidden'?'显示游戏窗口':'隐藏游戏窗口';
   const help=walkHelp(s,running,auto);
   if($('#walkHelp').textContent!==help)$('#walkHelp').textContent=help;
   const estimates=s.estimates||{};

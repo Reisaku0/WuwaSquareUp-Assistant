@@ -325,10 +325,10 @@ def capture_css(page,*,clip=None,timeout=4200):
     return base64.b64decode(image['data'],validate=True)
 
 
-def _show_game(page):
+def _show_game(page,*,handed_back=False):
     window=getattr(page,'_duel_window',None)
     if window is not None:
-        window.show()
+        window.call_player(handed_back=handed_back)
 
 
 def _player_walk(page,enabled):
@@ -338,7 +338,7 @@ def _player_walk(page,enabled):
 
 def _hand_back(page):
     _stop_frame_stream(page)
-    _show_game(page)
+    _show_game(page,handed_back=True)
     try:
         _player_walk(page,True)
     except Exception:
@@ -357,43 +357,24 @@ def dedicated_page(pw,event,*,manual=False,browser_installer=None):
     if event.is_set():
         raise Stopped('已按 F8 停止')
     factory=None if manual else getattr(event,'window_factory',None)
-    hidden=bool(factory and event.background and not event.manual.is_set())
-
-    def open_chrome(background):
-        return pw.chromium.launch_persistent_context(
-            user_data_dir=profile,executable_path=exe,headless=False,chromium_sandbox=True,
-            no_viewport=True,locale='zh-CN',accept_downloads=False,
-            ignore_default_args=['--password-store=basic','--use-mock-keychain'],
-            args=[*(factory.launch_args() if background else ['--start-maximized']),
-                  '--no-default-browser-check','--no-first-run',
-                  '--disable-extensions','--disable-sync','--force-device-scale-factor=1',
-                  '--force-color-profile=srgb','--disable-direct-composition',
-                  '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows',
-                  '--disable-renderer-backgrounding'])
     context=None
     try:
-        while True:
-            try:
-                context=open_chrome(hidden)
-                page=context.pages[0] if context.pages else context.new_page()
-                page._duel_display=_GameDisplay(page)
-                if factory:
-                    page._duel_window=factory(page,event,hidden)
-                break
-            except Exception as exc:
-                # Only switch before navigation. Never reconnect a live game
-                # merely to display it, or wait on an unreturnable window.
-                if not hidden:
-                    raise Stopped('无法启动专用 Chrome，请勿重复启动任务，并检查浏览器目录是否可写') from exc
-                if context:
-                    context.close()
-                    context=None
-                if event.is_set():
-                    raise Stopped('已按 F8 停止')
-                hidden=False
-                event.background=False
-                print('@background fallback',flush=True)
-                print('  提示   无法验证后台窗口，已切换至可见窗口',flush=True)
+        try:
+            context=pw.chromium.launch_persistent_context(
+                user_data_dir=profile,executable_path=exe,headless=False,chromium_sandbox=True,
+                no_viewport=True,locale='zh-CN',accept_downloads=False,
+                ignore_default_args=['--password-store=basic','--use-mock-keychain'],
+                args=['--start-maximized','--no-default-browser-check','--no-first-run',
+                      '--disable-extensions','--disable-sync','--force-device-scale-factor=1',
+                      '--force-color-profile=srgb','--disable-direct-composition',
+                      '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows',
+                      '--disable-renderer-backgrounding'])
+            page=context.pages[0] if context.pages else context.new_page()
+            page._duel_display=_GameDisplay(page)
+            if factory:
+                page._duel_window=factory(page,event)
+        except Exception as exc:
+            raise Stopped('无法启动专用 Chrome，请勿重复启动任务，并检查浏览器目录是否可写') from exc
         print(f'  阶段   专用 Chrome {context.browser.version} · 扩展和同步已禁用',flush=True)
         if not manual:
             page.add_init_script(script=f'if (location.origin==="https://mc.kurogames.com") ({_POINTER_OWNER})({FAKE_POINTER_LOCK_JS})')
@@ -1119,7 +1100,7 @@ class TaskEvent(threading.Event):
         self.guide=None
         self.manual=threading.Event()
         self.auto_walk=auto
-        self.background=False
+        self.hide_window=False
         if not auto:
             self.manual.set()
         self.expected_minutes=EXPECTED_MINUTES.get(goal,0)
@@ -1137,7 +1118,7 @@ class TaskEvent(threading.Event):
             if not self.is_set() and self.walk_override:
                 _walk_state(self,self.auto_walk)
 
-    def request_start(self,goal,auto,limit,*,background=False):
+    def request_start(self,goal,auto,limit):
         # Only a fresh click after the handoff may re-arm this worker. Neither
         # queued input from the last route nor a second click can do it.
         with self.lock:
@@ -1147,7 +1128,7 @@ class TaskEvent(threading.Event):
             self.guide=None
             self.expected_minutes=EXPECTED_MINUTES[goal]
             self.has_estimate=False
-            self.background=background
+            self.hide_window=False
             self.auto_walk=auto
             if auto:
                 self.manual.clear()
