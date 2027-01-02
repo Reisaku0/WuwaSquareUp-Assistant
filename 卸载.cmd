@@ -1,0 +1,255 @@
+<# :
+@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+chcp 65001 >nul
+set "WBD_UNINSTALL=%~f0"
+set "WBD_PARENT="
+if /i "%~1"=="--confirmed" set "WBD_PARENT=%~2"
+if not defined WBD_PARENT (
+    echo 所有版本、专用浏览器、云鸣潮的登录信息和设置都会删掉。游戏进度不受影响。
+    "%SystemRoot%\System32\choice.exe" /C YN /N /M "确定卸载吗？输入 Y 卸载，输入 N 取消。"
+    if errorlevel 2 exit /b 0
+    if not errorlevel 1 exit /b 1
+)
+cd /d "%SystemRoot%" || exit /b 1
+rem Windows PowerShell reads the plain script below. No extracted script or policy change.
+(
+    type "%%WBD_UNINSTALL%%" | "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command -
+    if errorlevel 1 (echo 按任意键关闭窗口。 & pause >nul & exit 1)
+    echo 按任意键关闭窗口。
+    pause >nul
+    exit 0
+)
+#>
+
+& {
+    # WuwaBlockDuel uninstaller. Filesystem paths are data, never shell commands.
+    $ErrorActionPreference = 'Stop'
+    $self = $env:WBD_UNINSTALL
+    $here = [IO.Path]::GetDirectoryName($self)
+    $data = [IO.Path]::Combine($env:LOCALAPPDATA, 'WuwaBlockDuel')
+    $busy = '先关掉助手和它的浏览器，再来一次。'
+    $where = $here
+    $targets = @{}
+    $roots = @{}
+    $programs = @()
+    $launchers = @()
+    $files = @()
+    $scripts = @()
+
+    # Check parents before looking at a child. Reject UNC, device paths, aliases
+    # with dots/spaces and any redirected path, including the user-data root.
+    function Test-LocalPath([string]$path) {
+        if ($path -notmatch '^[a-z]:\\' -or $path.Substring(3) -match '[:/*?"<>|\x00-\x1f]|[. ](\\|$)') {return $false}
+        if ($path.Length -gt 259 -or ($path.Length -gt 3 -and $path.EndsWith('\'))) {return $false}
+        if ([IO.Path]::GetFullPath($path) -cne $path) {return $false}
+        if ([IO.DriveInfo]::new($path.Substring(0,3)).DriveType -notin 'Fixed','Removable','Ram') {return $false}
+        $part = $path.Substring(0,3)
+        foreach ($name in $path.Substring(3).Split('\')) {
+            $part = [IO.Path]::Combine($part,$name)
+            try { $attrs = [IO.File]::GetAttributes($part) }
+            catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {return $true}
+            if ($attrs -band [IO.FileAttributes]::ReparsePoint) {return $false}
+        }
+        return $true
+    }
+
+    # Scan all trees before the first deletion. Do not let recursive deletion
+    # follow a link that was inserted between inspection and cleanup.
+    function Visit-Folder([IO.DirectoryInfo]$dir, [bool]$remove) {
+        $dir.Refresh()
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw $dir.FullName}
+        foreach ($entry in $dir.EnumerateFileSystemInfos()) {
+            if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $entry.Name -match '[. ]$') {throw $entry.FullName}
+            if ($entry -is [IO.DirectoryInfo]) {Visit-Folder $entry $remove}
+            elseif ($remove) {
+                if ($entry.IsReadOnly) {Remove-Item -LiteralPath $entry.FullName -Force}
+                else {$entry.Delete()}
+            }
+        }
+        if ($remove) {$dir.Delete($false)}
+    }
+
+    function Remove-Empty([string]$folder) {
+        if (-not (Test-LocalPath $folder) -or -not [IO.Directory]::Exists($folder)) {return}
+        if (-not [IO.Directory]::GetFileSystemEntries($folder).Length) {[IO.Directory]::Delete($folder,$false)}
+    }
+
+    function Test-Launcher([string]$exe) {
+        if (-not (Test-LocalPath $exe) -or -not [IO.File]::Exists($exe)) {return $false}
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+        return $info.ProductName -ceq '掷个大的！' -and $info.FileDescription -ceq '掷个大的！'
+    }
+
+    function Test-Version([string]$version) {
+        if ([IO.Path]::GetFileName($version) -notmatch '^[a-f0-9]{12}$') {return $false}
+        $manifest = $version + '\payload.sha256'
+        if (-not (Test-LocalPath $manifest) -or -not [IO.File]::Exists($manifest)) {return $false}
+        $list = [IO.File]::ReadAllText($manifest)
+        return $list -match '(?m)^[a-f0-9]{64}  desktop/app\.py\r?$' -and
+            $list -match '(?m)^[a-f0-9]{64}  desktop/worker\.py\r?$' -and
+            $list -match '(?m)^[a-f0-9]{64}  engine/python/pythonw\.exe\r?$'
+    }
+
+    function Test-Download([string]$file) {
+        if ([IO.Path]::GetFileName($file) -notmatch '^pending-[a-f0-9]{16}\.zip$' -or -not (Test-LocalPath $file)) {return $false}
+        $digest = [Security.Cryptography.SHA256]::Create()
+        try {
+            $stream = [IO.File]::OpenRead($file)
+            $hex = [BitConverter]::ToString($digest.ComputeHash($stream)).Replace('-','')
+            return [IO.Path]::GetFileName($file) -eq ('pending-' + $hex.Substring(0,16) + '.zip')
+        } finally {
+            if ($stream) {$stream.Dispose()}
+            $digest.Dispose()
+        }
+    }
+
+    function Test-Browser([string]$build) {
+        if ([IO.Path]::GetFileName($build) -notmatch '^(chromium|incomplete)-\d+$') {return $false}
+        $exe = $build + '\chrome-win64\chrome.exe'
+        $marker = $build + '\INSTALLATION_COMPLETE'
+        return (Test-LocalPath $marker) -and [IO.File]::Exists($marker) -and
+            (Test-LocalPath $exe) -and [IO.File]::Exists($exe) -and
+            [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductName -ceq 'Google Chrome for Testing'
+    }
+
+    try {
+        if ($env:WBD_PARENT) {
+            if ($env:WBD_PARENT -notmatch '^[1-9][0-9]{0,8}$') {throw 'Invalid parent'}
+            $parent = Get-Process -Id ([int]$env:WBD_PARENT) -ErrorAction SilentlyContinue
+            if ($parent -and -not $parent.WaitForExit(15000)) {Write-Host $busy; exit 1}
+        }
+        if (-not (Test-LocalPath $self) -or -not (Test-Launcher ([IO.Path]::Combine($here,'掷个大的！.exe')))) {
+            Write-Host '请把「卸载.cmd」放在「掷个大的！.exe」旁边，再双击。'
+            exit 1
+        }
+        $gate = [Threading.Mutex]::new($false,'Global\WuwaBlockDuel.Install.' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+        try {$acquired = $gate.WaitOne(0)} catch [Threading.AbandonedMutexException] {$acquired = $true}
+        if (-not $acquired) {Write-Host $busy; exit 1}
+        $where = $data
+        $ini = $data + '\desktop.ini'
+        if (-not (Test-LocalPath $ini)) {throw $data}
+        $roots[$here] = $true
+        $browserRoot = ''
+        if ([IO.File]::Exists($ini)) {
+            $section = ''
+            $utf8 = [Text.UTF8Encoding]::new($false,$true)
+            foreach ($line in [IO.File]::ReadLines($ini,$utf8)) {
+                if ($line -match '^\[([^\]]+)\]$') {$section = $Matches[1]; continue}
+                if ($section -eq 'General' -and $line -cmatch '^browserRoot=(.*)$') {
+                    $value = $Matches[1].Trim('"').Replace('\\','\')
+                    if ($value.EndsWith('\程序文件\browser',[StringComparison]::OrdinalIgnoreCase) -and (Test-LocalPath $value)) {
+                        $browserRoot = $value
+                        $roots[[IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($value))] = $true
+                    }
+                }
+                if ($section -eq 'installations' -and $line -match '^[a-f0-9]{12}=((?:[a-f0-9]{2}){3,1024})$') {
+                    $hex = $Matches[1]
+                    $bytes = for ($i=0; $i -lt $hex.Length; $i+=2) {[Convert]::ToByte($hex.Substring($i,2),16)}
+                    try {$path = $utf8.GetString([byte[]]$bytes)} catch [Text.DecoderFallbackException] {continue}
+                    if (Test-LocalPath $path) {$roots[$path] = $true}
+                }
+            }
+        }
+
+        # A saved path alone grants no permission to delete a folder.
+        if ([IO.Directory]::Exists($data)) {$targets[$data] = $true}
+        foreach ($base in $roots.Keys) {
+            if (-not [IO.Directory]::Exists($base)) {continue}
+            $where = $base
+            $exe = [IO.Path]::Combine($base,'掷个大的！.exe')
+            $program = [IO.Path]::Combine($base,'程序文件')
+            $apps = $program + '\app'
+            $browser = $program + '\browser'
+            $launcherOK = Test-Launcher $exe
+            if (-not (Test-LocalPath $apps) -or -not (Test-LocalPath $browser)) {
+                if ($launcherOK) {throw $program}
+                continue
+            }
+            $versions = @()
+            $browsers = @()
+            if ([IO.Directory]::Exists($apps)) {
+                foreach ($v in [IO.Directory]::EnumerateDirectories($apps)) {
+                    if (Test-Version $v) {$versions += $v}
+                }
+            }
+            if (($launcherOK -or $versions -or $browser -eq $browserRoot) -and [IO.Directory]::Exists($browser)) {
+                # A failed local Chrome install can leave its verified download.
+                foreach ($file in [IO.Directory]::EnumerateFiles($browser,'pending-*.zip')) {
+                    if (($launcherOK -or $versions) -and (Test-Download $file)) {$files += $file}
+                }
+                foreach ($build in [IO.Directory]::EnumerateDirectories($browser)) {
+                    if (Test-Browser $build) {$browsers += $build}
+                }
+            }
+            if (-not ($launcherOK -or $versions -or $browsers)) {continue}
+            if ($launcherOK) {$launchers += $exe}
+            foreach ($owned in $versions + $browsers) {$targets[$owned] = $true}
+            if ($versions -or $launcherOK) {
+                foreach ($item in [IO.Directory]::EnumerateFiles($base,'*.pdf')) {
+                    if ([IO.Path]::GetFileName($item) -match '^先看这里 - 掷个大的！\d+\.\d+\.\d+ 图文指引\.pdf$') {
+                        $files += $item
+                    }
+                }
+                $cmd = [IO.Path]::Combine($base,'卸载.cmd')
+                if ($cmd -ne $self -and (Test-LocalPath $cmd) -and [IO.File]::Exists($cmd) -and
+                    [IO.FileInfo]::new($cmd).Length -lt 1048576 -and
+                    [IO.File]::ReadAllText($cmd).Contains('# WuwaBlockDuel uninstaller.')) {$scripts += $cmd}
+            }
+            $programs += $program
+        }
+        foreach ($p in Get-Process) {
+            try {$image = $p.Path} catch {continue}
+            if (-not $image) {continue}
+            if ($launchers -contains $image) {Write-Host $busy; exit 1}
+            foreach ($folder in $programs + @($targets.Keys)) {
+                if ($image.StartsWith($folder + '\',[StringComparison]::OrdinalIgnoreCase)) {Write-Host $busy; exit 1}
+            }
+        }
+        foreach ($file in $files + $launchers + $scripts + $self) {
+            $where = [IO.Path]::GetDirectoryName($file)
+            if (-not (Test-LocalPath $file)) {throw $file}
+        }
+        foreach ($folder in $targets.Keys) {
+            $where = $folder
+            Visit-Folder $folder $false
+        }
+
+        Write-Host '正在卸载，请稍等。'
+        foreach ($folder in @($data) + @($targets.Keys)) {
+            if ($targets.ContainsKey($folder)) {
+                $where = $folder
+                if (-not (Test-LocalPath $folder)) {throw $folder}
+                Visit-Folder $folder $true
+                $targets.Remove($folder)
+            }
+        }
+        foreach ($file in $files + $launchers + $scripts + $self) {
+            $where = [IO.Path]::GetDirectoryName($file)
+            if (-not (Test-LocalPath $file)) {throw $file}
+            Remove-Item -LiteralPath $file -Force
+        }
+        foreach ($program in $programs) {
+            $where = $program
+            Remove-Empty ($program + '\app')
+            Remove-Empty ($program + '\browser')
+            Remove-Empty $program
+            $where = [IO.Path]::GetDirectoryName($program)
+            if ($where -ne [IO.Path]::GetPathRoot($where) -and $where -ne $env:USERPROFILE -and
+                $where -ne [Environment]::GetFolderPath('Desktop') -and $where -ne ($env:USERPROFILE + '\Downloads')) {
+                Remove-Empty $where
+            }
+        }
+        Write-Host '删干净了。'
+        exit 0
+    } catch {
+        Write-Host '这个文件夹没能删干净，请检查后再试。'
+        Write-Host $where
+        exit 1
+    } finally {
+        if ($acquired) {$gate.ReleaseMutex()}
+        if ($gate) {$gate.Dispose()}
+    }
+}
+
+# End of WuwaBlockDuel uninstaller.

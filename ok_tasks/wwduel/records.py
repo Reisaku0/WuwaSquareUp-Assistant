@@ -81,10 +81,11 @@ class Review:
 
 
 def restore(task,goal):
+    from .routes import goal_name
     key=task.duel_profile
     saved=task.config.get('_duel_runs')
     old=saved.get(key) if key and isinstance(saved,dict) else None
-    if (isinstance(old,dict) and old.get('version')==1 and old.get('goal')==goal
+    if (isinstance(old,dict) and old.get('version')==1 and isinstance(old.get('goal'),str) and goal_name(old['goal'])==goal
             and old.get('phase')!='已核实领取'):
         return old
     return {}

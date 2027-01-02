@@ -98,69 +98,78 @@ def _project(goal, view, stash):
     return steps
 
 
-def _missing(goal, view, stash):
-    fields = []
-    unknown = []
-    quick = goal == routes.FAST
-    remaining = len((routes.FIRSTS if quick else routes.MAP_KEYS) - view.done)
-    if remaining:
-        fields.append(f'{remaining} 人首胜' if quick else f'{remaining} 档首胜')
-    if goal == routes.ALL:
-        if not stash or stash.badges is None:
-            unknown.append('徽记')
-        elif len(stash.badges) < 6:
-            fields.append(f'{6-len(stash.badges)} 枚徽记')
-        if not stash or not stash.wins_exact or stash.wins is None:
-            unknown.append('胜场')
-        elif stash.wins < 60:
-            fields.append(f'{stash.wins}/60 胜')
-        for label, value, target in [('方块', stash and stash.dice, 45), ('收藏', stash and stash.curios, 30)]:
-            if value is None:
-                unknown.append(label)
-            elif value < target:
-                fields.append(f'{label} {value}/{target}')
-    if not routes.maxed(stash):
-        if stash and stash.level is not None:
-            fields.append(f'秘藏 {stash.level}/30 级')
-        else:
-            unknown.append('秘藏')
-    if unknown:
-        fields.append('、'.join(unknown)+'待核对')
-    return ' · '.join(fields)
+def _missing(goal, view, stash, path):
+    quick=goal==routes.FAST
+    n=len((routes.FIRSTS if quick else routes.MAP_KEYS)-view.done)
+    fields=[f'{n} 位对手' if quick else f'{n} 档难度'] if n else []
+    if quick:
+        medals=sum(bool(step.emblem) for step in (path or ()))
+    elif stash and stash.badges is not None:
+        medals=6-len(stash.badges)
+    else:
+        medals=0
+    if medals:
+        fields.append(f'{medals} 枚徽记')
+    if not fields:
+        if goal==routes.ALL and stash and stash.wins_exact and stash.wins is not None and stash.wins<60:
+            fields.append(f'{60-stash.wins} 胜')
+        elif stash and stash.level is not None and stash.level<30:
+            fields.append(f'秘藏 {30-stash.level} 级')
+    return '还差'+'、'.join(fields) if fields else '还要看任务和奖励'
 
 
-def _line(goal, view, stash, auto_walk):
+def _range(missing,lo,hi):
+    lo,hi=max(1,int(lo)),max(1,ceil(hi))
+    label=str(hi) if lo==hi else f'{lo}–{hi}'
+    return dict(missing=missing,time=f'约 {label} 分钟',minutes=hi)
+
+
+def _done():
+    return dict(missing='已经拿满了',time='0 分钟',minutes=0)
+
+
+def _line(goal,view,stash,auto_walk):
     if routes.complete(goal, view, stash):
-        return dict(missing='已完成并领取', games='0 局', time='0 分钟', minutes=0)
-    missing = _missing(goal, view, stash)
-    path = _project(goal, view, stash)
-    if path is None or (not path and goal == routes.ALL and (not stash or stash.all_tasks is not True)):
-        return dict(missing=missing or '任务待核对', games='待核对', time='待核对', minutes=None)
+        return _done()
+    if goal==routes.FAST and routes.maxed(stash):
+        return _range('还要领取奖励',1,2)
+    path=_project(goal,view,stash)
+    missing=_missing(goal,view,stash,path)
+    if path is None or (not path and goal==routes.ALL and (not stash or stash.all_tasks is not True)):
+        return dict(missing=missing,time='看完任务再估算',minutes=None)
     if not path:
-        label = '只需领取奖励' if stash.paid is False and routes.maxed(stash) else '核对并领取奖励'
-        return dict(missing=label, games='0 局', time='约 1–2 分钟', minutes=2)
-    if goal == routes.FAST and routes.FIRSTS - {routes.FINAL_TABLE} <= view.done:
-        for suffix, count in [('枚徽记', sum(bool(s.emblem) for s in path)),
-                              ('档困难', sum(s.mode == '困难' for s in path)),
-                              ('场补胜', sum(s.mode == '简单' for s in path))]:
-            if count:
-                missing += f' · {count} {suffix}'
-    low, high = _budget(path)
+        return _range('还要领取奖励',1,2)
+    low,high=_budget(path)
     if auto_walk:
-        tables = len({s.name for s in path})
-        near, far = _TRAVEL_SECONDS
-        low += tables * near / 60
-        high += tables * far / 60
-    lo, hi = max(1, int(low)), ceil(high)
-    # The model stores the lowest of three opponent success rates. Give a
-    # planning range from required wins to conservative expected attempts.
-    n = len(path)
-    tries = ceil(sum(1/s.lower for s in path))
-    games = str(n) if tries == n else f'{n}–{tries}'
-    minutes = str(hi) if lo == hi else f'{lo}–{hi}'
-    return dict(missing=missing or '任务待核对', games=f'约 {games} 局', time=f'约 {minutes} 分钟', minutes=hi)
+        tables=len({s.name for s in path})
+        near,far=_TRAVEL_SECONDS
+        low+=tables*near/60
+        high+=tables*far/60
+    return _range(missing,low,high)
 
 
-def summary(view, stash, auto_walk=True):
-    """JSON-ready comparison of the three goals on the same game snapshot."""
-    return {code: _line(goal, view, stash, auto_walk) for goal, code in routes.GOALS.items()}
+def _caps(view,auto_walk,task):
+    ordinary=set(routes.ROSTER)-set(routes.BOSSES)
+    todo=ordinary
+    if task is not None:
+        from . import caps
+        todo=ordinary-caps.completed(task)-getattr(task,'_caps_forecast',set())
+    if not todo:
+        return _done()
+    # One initial visit per uncleared table. Add the easy unlocks separately.
+    unlocks=sum((name,'简单') not in view.done for name in todo)
+    games=len(todo)+unlocks
+    # At 2x the first two cleared tables took 94–130 s including
+    # selection/settlement. Allow longer games; walking is added below.
+    low,high=games*1.9+1,games*2.6+2
+    if auto_walk:
+        low+=len(todo)*_TRAVEL_SECONDS[0]/60
+        high+=len(todo)*_TRAVEL_SECONDS[1]/60
+    return _range(f'还差 {len(todo)} 位对手',low,high)
+
+
+def summary(view,stash,auto_walk=True,*,task=None):
+    """Forecast each goal on the same character and game snapshot."""
+    return dict(fast=_line(routes.FAST,view,stash,auto_walk),
+                all=_line(routes.ALL,view,stash,auto_walk),
+                caps=_caps(view,auto_walk,task))

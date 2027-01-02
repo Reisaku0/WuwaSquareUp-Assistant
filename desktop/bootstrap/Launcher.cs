@@ -29,7 +29,10 @@ static class Launcher
     static Form window;
     static ProgressBar bar;
     static long next;
-    static string home, install;
+    static string home, program, install;
+    const string Unpack = "请先把压缩包全部解压，再打开助手。";
+    const string ReadOnlyFolder = "这个文件夹不让写入，把助手挪到别的文件夹再打开。";
+    const string TooDeep = @"文件夹层级太深，把助手挪到浅一点的位置，比如 D:\掷个大的。";
 
     [STAThread]
     static int Main(string[] args)
@@ -55,7 +58,13 @@ static class Launcher
             if (String.IsNullOrEmpty(local) || !Regex.IsMatch(local, @"^[A-Za-z]:\\"))
                 throw new IOException("无法定位本机用户目录。");
             home = Path.Combine(Path.GetFullPath(local), "WuwaBlockDuel");
-            install = Path.Combine(home, "app", Version);
+            string launcher = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
+            string folder = Path.GetDirectoryName(launcher);
+            if (Below(launcher, Path.GetTempPath()) || Below(launcher, Path.Combine(local, "Temp"))
+                || Below(launcher, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp")))
+                throw new IOException(Unpack);
+            program = Path.Combine(folder, "程序文件");
+            install = Path.Combine(program, "app", Version);
             string key = @"Global\WuwaBlockDuel.Install." + WindowsIdentity.GetCurrent().User.Value;
             using (var gate = new Mutex(false, key))
             {
@@ -70,6 +79,7 @@ static class Launcher
                 catch (AbandonedMutexException) { }
                 try
                 {
+                    CheckWritable(folder);
                     using (var input = Assembly.GetExecutingAssembly().GetManifestResourceStream("Payload.zip"))
                     {
                         if (input == null || Digest(input) != Bundle.Sha256)
@@ -80,6 +90,7 @@ static class Launcher
                     }
                     if (!verify)
                     {
+                        Directory.CreateDirectory(home);
                         var start = new ProcessStartInfo(Path.GetFullPath(Path.Combine(install, Python)),
                             "-I -B -X utf8 \"" + Path.GetFullPath(Path.Combine(install, Script)) + "\"");
                         start.WorkingDirectory = home;
@@ -90,10 +101,12 @@ static class Launcher
                         start.EnvironmentVariables["QT_QPA_PLATFORM"] = "windows";
                         start.EnvironmentVariables.Remove("QT_PLUGIN_PATH");
                         start.EnvironmentVariables.Remove("QT_QPA_PLATFORM_PLUGIN_PATH");
-                        start.EnvironmentVariables["WUWA_DUEL_LAUNCHER"] = Assembly.GetExecutingAssembly().Location;
+                        start.EnvironmentVariables["WUWA_DUEL_LAUNCHER"] = launcher;
                         using (var child = Process.Start(start))
                             if (child == null) throw new IOException("程序未能启动，请重新打开。");
                     }
+                    // Never prune the last working copy on a failed extraction or launch.
+                    PruneOldVersions();
                 }
                 finally { gate.ReleaseMutex(); }
             }
@@ -101,14 +114,36 @@ static class Launcher
         }
         catch (Exception ex)
         {
+            string reason = ex is PathTooLongException ? TooDeep :
+                ex is UnauthorizedAccessException ? ReadOnlyFolder : ex.Message;
             if (!verify)
-                MessageBox.Show("无法完成自检或启动。\n\n" + ex.Message +
-                    "\n\n请确认程序已关闭、本机目录可写且磁盘空间充足。", Name,
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-            else Console.Error.WriteLine(ex.Message);
+                MessageBox.Show(reason == Unpack || reason == TooDeep || reason == ReadOnlyFolder ? reason :
+                    "无法完成自检或启动。\n\n" + reason + "\n\n请确认程序已关闭、目录可写且磁盘空间充足。",
+                    Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else Console.Error.WriteLine(reason);
             return 1;
         }
         finally { if (window != null) window.Dispose(); }
+    }
+
+    static bool Below(string path, string parent)
+    {
+        return path.StartsWith(Path.GetFullPath(parent).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static void CheckWritable(string folder)
+    {
+        string probe = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1,
+                                  FileOptions.DeleteOnClose)) { }
+        }
+        catch (IOException ex)
+        {
+            if ((ex.HResult & 0xffff) == 19) throw new IOException(ReadOnlyFolder);
+            throw;
+        }
     }
 
     static void Progress(string phase, int done, int count)
@@ -130,6 +165,8 @@ static class Launcher
 
     static void Validate(string name)
     {
+        // Python and its native dependencies still consume ordinary Win32 paths.
+        if (install.Length + 1 + name.Length > 259) throw new PathTooLongException();
         foreach (string part in name.Split('/'))
             if (part.Length == 0 || part.EndsWith(".") || part.EndsWith(" ")
                 || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
@@ -161,29 +198,81 @@ static class Launcher
     static void CheckPath(string file, HashSet<string> checkedDirs)
     {
         string dir = Path.GetDirectoryName(file);
-        while (dir != null && dir.Length >= Extended.Length + home.Length && checkedDirs.Add(dir))
+        while (dir != null && dir.Length >= Extended.Length + program.Length && checkedDirs.Add(dir))
         {
             if (Exists(dir) && !Directory.Exists(dir)) throw new IOException("安装目录被同名文件占用。");
             dir = Path.GetDirectoryName(dir);
         }
     }
 
-    static bool Running()
+    static List<string> ActivePrograms()
     {
-        foreach (var p in Process.GetProcessesByName("pythonw"))
+        var paths = new List<string>();
+        foreach (var p in Process.GetProcesses())
         {
             using (p)
             {
                 try
                 {
-                    if (String.Equals(p.MainModule.FileName, Path.GetFullPath(Path.Combine(install, Python)),
-                                      StringComparison.OrdinalIgnoreCase)) return true;
+                    var module = p.MainModule;
+                    if (module != null) paths.Add(module.FileName);
                 }
                 catch (InvalidOperationException) { }
                 catch (System.ComponentModel.Win32Exception) { }
             }
         }
-        return false;
+        return paths;
+    }
+
+    static bool Running(string directory, List<string> paths)
+    {
+        return paths.Exists(path => Below(path, directory));
+    }
+
+    static bool LocalTree(string directory)
+    {
+        // Examine each level before descending. Never recurse through a junction,
+        // even if it is hidden inside an otherwise genuine old installation.
+        foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+        {
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            if (entry is DirectoryInfo && !LocalTree(entry.FullName)) return false;
+        }
+        return true;
+    }
+
+    static void PruneOldVersions()
+    {
+        // All cleanup is best effort. An unreadable tree, an open file or a
+        // racing antivirus scanner must not interrupt the verified application.
+        List<string> paths;
+        try { paths = ActivePrograms(); }
+        catch (Exception) { return; }
+        foreach (string parent in new [] { program, home })
+        {
+            try
+            {
+                string root = Path.Combine(parent, "app");
+                if (!Exists(parent) || !Exists(root)) continue;
+                foreach (string candidate in Directory.GetDirectories(root))
+                {
+                    try
+                    {
+                        string path = Path.GetFullPath(candidate);
+                        if (!Regex.IsMatch(Path.GetFileName(path), @"\A[0-9a-fA-F]{12}\z")
+                            || !String.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase)
+                            || String.Equals(path, install, StringComparison.OrdinalIgnoreCase)
+                            || !Exists(path) || Running(path, paths) || !LocalTree(path)) continue;
+                        Directory.Delete(path, true);
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                if (parent == home) Directory.Delete(root, false);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     static void Verify(ZipArchive zip)
@@ -228,7 +317,8 @@ static class Launcher
         }
         if (names.Count != hashes.Count) throw new InvalidDataException("清单中存在未打包的程序文件。");
         if (missing.Count == 0) return;
-        if (Running()) throw new IOException("有文件需要修复。请先退出「" + Name + "」，再启动一次。");
+        if (Directory.Exists(install) && Running(install, ActivePrograms()))
+            throw new IOException("有文件需要修复。请先退出「" + Name + "」，再启动一次。");
         string phase = missing.Count == hashes.Count ? "正在安装" : "正在修复";
         int done = 0;
         foreach (var entry in missing)

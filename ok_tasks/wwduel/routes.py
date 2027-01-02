@@ -14,9 +14,30 @@ from .rivals import ROSTER, BOSSES
 from .wardrobe import BUILD_LIMIT
 from .wardrobe.loadout import Plan, LIMITS, CURIOS, EMBLEMS, choose_dice
 
-FAST, CLEAR, ALL = '快速拿满奖励', '全图首胜', '全部任务完成'
-GOALS = {FAST:'fast', CLEAR:'clear', ALL:'all'}
-FIVE = {**GOALS, FAST:'five'}
+FAST, ALL, CAPS = '拿满奖励', '全部收集', '收瓶盖'
+GOALS = {FAST:'fast', ALL:'all', CAPS:'caps'}
+SHOP_ITEMS = ('便携炊具','噩梦泳圈','自律机兵','烹饪声骸','摹造星声')
+
+
+def goal_name(value):
+    # Legacy OK-WW profiles store the visible name. Never opt a profile into wagers.
+    return {'clear':ALL,'全图首胜':ALL,'全部任务完成':ALL,'全部任务':ALL,
+            '快速拿满奖励':FAST}.get(value,value)
+
+
+def shop_hint(view,stash):
+    """Only confirmed inventory is evidence of a purchase. Standard drops include one dark green die."""
+    owned=bag_for(view)
+    missing=[name for name in SHOP_ITEMS if not owned[name]]
+    if owned['暗绿方块']<2:
+        missing.append('暗绿方块')
+    if not missing:
+        return ''
+    if view.owned and all(view.owned.get(name)==0 for name in missing):
+        return '收藏品还差'+'、'.join(missing)+'，去旧伊甸的柜台用瓶盖换。'
+    # A completed collection milestone does not identify which shop-only items were bought.
+    return '收藏品若还差'+'、'.join(missing)+'，去旧伊甸的柜台用瓶盖换。'
+
 # These three wins only bridge the 51-win milestone. The other steps
 # either give a first clear, unlock equipment, or earn a missing emblem.
 EXTRA_ORDER = (('热心的机械师','简单'), ('塞维尼','困难'), ('米米','困难'))
@@ -59,7 +80,7 @@ class Step:
     def attempts(self):
         return 16 if self.lower < .6 else 10
 
-    def assign(self, task, rank):
+    def assign(self, task, rank, *, duel=False):
         if rank < self.rank or rank > 8:
             raise ValueError('当前等级与路线不符')
         stats = library().ranks[rank-1]
@@ -75,7 +96,8 @@ class Step:
         task.duel_policy, task.duel_tune = self.policy, list(self.tune)
         task.duel_build = build
         task.require_emblem = bool(self.emblem)
-        task.info_set('对手', f'{self.name} · {self.mode} · {self.build.core}')
+        if not duel:
+            task.info_set('对手', f'{self.name} · {self.mode} · {self.build.core}')
         task.info_set('打法', plan.LABELS[self.policy]+' · '+plan.NOTES[task.duel_match['weather']])
 
 
@@ -250,18 +272,18 @@ def maxed(stash):
 
 
 def complete(goal, view, stash):
-    if not (FIRSTS if goal==FAST else MAP_KEYS)<=view.done:
-        return False
     if not maxed(stash) or stash.paid is not True:
         return False
     if goal==ALL:
-        return (stash.all_tasks is True and stash.badges==frozenset(range(2,8))
+        return (MAP_KEYS<=view.done and stash.all_tasks is True and stash.badges==frozenset(range(2,8))
                 and stash.wins is not None and stash.wins>=60)
-    return True
+    return goal==FAST
 
 
 def scenario(goal,six=True):
-    return (GOALS if six else FIVE)[goal]
+    if goal not in (FAST,ALL):
+        raise ValueError('仅常规挑战使用固定配装路线')
+    return 'five' if goal==FAST and not six else GOALS[goal]
 
 
 def _at_rank(step, level, bag, path):
@@ -391,7 +413,7 @@ def ordinary(goal,view,stash,*,six=True,only=None):
     elif view.level>=7 and can_wear(lib.fills['full'],bag):
         counts=(stash is not None and stash.wins is not None and stash.wins_exact
                 and stash.badges is not None)
-        if goal==CLEAR or (goal==ALL and counts):
+        if goal==ALL and counts:
             path=_map_finish(goal,view,stash,lib)
         elif goal==FAST and six and counts:
             path=_curio_finish(view,stash,lib,bag)

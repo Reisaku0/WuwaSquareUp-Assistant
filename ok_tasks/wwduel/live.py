@@ -32,6 +32,12 @@ class ScreenPort:
     def manual(self):
         return manual_walk(self.t)
 
+    def finish_walk_leg(self):
+        """A real settlement ends a temporary F9 handoff, never a failed approach."""
+        finish=getattr(getattr(self.t.executor,'exit_event',None),'finish_walk_leg',None)
+        if finish:
+            finish()
+
     def _player_walk(self,enabled):
         switch=getattr(getattr(self.t.executor,'interaction',None),'player_walk',None)
         if switch:
@@ -69,12 +75,14 @@ class ScreenPort:
 
     def progress(self, run, view, step):
         self._offer_help=run.missed[step.key]>=2
-        self.t.duel_follow='' if self.manual else run.following
+        # If F9 asked us to walk just this leg, the next trip belongs to the
+        # player. Do not use the result panel's shortcut to the next opponent.
+        temporary=getattr(getattr(self.t.executor,'exit_event',None),'walk_override',False)
+        self.t.duel_follow='' if self.manual or temporary else run.following
         self.t.duel_badge_reuse_only=getattr(run,'reuse_only',False)
         self.t.duel_reserved=run.reserved
         self._report_map(view)
-        label='全部任务' if run.goal==routes.ALL else run.goal
-        self.t.info_set('进度',f'{label} · 已覆盖 {len(view.done)}/{len(MAP_KEYS)} 档 · '
+        self.t.info_set('进度',f'{run.goal} · 已覆盖 {len(view.done)}/{len(MAP_KEYS)} 档 · '
                         f'本次第 {run.played+1} 局 · 此目标第 {run.losses[step.key]+1} 次')
         trace(self.t,'target',key=step.key,losses=run.losses[step.key],rank=view.level)
 
@@ -108,6 +116,9 @@ class ScreenPort:
         elif result=='defeat':
             t.duel_defeats=getattr(t,'duel_defeats',0)+1
             t.info_set('负场',t.duel_defeats)
+        else:
+            return
+        self.finish_walk_leg()
 
     def enter(self):
         t=self.t
@@ -139,14 +150,7 @@ class ScreenPort:
                 converse(t,name,after=True)
                 return False
         # Do not infer an opponent or medal from a previous invocation.
-        result=t.resume_battle()
-        if result=='playing':
-            result=t.finish_battle()
-        if result in ('victory','defeat'):
-            self.record_result(result)
-            self._return('')
-            return True
-        return False
+        return self._join_local()
 
     def _leave_if_needed(self):
         if self.t.challenge_name():
@@ -199,7 +203,8 @@ class ScreenPort:
         self._leave_if_needed()
         t.info_set('阶段','领取并核对免费奖励' if claim else '复核秘藏和任务进度')
         initial,self._initial_read=self._initial_read,False
-        state=stash.inspect(t,claim=claim,rematch=rematch,normalize_tasks=initial and not claim)
+        state=stash.inspect(t,claim=claim,rematch=rematch,
+                            normalize_tasks=initial and not claim and t.config.get('目标路线')!=routes.CAPS)
         trace(t,'stash',claim=claim,level=state.level,points=state.points,wins=state.wins,
               badges=sorted(state.badges) if state.badges is not None else None,
               paid=state.paid,all_tasks=state.all_tasks,dice=state.dice,curios=state.curios,
@@ -249,7 +254,7 @@ class ScreenPort:
         t=self.t
         f=_frame(t)
         if (self.manual and not sense.hud(f) and not sense.confirm(t,f)
-                and (sense.read_map(t,f) or menu._event_button(t,f,sense.text(t,f,(.006,.016,.29,.107))))):
+                and menu._on_return_path(t,f)):
             f=menu._return_to_world(t)
         return f
 
@@ -259,6 +264,9 @@ class ScreenPort:
         if sense.confirm(t,f):
             return 'busy',None
         if sense.hud(f):
+            if t.config.get('目标路线')==routes.CAPS:
+                from . import caps
+                caps.observe_selection(t,f,None)
             row=sense.prompt_row(t,f)
             if row is None:
                 return 'away',None
@@ -283,6 +291,9 @@ class ScreenPort:
         if name:
             if (not prep.has_dialog(f) and prep._button(t,f,prep.START,'开始挑战')
                     and prep._button(t,f,prep.BUILD,'装备调整')):
+                if t.config.get('目标路线')==routes.CAPS:
+                    from . import caps
+                    caps.observe_selection(t,f,name)
                 return 'detail',name
             return 'busy',None
         if sense.dialogue_icons(f):
@@ -301,17 +312,35 @@ class ScreenPort:
         from .table import _reset
         t=self.t
         _reset(t)
+        t.require_emblem=False
+        collecting=t.config.get('目标路线')==routes.CAPS
+        if collecting:
+            from . import caps
+            caps.manual_start(t)
         result=t.resume_battle()
         if result=='playing':
             t.info_set('阶段','对局中 · 本局')
             result=t.finish_battle()
         if result not in ('victory','defeat'):
             return False
+        if collecting:
+            caps.manual_result(t,result)
         self.record_result(result)
         self._return('')
         self._checked=self._entry_stash=None
         self.nearby=self.last_table=None
         return True
+
+    def join_if_started(self):
+        """A player can press Start while we read a table or switch walk control."""
+        t=self.t
+        for attempt in range(2):
+            if attempt:
+                t.sleep(.2)
+            if (self._table_state(_frame(t))[0]!='other' or
+                    t._battle_phase(joining=True)==BattlePhase.OUT_OF_BATTLE):
+                return False
+        return self._join_local()
 
     def _repeat_menu(self,f):
         options={sense.clean(b.name) for b in sense.boxes(
@@ -337,7 +366,7 @@ class ScreenPort:
         t.send_key('f',down_time=.12,after_sleep=.62)
         return True
 
-    def wait_table(self,recommended_name,exclude=None,*,need_gear=False):
+    def wait_table(self,recommended_name,exclude=None,*,need_gear=False,join_only=False):
         """The recommendation never authorizes input or constrains the player's choice."""
         t=self.t
         t.duel_follow=''
@@ -347,7 +376,7 @@ class ScreenPort:
             return None
         previous=None
         f=self._local_frame()
-        normal='等待选桌 · '+(recommended_name or '')
+        normal='等待开局' if join_only else '等待选桌 · '+(recommended_name or '')
         waiting=normal+(' · 先打别人攒装备' if need_gear else '')
         self._left_manual=True
         try:
@@ -360,7 +389,16 @@ class ScreenPort:
                 if (kind,name)==previous and self.manual:
                     if kind in ('away','detail','dialogue','battle'):
                         self._f_attempts=0
-                    if kind=='away':
+                    if kind=='battle':
+                        self._player_walk(False)
+                        if self._join_local():
+                            return '@rescan'
+                        self._player_walk(True)
+                    elif join_only:
+                        # Once the goal is paid, an NPC or a selected tab
+                        # cannot authorize another challenge. Wait for play.
+                        pass
+                    elif kind=='away':
                         exclude=None
                         waiting=normal
                         self.message('带路',waiting)
@@ -379,11 +417,6 @@ class ScreenPort:
                         # Standing on the previous NPC hides the nameplate
                         # but leaves F visible. No request to interact again.
                         self.message('带路',waiting if exclude else '调整视角 · '+(recommended_name or ''))
-                    elif kind=='battle':
-                        self._player_walk(False)
-                        if self._join_local():
-                            return '@rescan'
-                        self._player_walk(True)
                     elif (kind=='dialogue' and name!=exclude and self._repeat_menu(f)
                           and sense._white(f,(.598,.557,.612,.582))<.3):
                         self.message('带路','选择再战 · '+name)
@@ -403,6 +436,10 @@ class ScreenPort:
                 previous=(kind,name)
                 t.sleep(.18 if name or kind in ('dice','battle') else .35)
                 f=_frame(t)
+            if previous==('battle',None):
+                self._player_walk(False)
+                if self.join_if_started():
+                    return '@rescan'
             return None
         finally:
             self._player_walk(False)
@@ -640,6 +677,8 @@ class ScreenPort:
         profile=t.duel_profile
         t._battle_reset()
         while True:
+            if self.join_if_started():
+                return '@rescan'
             self._hold_table(reason)
             # F9 may arrive in a list after the player finished editing.
             # Never save/discard a draft or dismiss a confirmation for them.
@@ -653,12 +692,6 @@ class ScreenPort:
                 # player may already have gone to another useful opponent.
                 self.last_table=step.name if who==step.name else None
                 return 'reselect'
-            if kind=='other' and t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE:
-                t.sleep(.2)
-                _frame(t)
-                if t._battle_phase(joining=True)!=BattlePhase.OUT_OF_BATTLE and self._join_local():
-                    # An independently started match has no reliable target.
-                    return '@rescan'
             reason='请先处理弹窗或结束配装编辑，回到挑战详情再按 F9'
 
     def play(self,step,level):
@@ -673,6 +706,8 @@ class ScreenPort:
             t.sleep(.22)
             name=t.challenge_name()
         if name!=step.name:
+            if not name and self.join_if_started():
+                return '@rescan'
             if self.manual:
                 return 'reselect'
             raise Paused('开局前对手变化，未启动挑战')
@@ -709,6 +744,8 @@ class ScreenPort:
             if t.duel_build_blocked:
                 # The challenge has not started. A different missing badge
                 # can be prepared on this same, positively identified page.
+                if self.join_if_started():
+                    return '@rescan'
                 if step.emblem or not self.manual:
                     self.last_table=step.name
                     return 'blocked'

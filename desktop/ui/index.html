@@ -33,33 +33,29 @@
 </header>
 <main>
 <section id="home">
-<div class="intro"><h1 class="display">选一条路线</h1><p>先完成<b>「方块对决·命运博弈」</b>，开好<b>新联邦传送点</b>。<br>云鸣潮选<b>均衡、60&nbsp;帧</b>，关闭<b>全局滤镜</b>。方案满时可能<b>改写第&nbsp;8&nbsp;个方案</b>。</p></div>
-<div id="routes" role="group" aria-label="路线">
+<div class="intro"><h1 class="display">想拿哪些奖励？</h1><p>先做完活动任务<b>「方块对决·命运博弈」</b>，开好<b>新联邦的传送点</b>。<br>云鸣潮画质选<b>均衡、60&nbsp;帧</b>，关掉<b>全局滤镜</b>。配装存满时，会改掉<b>最下面那套</b>。</p></div>
+<div id="routes" role="group" aria-label="想拿哪些奖励">
 <button class="route chosen" data-goal="fast" aria-pressed="true">
 <span class="art"><img src="art/fast.webp" alt=""></span><span class="tag">推荐</span>
-<span class="face"><span class="routeTitle">快速拿满奖励</span>
-<span class="gets"><img src="game/star.webp" alt=""><span>43&nbsp;人首胜和 30&nbsp;级秘藏</span></span>
+<span class="face"><span class="routeTitle">拿满奖励</span>
+<span class="gets"><img src="game/star.webp" alt=""><span>秘藏 30&nbsp;级，含 1200&nbsp;星声</span></span>
 <span class="estimate">从头打约 4–5&nbsp;小时</span></span>
-</button>
-<button class="route" data-goal="clear" aria-pressed="false">
-<span class="art"><img src="art/clear.webp" alt=""></span>
-<span class="face"><span class="routeTitle">全图首胜</span>
-<span class="gets"><img src="game/dice.webp" alt=""><span>打完全部 64&nbsp;档难度</span></span>
-<span class="estimate">从头打约 4.5–5.5&nbsp;小时</span></span>
 </button>
 <button class="route" data-goal="all" aria-pressed="false">
 <span class="art"><img src="art/all.webp" alt=""></span>
-<span class="face"><span class="routeTitle">全部任务</span>
-<span class="gets"><img src="game/badge2.webp" alt=""><span>60&nbsp;胜、6&nbsp;枚徽记和收集</span></span>
+<span class="face"><span class="routeTitle">全部收集</span>
+<span class="gets"><img src="game/stash.webp" alt=""><span>打完所有人，拿齐收藏品</span></span>
 <span class="estimate">从头打约 5–6&nbsp;小时</span></span>
 </button>
+<button class="route" data-goal="caps" aria-pressed="false">
+<span class="art"><img src="art/caps.webp" alt=""></span>
+<span class="face"><span class="routeTitle">收瓶盖</span>
+<span class="gets"><img src="game/cap.webp" alt=""><span>36&nbsp;位对手，每人 30&nbsp;个</span></span>
+<span class="estimate">约 2–3.5&nbsp;小时</span></span>
+</button>
 </div>
-<div id="options">
-<button id="walk" role="switch" aria-checked="true" aria-describedby="walkHelp"><span aria-hidden="true"></span>自动跑图</button>
-<p id="walkHelp">关闭后可自由选人，助手负责配装和开局。</p>
-<span id="free" hidden></span>
-<button id="compare" class="secondary" aria-haspopup="dialog" hidden>对比三条路线</button>
-</div>
+<div id="options"><button id="walk" role="switch" aria-checked="true" aria-describedby="walkHelp"><span aria-hidden="true"></span>自动跑图</button>
+<p id="walkHelp">关掉就由你跑，战报会告诉你去找谁。</p><span id="free" hidden></span></div>
 <div id="control" class="tray">
 <div class="stage" aria-live="polite"><h2 id="phase">正在准备</h2><p id="hint">几秒钟就好，可以先点「开始」。</p></div>
 <dl class="tally" hidden>
@@ -91,24 +87,15 @@
 <div id="entries" tabindex="0" aria-label="运行记录"></div></div>
 </section>
 </main>
-<footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.2.6</span></button></footer>
-<dialog id="comparison" aria-labelledby="compareTitle">
-<button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
-<h2 id="compareTitle">按当前进度对比</h2>
-<table>
-<thead><tr><th scope="col">路线</th><th scope="col">还缺什么</th><th scope="col">预计剩余局数</th><th scope="col">预计用时</th></tr></thead>
-<tbody></tbody>
-</table>
-<p id="freeDetail" hidden></p>
-<p>估算包含失败重试，不含排队和等你操作的时间。</p>
-</dialog>
+<footer><span>基于 OK-WW 二次开发</span><button id="about">关于 <span id="ver">v1.2.7</span></button></footer>
 <dialog id="credits"><button class="x" aria-label="关闭" data-dismiss><svg><use href="#close"/></svg></button>
 <h2>关于「掷个大的！」</h2>
 <p>作者 <button class="link" data-act="author">零酱Reisaku</button>（B 站）</p>
 <p>云鸣潮「方块对决·命运博弈」的自动化工具，免费，仅供个人学习交流，请勿售卖或用于营利。与库洛游戏和下列项目都没有隶属关系，第三方工具有账号风险，请自行判断。</p>
 <p>基于 <button class="link" data-act="okww">OK-WW</button> 二次开发，使用 <button class="link" data-act="okscript">ok-script</button> 自动化框架。</p>
-<p>选骰与识别改编自 Ryshcyn 的 <button class="link" data-act="cube">ok-cube-duel</button>，自动配装改编自 KZHIWEI 的 <button class="link" data-act="setup">方块对决任务</button>。感谢各位作者。</p>
-<div class="actions"><button class="secondary" data-act="license">开源许可</button><button class="secondary" data-act="source">程序源码</button></div></dialog>
-<dialog id="closing"><h2>停止任务并退出？</h2><p>进度不会丢，下次打开接着打。</p><div class="actions"><button class="secondary" data-dismiss>继续运行</button><button class="secondary danger" data-act="quit">停止并退出</button></div></dialog>
+<p>选骰与识别改编自 Ryshcyn 的 <button class="link" data-act="cube">ok-cube-duel</button>，自动配装和对决滑块操作参考了 KZHIWEI 的 <button class="link" data-act="setup">方块对决任务</button>。感谢各位作者。</p>
+<div class="actions"><button class="secondary" data-act="license">开源许可</button><button class="secondary" data-act="source">程序源码</button><button class="secondary" id="uninstall">卸载</button></div></dialog>
+<dialog id="removing"><h2>卸载「掷个大的！」？</h2><p>所有版本、专用浏览器、云鸣潮的登录信息和设置都会删掉。游戏进度不受影响。</p><div class="actions"><button class="secondary" data-dismiss>先不卸</button><button class="secondary danger" data-act="uninstall">全部删掉</button></div></dialog>
+<dialog id="closing"><h2>停下来并退出？</h2><p>进度都在，下次打开接着打。</p><div class="actions"><button class="secondary" data-dismiss>接着打</button><button class="secondary danger" data-act="quit">停下并退出</button></div></dialog>
 <output id="toast" hidden></output>
 </body></html>

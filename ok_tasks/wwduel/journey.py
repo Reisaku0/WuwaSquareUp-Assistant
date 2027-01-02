@@ -75,7 +75,7 @@ class Journey:
     current: object = None
 
     def __post_init__(self):
-        if self.goal not in routes.GOALS or type(self.limit)!=int or not 1<=self.limit<=routes.WIN_LIMIT:
+        if self.goal not in (routes.FAST,ALL) or type(self.limit)!=int or not 1<=self.limit<=routes.WIN_LIMIT:
             raise ValueError('自动推进目标或对局预算无效')
         routes.verify()
 
@@ -181,6 +181,24 @@ class Journey:
                 return table
         return None
 
+    def _finished(self,io,view,stash):
+        if self.goal==ALL and hasattr(io,'message'):
+            io.message('收藏提示',routes.shop_hint(view,stash))
+        # In manual mode a completed account still gets a battle assistant.
+        # A player-started game cannot undo receipts. Keep the verified view
+        # and do not open the seven map pages after each optional match.
+        while True:
+            if hasattr(io,'finish_walk_leg'):
+                io.finish_walk_leg()
+            if not getattr(io,'manual',False):
+                io.save(self,view,'已核实领取')
+                return
+            if self.played>=self.limit:
+                raise Unfinished('达到本次对局预算')
+            io.check()
+            if io.wait_table('',join_only=True)=='@rescan':
+                self.played+=1
+
     def run(self, io):
         """All effects go through io. Re-read durable game facts at every restart."""
         self.played += int(io.enter())
@@ -241,17 +259,27 @@ class Journey:
                 if read is not None and set(stash.confirmed_badges)<=read:
                     stash=_earned(replace(stash,badges=read,confirmed_badges=read),view)
             if hasattr(io,'message') and last_report!=(view,stash,manual):
-                io.message('路线估计',estimates.summary(view,stash,auto_walk=not manual))
+                io.message('路线估计',estimates.summary(view,stash,auto_walk=not manual,
+                                                     task=getattr(io,'t',None)))
                 last_report=view,stash,manual
 
             if complete(self.goal,view,stash):
-                if fresh:
-                    io.save(self,view,'已核实领取')
-                    return
+                if fresh or self.goal==routes.FAST:
+                    return self._finished(io,view,stash)
                 stale+=1
                 if stale>=3:
                     raise Unfinished('奖励领取状态不稳定')
                 view=None
+                continue
+
+            # This goal is paid at level 30, even when a returning player
+            # has fewer than 43 first wins. A forecast can prompt a claim,
+            # but only the real receipt above may end the route.
+            if self.goal==routes.FAST and routes.maxed(stash):
+                if reviewed:
+                    raise Unfinished('领取后未核实奖励回执，已保留进度')
+                stash=io.inspect(claim=True)
+                reviewed=True
                 continue
 
             # An unreadable level after collection is not a points deficit.

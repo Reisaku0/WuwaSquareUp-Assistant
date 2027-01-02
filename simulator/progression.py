@@ -44,10 +44,12 @@ def estimate(rows):
 def show(command,samples=0,seed=None):
     from wwduel import routes
     data=json.loads((HERE/'progression.json').read_text('utf8'))
-    goals=routes.GOALS if command=='耗时' else {command:routes.GOALS[command]}
+    # This benchmark compares fixed historical paths, not the live wager route.
+    plans={routes.FAST:'fast','首胜对照':'clear',routes.ALL:'all'}
+    goals=plans if command=='耗时' else {command:plans[command]}
     if samples and (not 300<=samples<=60000 or samples%3 or seed is not None and not 0<=seed<2**31):
         raise ValueError('样本量须为 300 至 60000 的 3 的倍数，种子须为非负 32 位有符号整数')
-    print('当前自动路线从 1 级、0 场已计胜利开始。已计入的胜场可省去补胜。')
+    print('离线对照路线从 1 级、0 场已计胜利开始。已计入的胜场可省去补胜。')
     for goal,name in goals.items():
         rows=tempo.route(data,name)
         badges,spend=tempo.check_route(rows,initial_dice=8)

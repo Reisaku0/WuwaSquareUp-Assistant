@@ -245,7 +245,7 @@ def route(data,name):
     return rows
 
 def comparison(data):
-    print(f"从1级自由挑战至全图首胜及秘藏满档，2倍速，每条路线抽样 {data['repeats']:,} 次。单位为分钟。")
+    print(f"从1级自由挑战至首胜全清及秘藏满档，2倍速，每条路线抽样 {data['repeats']:,} 次。单位为分钟。")
     print('满奖含43人首胜星声和常驻、限时秘藏满档。全清另含全部困难掉落。分打仅计双难度对手。')
     print('以下为旧版路线的离线对照，预设不含初始装备。未清栏仅统计跳过的困难档。')
     print('路线  | 预设 分打 未清 末战徽记 目标胜场 期望局数 积分  平均  中位  90%用时  超64局  两连败  瓶盖')
@@ -350,7 +350,7 @@ def detail(data,name,samples,seed):
         print('六徽记补足未完成的收集任务积分。')
 
 def display(command,version,samples=0,seed=None):
-    if command in ('快速拿满奖励','全图首胜','全部任务完成','耗时'):
+    if command in ('拿满奖励','首胜对照','全部收集','耗时'):
         from progression import show
         show(command,samples,seed)
         if command!='耗时':return True

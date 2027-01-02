@@ -313,7 +313,7 @@ def _empty_ring(f,x,y):
 
 def stamp(f,row,slot=0):
     """Require a small, localised badge. Blank or ambiguous crops are not open."""
-    if f is None or row not in range(8) or slot not in (0,1):
+    if f is None or row not in range(8) or slot not in (0,1,2):
         return 'unknown'
     x=.1553+.0212*slot
     y=row_center(row)+.0141

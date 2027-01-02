@@ -8,7 +8,7 @@ HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parent
 BUILD=PROJECT/'.cache/desktop-build'
 APP=BUILD/'app'
-SOURCES=('README.md','LICENSE.txt','cloud.py','start.cmd','clear.cmd','all.cmd','runtime.cmd','offline.cmd')
+SOURCES=('README.md','LICENSE.txt','cloud.py','start.cmd','caps.cmd','卸载.cmd','all.cmd','runtime.cmd','offline.cmd')
 
 
 def tree(root):

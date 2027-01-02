@@ -1,6 +1,6 @@
 """One private game worker. The desktop passes a route ID, never a command."""
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext, suppress
 import errno
 import json
 import hashlib
@@ -30,6 +30,15 @@ CHROME_SOURCES=(
 CHROME_SIZE=217364368
 CHROME_UNPACKED=473873781
 CHROME_SHA256='3e2514fddb71f6727e2079369e03a6a4e105adcb28f05a6bfd875b782bddc431'
+CHROME_DIR='chromium-1255'
+CHROME_EXE=Path(CHROME_DIR)/'chrome-win64/chrome.exe'
+# Earlier releases used Playwright's full installer. These tools aren't part
+# of the current dedicated browser and are never needed by launch().
+LEGACY_TOOLS={
+    'winldd-1007/PrintDeps.exe':'020bac54c953c65a0940b314c8afadd2854de2d83125e7b1393054fafd21f330',
+    'ffmpeg-1013/COPYING.LGPLv2.1':'b634ab5640e258563c536e658cad87080553df6f34f62269a21d554844e58bfe',
+    'ffmpeg-1013/ffmpeg-win64.exe':'7ccd7bbff94976033f130c802c5aa40801f640d0e7dfb7de12984e88133f329b',
+}
 
 
 def checked(name,value):
@@ -41,23 +50,119 @@ def check_stop(event):
         raise cloud.Stopped('检查已停止')
 
 
+def browser_root():
+    launcher=Path(os.environ.get('WUWA_DUEL_LAUNCHER',''))
+    if not launcher.is_absolute() or launcher.suffix.lower()!='.exe':
+        raise cloud.Stopped('无法确定助手所在的文件夹，请从解压后的助手程序启动。')
+    return launcher.parent/'程序文件/browser'
+
+
+def _plain(path):
+    # resolve() also catches redirected ancestors of the path from desktop.ini.
+    return not path.is_symlink() and not path.is_junction() and path.resolve()==path
+
+
+def _manifest():
+    lines=Path(__file__).with_name('chrome.sha256').read_text('utf8').splitlines()
+    files={Path(name):digest for digest,name in (line.split('  ',1) for line in lines)}
+    if len(files)!=305 or any(p.anchor or '..' in p.parts for p in files):
+        raise cloud.Stopped('专用浏览器校验清单不完整，请使用完整的程序包')
+    return files
+
+
+def _matches(path,digest):
+    if not path.is_file() or not _plain(path):
+        return False
+    with path.open('rb') as data:
+        return hashlib.file_digest(data,'sha256').hexdigest()==digest
+
+
 def browser_valid(exe,event=None):
     # Check only the program. Cookies, preferences and other user data live
     # in a separate profile that is never touched by installation or repair.
-    manifest=Path(__file__).with_name('chrome.sha256').read_text('utf8').splitlines()
-    if len(manifest)!=305 or not (exe.parent.parent/'INSTALLATION_COMPLETE').is_file():
+    marker=exe.parent.parent/'INSTALLATION_COMPLETE'
+    if not marker.is_file() or not _plain(marker):
         return False
-    root=exe.parent.resolve()
-    for line in manifest:
+    for name,digest in _manifest().items():
         check_stop(event)
-        digest,name=line.split('  ',1)
-        path=exe.parent/name
-        if not path.is_file() or not path.resolve().is_relative_to(root):
+        if not _matches(exe.parent/name,digest):
             return False
-        with path.open('rb') as data:
-            if hashlib.file_digest(data,'sha256').hexdigest()!=digest:
-                return False
     return True
+
+
+def _previous_browser(settings,event):
+    saved=settings.value('browserRoot')
+    old=Path(saved) if isinstance(saved,str) else Path()
+    candidates=[HOME/'browser']
+    if (old.is_absolute() and len(old.drive)==2 and '..' not in old.parts
+            and old.parts[-2:]==('程序文件','browser') and '\0' not in str(old)):
+        candidates.insert(0,old)
+    for root in candidates:
+        if root==cloud.BROWSERS:
+            continue
+        exe=root/CHROME_EXE
+        try:
+            if _chrome_io(event,browser_valid,exe,event):
+                return exe
+        except OSError:
+            continue  # The previous drive may no longer be connected.
+
+
+def _in_use(exe):
+    import psutil,win32file
+    if any(p.info['exe'] and Path(p.info['exe'])==exe for p in psutil.process_iter(['exe'])):
+        return True
+    # A second worker can have selected this exe but not launched it yet.
+    try:
+        win32file.CreateFile(str(exe),win32file.GENERIC_READ,0,None,
+                             win32file.OPEN_EXISTING,0,None).Close()
+    except win32file.error as exc:
+        return exc.winerror in (32,33)
+    return False
+
+
+def _retire_browser(exe):
+    # Never delete a directory tree based on an INI value. Remove only known
+    # matching files, starting with the executable (locked if it just started).
+    root=exe.parents[2]
+    if _in_use(exe) or not _plain(root):
+        return
+    files=_manifest()
+    if not _matches(exe,files.pop(Path('chrome.exe'))):
+        return
+    exe.unlink()
+    dirs={root,exe.parent,exe.parent.parent}
+    for name,digest in files.items():
+        path=exe.parent/name
+        if _matches(path,digest):
+            path.unlink()
+        for parent in name.parents:
+            dirs.add(exe.parent/parent)
+    if root==HOME/'browser':
+        for name,digest in LEGACY_TOOLS.items():
+            path=root/name
+            if _matches(path,digest):
+                path.unlink()
+                dirs.add(path.parent)
+        links=root/'.links'
+        if links.is_dir() and _plain(links):
+            dirs.add(links)
+            for link in links.iterdir():
+                if len(link.name)==40 and link.is_file() and _plain(link) and link.stat().st_size<=32768:
+                    value=link.read_bytes()
+                    if (value.lower().replace(b'\\',b'/').endswith(b'/playwright/driver/package')
+                            and hashlib.sha1(value,usedforsecurity=False).hexdigest()==link.name):
+                        link.unlink()
+    for folder in sorted(dirs,key=lambda p:len(p.parts),reverse=True):
+        if not _plain(folder):
+            continue
+        if folder.name in (CHROME_DIR,'winldd-1007','ffmpeg-1013'):
+            for name in ('INSTALLATION_COMPLETE','DEPENDENCIES_VALIDATED'):
+                marker=folder/name
+                if marker.is_file() and _plain(marker) and marker.stat().st_size==0:
+                    marker.unlink()
+        with suppress(OSError):
+            folder.rmdir()
 
 
 class DownloadError(Exception):
@@ -187,7 +292,7 @@ def _chrome_io(event,operation,*args):
 
 def _space_hint():
     drive=cloud.BROWSERS.drive
-    disk=drive[0]+' 盘' if len(drive)==2 and drive.endswith(':') else '本地应用数据盘'
+    disk=drive[0]+' 盘' if len(drive)==2 and drive.endswith(':') else '助手所在磁盘'
     return f'{disk}空间不足，请留出 1 GB 后重试'
 
 
@@ -245,9 +350,9 @@ def _install_error(stage,exc):
     elif win in (225,226):
         hint='安全软件拦截了文件，请先查看保护历史记录'
     elif win==206 or exc.errno==errno.ENAMETOOLONG:
-        hint='本地应用数据路径过长，请导出诊断包'
+        hint=r'文件夹层级太深，把助手挪到浅一点的位置，比如 D:\掷个大的。'
     elif win==5 or isinstance(exc,PermissionError):
-        hint='访问被拒绝，请检查文件夹写入权限和安全软件记录'
+        hint='这个文件夹不让写入，把助手挪到别的文件夹再打开。'
     elif isinstance(exc,FileNotFoundError):
         hint='安装文件缺失，请查看安全软件记录并重新检查'
     else:
@@ -256,29 +361,39 @@ def _install_error(stage,exc):
     return f'专用 Chrome {stage}失败{detail} · {hint}'
 
 
-def prepare_chrome(pw,event):
-    check_stop(event)
-    exe=Path(pw.chromium.executable_path)
-    folder=cloud.BROWSERS/'chromium-1255'
-    if exe!=folder/'chrome-win64/chrome.exe':
-        raise cloud.Stopped('浏览器组件版本不匹配，请使用完整的程序包')
+def _install_chrome(exe,event,settings):
+    folder=exe.parent.parent
     stage='检查文件'
     try:
-        if any(p.is_symlink() or p.is_junction() for p in (cloud.BROWSERS,folder,exe.parent)):
+        if not _plain(exe.parent):
             raise cloud.Stopped('专用浏览器目录指向其他位置，已取消修复')
         if _chrome_io(event,browser_valid,exe,event):
-            return exe
+            return exe,None
+        previous=_previous_browser(settings,event)
+        if previous and _in_use(previous):
+            print('  阶段   专用 Chrome 正在运行，本次沿用原位置，关闭后下次再迁移',flush=True)
+            return previous,None
         stage='准备目录'
         cloud.BROWSERS.mkdir(parents=True,exist_ok=True)
         with (tempfile.TemporaryDirectory(dir=cloud.BROWSERS,prefix='i-',ignore_cleanup_errors=True) as temp,
-              _chrome_archive(Path(temp),event) as archive):
+              (nullcontext() if previous else _chrome_archive(Path(temp),event)) as archive):
             staging=Path(temp)/folder.name
-            stage='解压'
-            print('  阶段   正在解压专用 Chrome',flush=True)
-            with _chrome_io(event,zipfile.ZipFile,archive) as package:
-                for member in package.infolist():
+            if previous:
+                stage='迁移文件'
+                _space_needed(CHROME_UNPACKED)
+                print('  阶段   正在迁移已校验的专用 Chrome，无需重新下载',flush=True)
+                for name in _manifest():
                     check_stop(event)
-                    _chrome_io(event,package.extract,member,staging)
+                    dest=staging/exe.parent.name/name
+                    dest.parent.mkdir(parents=True,exist_ok=True)
+                    _chrome_io(event,shutil.copyfile,previous.parent/name,dest)
+            else:
+                stage='解压'
+                print('  阶段   正在解压专用 Chrome',flush=True)
+                with _chrome_io(event,zipfile.ZipFile,archive) as package:
+                    for member in package.infolist():
+                        check_stop(event)
+                        _chrome_io(event,package.extract,member,staging)
             stage='校验文件'
             print('  阶段   正在校验 305 个浏览器文件',flush=True)
             _chrome_io(event,(staging/'INSTALLATION_COMPLETE').touch)
@@ -303,11 +418,51 @@ def prepare_chrome(pw,event):
                     except OSError as exc:
                         raise cloud.Stopped(_install_error('还原旧版',exc)) from exc
                 raise
-        return exe
+        if previous and not _chrome_io(event,browser_valid,exe,event):
+            raise cloud.Stopped('迁移后校验失败，原浏览器已保留，请查看安全软件记录后重试')
+        return exe,previous
     except zipfile.BadZipFile as exc:
         raise cloud.Stopped('专用 Chrome 解压失败 · 安装包读取异常，请重新检查') from exc
     except OSError as exc:
         raise cloud.Stopped(_install_error(stage,exc)) from exc
+
+
+def prepare_chrome(pw,event):
+    from PySide6.QtCore import QLockFile,QSettings
+    check_stop(event)
+    exe=Path(pw.chromium.executable_path)
+    if exe!=cloud.BROWSERS/CHROME_EXE:
+        raise cloud.Stopped('浏览器组件版本不匹配，请使用完整的程序包')
+    # The desktop may spawn another worker while a different copy is updating.
+    lock=QLockFile(str(HOME/'browser-install.lock'))
+    lock.setStaleLockTime(0)
+    while not lock.tryLock(250):
+        check_stop(event)
+        if lock.error()!=QLockFile.LockFailedError:
+            raise cloud.Stopped('无法锁定专用浏览器安装目录，请检查本机用户目录的写入权限')
+    try:
+        ini=HOME/'desktop.ini'
+        if not _plain(ini):
+            raise cloud.Stopped('助手设置文件指向其他位置，未迁移浏览器')
+        settings=QSettings(str(ini),QSettings.IniFormat)
+        selected,previous=_install_chrome(exe,event,settings)
+        # Pin the chosen image before releasing the install lock. Windows
+        # denies deletion until this worker finishes or hands the image back.
+        if hasattr(event,'chrome_guard'):
+            if event.chrome_guard:
+                event.chrome_guard.close()
+            event.chrome_guard=selected.open('rb')
+        if selected!=exe:
+            return selected
+        if settings.value('browserRoot')!=str(cloud.BROWSERS):
+            settings.setValue('browserRoot',str(cloud.BROWSERS))
+            settings.sync()
+        if previous and settings.status()==QSettings.NoError:
+            with suppress(OSError):
+                _retire_browser(previous)
+        return selected
+    finally:
+        lock.unlock()
 
 
 def diagnose(event):
@@ -366,6 +521,51 @@ def diagnose(event):
         checked('browser','专用 Chrome 与视频解码可用')
 
 
+def _command(event,command):
+    if command in (b'walk.manual',b'walk.auto'):
+        cloud.set_auto_walk(event,command==b'walk.auto')
+    elif command==b'swap':
+        cloud.handle_f9(event)
+    elif command==b'resume':
+        cloud.resume_paused(event)
+    elif command==b'stop':
+        event.set()
+    elif command.startswith(b'start '):
+        fields=command.split()
+        if (len(fields)!=4 or fields[1] not in (b'fast',b'all',b'caps')
+                or fields[2] not in (b'0',b'1') or not fields[3].isdigit()
+                or len(fields[3])>2 or not 1<=int(fields[3])<=96):
+            return False
+        event.request_start(fields[1].decode('ascii'),fields[2]==b'1',int(fields[3]))
+    else:
+        return False
+    return True
+
+
+def _watch(event):
+    try:
+        # Never hold Python's buffered stdin lock while exiting. A stop
+        # ends the task, not the pipe that belongs to this window.
+        pending=b''
+        while not event.shutdown.is_set():
+            chunk=os.read(sys.stdin.fileno(),64)
+            if not chunk:
+                return
+            pending+=chunk
+            while b'\n' in pending:
+                line,pending=pending.split(b'\n',1)
+                if not _command(event,line.strip()):
+                    return
+            if len(pending)>32:
+                return
+    except OSError:
+        pass
+    finally:
+        with event.lock:
+            event.detached=True
+            event.set()
+
+
 def main():
     mode=sys.argv[1] if len(sys.argv)==2 else ''
     if mode not in (*cloud.GOALS,'check','diagnose'):
@@ -374,54 +574,31 @@ def main():
     os.chdir(HOME)
     logging.disable(logging.INFO)
     cloud.DESKTOP_HOME=HOME
-    cloud.BROWSERS=HOME/'browser'
+    cloud.BROWSERS=browser_root()
     cloud.DRIVER=HOME/'playwright-1.65.2-cp312'
     for key in ('PLAYWRIGHT_NODEJS_PATH','PLAYWRIGHT_HOST_PLATFORM_OVERRIDE','NODE_OPTIONS'):
         os.environ.pop(key,None)
     cloud.check_install(ROOT)
     if not cloud.driver_available():
         raise cloud.Stopped('浏览器组件不完整，请重新打开完整程序包')
-    event=threading.Event()
-    event.guide=None
-    event.manual=threading.Event()
-    if os.environ.get('DUEL_AUTO_WALK')=='0':
-        event.manual.set()
-    event.expected_minutes={'fast':300,'clear':330,'all':360}.get(mode,0)
-    def watch():
-        try:
-            # Avoid holding Python's buffered stdin lock during shutdown.
-            pending=b''
-            while not event.is_set():
-                chunk=os.read(sys.stdin.fileno(),32)
-                if not chunk:
-                    return
-                pending+=chunk
-                while b'\n' in pending:
-                    line,pending=pending.split(b'\n',1)
-                    command=line.strip()
-                    if command in (b'walk.manual',b'walk.auto'):
-                        cloud.set_auto_walk(event,command==b'walk.auto')
-                    elif command==b'resume':
-                        cloud.resume_paused(event)
-                    else:
-                        return
-                if len(pending)>16:
-                    return
-        except OSError:
-            pass
-        finally:
-            event.set()
-    if os.environ.get('DUEL_WORKER_PIPE')=='1':
-        threading.Thread(target=watch,daemon=True).start()
-    if mode in ('check','diagnose'):
-        diagnose(event)
-        return 0
-    remaining=os.environ.get('DUEL_REMAINING_GAMES','96')
-    if (not remaining.isascii() or not remaining.isdecimal() or len(remaining)>2
-            or not 1<=int(remaining)<=96):
-        raise cloud.Stopped('剩余对局预算无效，未打开云游戏')
-    return cloud.run(ROOT,int(remaining),False,mode,False,reconnect=True,stop_event=event,
-                     browser_installer=prepare_chrome)
+    pipe=os.environ.get('DUEL_WORKER_PIPE')=='1'
+    event=cloud.TaskEvent(mode,os.environ.get('DUEL_AUTO_WALK')!='0',reusable=pipe and mode in cloud.GOALS)
+    if pipe:
+        threading.Thread(target=_watch,args=(event,),daemon=True).start()
+    event.chrome_guard=None
+    try:
+        if mode in ('check','diagnose'):
+            diagnose(event)
+            return 0
+        remaining=os.environ.get('DUEL_REMAINING_GAMES','96')
+        if (not remaining.isascii() or not remaining.isdecimal() or len(remaining)>2
+                or not 1<=int(remaining)<=96):
+            raise cloud.Stopped('剩余对局预算无效，未打开云游戏')
+        return cloud.run(ROOT,int(remaining),False,mode,False,reconnect=True,stop_event=event,
+                         browser_installer=prepare_chrome)
+    finally:
+        if event.chrome_guard:
+            event.chrome_guard.close()
 
 
 if __name__=='__main__':

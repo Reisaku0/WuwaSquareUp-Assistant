@@ -49,7 +49,7 @@ https://pypi.org/project/ok-script/3.0.37/
 https://github.com/ok-oldking/ok-script/blob/master/LICENSE.txt
 
 方块对决任务 · KZHIWEI
-装备与方案操作逻辑参考并改编自 OK-WW 第 1977 号贡献，同为
+装备、方案、对决页签和瓶盖滑块操作参考并改编自 OK-WW 第 1977 号贡献，同为
 AGPL 第 3 版。改编的文件开头都注明了出处，有改动。
 https://github.com/ok-oldking/ok-wuthering-waves/pull/1977
 

@@ -357,6 +357,12 @@ def snapshot(t, *, opening=False):
     """Unvisited slots stay unknown. Explicit progress checks always scan all tabs."""
     states={k:'unknown' for r in ROSTER.values() for k in _slots(r)}
     view,f=open_map(t)
+    forecast=(opening and getattr(t,'_caps_scan',None) is None
+              and getattr(t,'config',{}).get('目标路线') in ('拿满奖励','全部收集')
+              and getattr(t,'duel_profile',''))
+    if forecast:
+        from . import caps
+        t._caps_forecast=set(caps.completed(t))
     levels=[]
     first=1 if opening and view.level==1 else view.page
     for page in (first,*(i for i in PAGES if i!=first)):
@@ -373,6 +379,11 @@ def snapshot(t, *, opening=False):
         levels.extend(observations)
         states.update(values)
         t.info_set(f'地图 {page}', '、'.join(view.read))
+        if getattr(t,'_caps_scan',None) is not None:
+            from . import caps
+            view,f=caps.scan_page(t,view,f,values)
+        elif forecast:
+            view,f=caps.forecast_page(t,view,f,values)
         # All routes start at the first gate. A win changes rank, so the
         # scheduler will require a fresh map before it can use any other tab.
         if (opening and page==1 and len(levels)>=2 and set(levels)=={1}
@@ -428,7 +439,8 @@ def _target(t,name,kind,allow_repeat):
         return None
     if state not in ('open','done'):
         raise Paused(f'未能核实{name}的{kind}难度标记，未前往')
-    t.info_set('对手',f'{name} · {kind}')
+    label='对决' if allow_repeat and kind=='简单' and getattr(t,'config',{}).get('目标路线')=='收瓶盖' else kind
+    t.info_set('对手',f'{name} · {label}')
     return f
 
 
@@ -469,6 +481,13 @@ def choose(t, specific, difficulty, finished):
     return None
 
 
+def _on_return_path(t,f):
+    """Only panels that can be left safely after inspecting event progress."""
+    label=see.text(t,f,(.006,.016,.29,.107))
+    return bool(see.read_map(t,f) or _event_button(t,f,label) or terminal(t,f)
+                or any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览')))
+
+
 def _return_to_world(t):
     """Closing the next-opponent map can load the previous world again."""
     end=time.monotonic()+30
@@ -477,10 +496,13 @@ def _return_to_world(t):
         f=shot(t)
         _check_popup(t,f)
         if see.hud(f):
-            return f
-        label=see.text(t,f,(.006,.016,.29,.107))
-        if (see.read_map(t,f) or _event_button(t,f,label) or terminal(t,f)
-                or any(k in label for k in ('推荐活动','限时活动','常驻活动','活动一览'))):
+            # The HUD can flash for a frame during the transition to the terminal.
+            t.sleep(.3)
+            f=shot(t)
+            _check_popup(t,f)
+            if see.hud(f):
+                return f
+        if _on_return_path(t,f):
             if backs>=9:
                 break
             backs+=1

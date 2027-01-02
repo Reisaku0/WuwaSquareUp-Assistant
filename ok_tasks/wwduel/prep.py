@@ -1,4 +1,4 @@
-"""Safe Chinese challenge-page controls for OK-WW. No wager actions are implemented.
+"""Chinese challenge-page controls for OK-WW. Only caps_screen can select a wager.
 
 Layout and inventory handling adapted from KZHIWEI, ok-wuthering-waves PR 1977,
 320d7f1e7bf35075962e2e72c87f4e060f908c57, AGPL-3.0. See wardrobe/__init__.py.
@@ -127,6 +127,16 @@ def _cleared_final(task, frame, name, expected):
 def _inspect(task, difficulty, expected, *, frame=None):
     if frame is None:
         frame = task.next_frame()
+    if difficulty == '对决':
+        raise SetupError('只在收瓶盖时自动开启对决')
+    page = _challenge_page(task, difficulty, expected, frame)
+    if page.selected == difficulty and RISK.search(_text(task, frame, REWARDS)):
+        raise SetupError('检测到押注或消耗提示')
+    return page
+
+
+def _challenge_page(task, difficulty, expected, frame):
+    """Read the full tab layout and controls without granting permission to start."""
     name = _rival(task, frame)
     if not name or (expected and expected != name):
         raise SetupError('对手姓名不清楚或已切换')
@@ -157,8 +167,6 @@ def _inspect(task, difficulty, expected, *, frame=None):
             raise SetupError('无法确认难度选中状态')
         selected = names[colours.index('red')]
         target = positions[names.index(difficulty)]
-    if selected == difficulty and RISK.search(_text(task, frame, REWARDS)):
-        raise SetupError('检测到押注或消耗提示')
     if has_dialog(frame) or _button(task, frame, (.56, .56, .80, .71), '确定'):
         raise SetupError('挑战详情存在未处理的确认框')
     count, unlocked = slot_requirements(task)
@@ -402,7 +410,10 @@ class SetupMixin:
         self._prep_rival = _rival(self, self.next_frame())
         return self._prep_rival
 
-    def start_challenge(self, difficulty: str, *, auto_equip: bool) -> bool:
+    def start_challenge(self, difficulty: str, *, auto_equip: bool, allow_wager: bool = False) -> bool | int:
+        if difficulty == '对决':
+            from .caps_screen import _start
+            return _start(self, self._prep_rival, allow_wager=allow_wager)
         self._verified_build = None
         self._start_sent = False
         self.duel_build_blocked = False

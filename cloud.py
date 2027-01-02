@@ -31,7 +31,8 @@ WHEELS = (
     ('c3/71/d79f1791f824f8ff15c2978746640467ae932a2365e0201069f7f272395f/greenlet-3.5.6-cp312-cp312-win_amd64.whl',
      '7ac4abb3877c43af320392c664774eef6fa2cc063c79a55fc02d844a3cbe7395'),
 )
-GOALS = {'fast': '快速拿满奖励', 'clear': '全图首胜', 'all': '全部任务完成'}
+GOALS = {'fast': '拿满奖励', 'all': '全部收集', 'caps': '收瓶盖'}
+EXPECTED_MINUTES={'fast':300,'all':360,'caps':210}
 MODES = {**GOALS,'table':'只打牌'}
 CLOUD = 'https://mc.kurogames.com/cloud/'
 
@@ -686,7 +687,7 @@ def check_install(root):
     for file in (root/'ok/task/task.py', root/'ok/util/config.py',root/'ok/device/capture_methods/browser.py',
                  TASKS/'BlockDuelTask.py',
                  *(package/name for name in ('routes.py','routes.json','strategy.json','journey.py',
-                     'live.py','advisor.py','battle.py','travel.py','flight.py','cavern.py','station.py','hall.py','menu.py','prep.py','sense.py',
+                     'live.py','advisor.py','battle.py','travel.py','flight.py','cavern.py','station.py','hall.py','menu.py','prep.py','sense.py','caps.py','caps_screen.py',
                      'stash.py','records.py','marker.py','rivals.py','plan.py','table.py','endgame.py','estimates.py','wardrobe/cards.py',
                      'wardrobe/__init__.py','wardrobe/loadout.py')),
                  package/'numeric/values.json.gz',package/'numeric/decision.json.gz',
@@ -902,15 +903,67 @@ class Controls:
             self.mouse_up()
 
 
-def set_auto_walk(event,auto):
-    """The switch and F9 share the worker's persistent per-run walking mode."""
-    if event.is_set() or not hasattr(event,'manual'):
-        return
+class TaskEvent(threading.Event):
+    """One dedicated window, with a fresh walking preference for each task."""
+    def __init__(self,goal,auto=True,*,reusable=False):
+        super().__init__()
+        self.lock=threading.RLock()
+        self.shutdown=threading.Event()
+        self.guide=None
+        self.manual=threading.Event()
+        self.auto_walk=auto
+        if not auto:
+            self.manual.set()
+        self.expected_minutes=EXPECTED_MINUTES.get(goal,0)
+        self.reusable=reusable
+        self.detached=False
+        self.waiting=False
+        self.request=None
+
+    @property
+    def walk_override(self):
+        return self.auto_walk==self.manual.is_set()
+
+    def finish_walk_leg(self):
+        with self.lock:
+            if not self.is_set() and self.walk_override:
+                _walk_state(self,self.auto_walk)
+
+    def request_start(self,goal,auto,limit):
+        # Only a fresh click after the handoff may re-arm this worker. Neither
+        # queued input from the last route nor a second click can do it.
+        with self.lock:
+            if not (self.reusable and not self.detached and self.waiting and goal in GOALS and 1<=limit<=96):
+                return False
+            self.waiting=False
+            self.guide=None
+            self.expected_minutes=EXPECTED_MINUTES[goal]
+            self.has_estimate=False
+            self.auto_walk=auto
+            if auto:
+                self.manual.clear()
+            else:
+                self.manual.set()
+            self.clear()
+            self.request=(goal,limit)
+            return True
+
+
+def _walk_state(event,auto):
     if auto:
         event.manual.clear()
     else:
         event.manual.set()
     print('@walk '+('auto' if auto else 'manual'),flush=True)
+
+
+def set_auto_walk(event,auto):
+    """Only the home switch changes the default. Its latest value wins."""
+    with getattr(event,'lock',nullcontext()):
+        if event.is_set() or not hasattr(event,'manual'):
+            return
+        event.auto_walk=auto
+        _walk_state(event,auto)
 
 
 def resume_paused(event):
@@ -921,15 +974,21 @@ def resume_paused(event):
 
 
 def handle_f9(event):
-    if getattr(event,'guide',None) is not None:
-        resume_paused(event)
-    elif hasattr(event,'manual'):
-        set_auto_walk(event,event.manual.is_set())
+    with getattr(event,'lock',nullcontext()):
+        if event.is_set():
+            return
+        if getattr(event,'guide',None) is not None:
+            resume_paused(event)
+        elif hasattr(event,'manual'):
+            _walk_state(event,event.manual.is_set())
 
 
 def watch_stop(event):
     held=False
-    while not event.wait(.035):
+    lifetime=getattr(event,'shutdown',event)
+    while not lifetime.wait(.2 if event.is_set() else .035):
+        if event.is_set():
+            continue
         if ctypes.windll.user32.GetAsyncKeyState(0x77)&0x8000:
             event.set()
         if hasattr(event,'guide'):
@@ -1287,8 +1346,8 @@ def okww_page(pw,root):
 def run(root,limit,scan,goal,calibrate,audit=False,reconnect=False,okww=False,stop_event=None,*,
         keep_world=True,browser_installer=None):
     """Only explicit live launches may install a browser or open the game."""
-    event=stop_event or threading.Event()
-    if goal in ('fast','clear','all') and not hasattr(event,'manual'):
+    event=stop_event or (TaskEvent(goal) if goal in GOALS else threading.Event())
+    if goal in GOALS and not hasattr(event,'manual'):
         event.manual=threading.Event()
         event.guide=None
     result=None
@@ -1302,6 +1361,8 @@ def run(root,limit,scan,goal,calibrate,audit=False,reconnect=False,okww=False,st
                             keep_world=keep_world,browser_installer=browser_installer)
         return result
     finally:
+        if hasattr(event,'shutdown'):
+            event.shutdown.set()
         if result!=0 and stop_event is not None and event.is_set() and (goal!='table' or result is None):
             print('  控制   已停止',flush=True)
         event.set()
@@ -1374,6 +1435,10 @@ def _hold_page(page,event,reason,*,at_table=False):
         event.guide=None
 
 
+class _BudgetReached(Stopped):
+    """Another click on Start is required before opening any more matches."""
+
+
 class _Progress:
     """One desktop invocation, across page retries and dedicated Chrome restarts."""
     def __init__(self,limit,automatic):
@@ -1386,7 +1451,7 @@ class _Progress:
 
     def started(self):
         if self.used>=self.limit:
-            raise Stopped('达到本次对局预算，仍有目标未确认')
+            raise _BudgetReached('达到本次对局预算，仍有目标未确认')
         self.used+=1
         self.in_flight=True
         if self.pipe:
@@ -1407,7 +1472,7 @@ class _Progress:
         if event.is_set():
             raise Stopped('已按 F8 停止')
         if self.used>=self.limit and not self.in_flight:
-            raise Stopped('达到本次对局预算，仍有目标未确认')
+            raise _BudgetReached('达到本次对局预算，仍有目标未确认')
         delays=(2,5,15,45,120)
         delay=delays[min(self.failures,len(delays)-1)]
         self.failures+=1
@@ -1476,7 +1541,7 @@ def _return_after_claim(task,page,event):
 
 
 def _keep_browser(page,event,status,pipe):
-    """Stop all input. Only the Playwright owner waits for the user to close Chrome."""
+    """Release input. Only a new request from this launcher may reuse its own tab."""
     import gc
     from playwright.sync_api import Error as BrowserError
     event.set()
@@ -1484,16 +1549,36 @@ def _keep_browser(page,event,status,pipe):
         return
     _hand_back(page)
     try:
-        # The player owns further resizing. Do not poll or automate this tab.
+        # The player owns further resizing. No screenshots or game commands
+        # are allowed until the next start request.
         restore_lobby(page,force=True)
     except Exception:
         pass
+    if pipe and getattr(event,'reusable',False):
+        with event.lock:
+            event.waiting=True
     try:
         print('@retained '+status if pipe else '  阶段   自动操作已停止，请自行关闭云游戏窗口',flush=True)
     except OSError:
         pass  # Closing the launcher must not close the game.
     gc.collect()  # Release cycles holding OCR models and game frames.
     try:
+        # Pump Playwright close events on this thread. The stdin and hotkey
+        # threads only signal intent and never touch the tab themselves.
+        while pipe and getattr(event,'reusable',False) and not event.detached and page.context.pages:
+            with event.lock:
+                request,event.request=event.request,None
+            if request is not None:
+                if page.is_closed() or not page.url.startswith(CLOUD):
+                    print('  提示   原来的云鸣潮页面已离开，请先回到云鸣潮',flush=True)
+                    with event.lock:
+                        event.set()
+                        event.waiting=True
+                    print('@retained failed',flush=True)
+                    continue
+                print('@reused',flush=True)
+                return request
+            page.context.pages[0].wait_for_timeout(200)
         # Chrome may keep a persistent context alive with zero open tabs.
         # Never close another tab the player opened in the same window.
         while page.context.pages:
@@ -1564,15 +1649,22 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 progress.started()
             return result
 
+        def reserve_duel(self):
+            # A wager uses a different Start button. Charge it once even if
+            # the cloud disconnects immediately after sending the click.
+            if progress.automatic:
+                progress.started()
+
         def start_challenge(self,*args,**kwargs):
             # A resumed match uses one local Journey slot, but must not cost
             # a second global slot. A vanished match cannot free that slot.
             if progress.automatic:
                 progress.in_flight=False
                 if progress.used>=progress.limit:
-                    raise Stopped('达到本次对局预算，仍有目标未确认')
+                    raise _BudgetReached('达到本次对局预算，仍有目标未确认')
             entered=super().start_challenge(*args,**kwargs)
-            if progress.automatic and entered:
+            # Wagers reserved a slot immediately before sending their click.
+            if progress.automatic and entered and not progress.in_flight:
                 progress.started()
             return entered
 
@@ -1607,7 +1699,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                     progress.reset_retries()
                 if key=='阶段' and value.startswith('已暂停 · ') and _retryable(value[6:]):
                     return super().info_set(key,value)
-            if key in ('进度','首胜进度','徽记进度','战况','对手','追踪','大厅','带路','阶段','胜场','负场','特殊效果','当前决策','地图识别','开局','打法','建议对手','当前桌',
+            if key in ('进度','首胜进度','徽记进度','瓶盖进度','收藏提示','战况','对手','追踪','大厅','带路','阶段','胜场','负场','特殊效果','当前决策','地图识别','开局','打法','建议对手','当前桌',
                        '配装','推荐','策略来源','重试','剩余任务','路线','领奖','秘藏','诊断','对话','提示','复盘') and self.info.get(key)!=value:
                 print(f'  {key}   {value}',flush=True)
             super().info_set(key,value)
@@ -1656,6 +1748,8 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 if t.config.get('运行模式') !='自动推进' or t.config.get('指定对手') not in ('自动',''):
                     progress.automatic=False
                 t.config['最多对局']=limit-progress.used+int(progress.in_flight)
+                if progress.automatic and t.config['最多对局']<=0:
+                    raise _BudgetReached('达到本次对局预算')
                 completed=t.run()
                 if table:
                     result=1
@@ -1673,6 +1767,8 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                 if not progress.automatic:
                     result=1
                     return
+                if reason in ('达到本次对局预算','达到本次对局预算，仍有目标未确认'):
+                    raise _BudgetReached(reason)
                 # A fresh Journey otherwise erases local failure limits without
                 # ever spending a game. A verified result clears this counter.
                 if not progress.retry_task(reason):
@@ -1719,6 +1815,31 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                     progress.defeats+=getattr(t,'duel_defeats',0)
             progress.retry(event,reason)
 
+    def drive(page,crashed):
+        while True:
+            try:
+                play(page)
+                return
+            except _BudgetReached:
+                raise
+            except (BrowserError,Disconnected) as problem:
+                # A transient frame/navigation failure (including a late F9
+                # hand-off) does not mean Chrome died. Keep the same budget.
+                if (not progress.automatic or result is not None or event.is_set()
+                        or page.is_closed() or not page.url.startswith(CLOUD) or crashed.is_set()):
+                    raise
+                why='云端交互超时' if isinstance(problem,BrowserTimeout) else '云端画面暂时中断'
+                progress.retry(event,why+'，保留原窗口重新核对')
+            except Exception as problem:
+                if (not progress.automatic or result is not None or event.is_set()
+                        or page.is_closed() or not page.url.startswith(CLOUD) or crashed.is_set()):
+                    raise
+                reason=str(problem) if isinstance(problem,Stopped) else type(problem).__name__
+                print(f'  提示   操作暂停 · {reason}',flush=True)
+                if not _hold_page(page,event,reason):
+                    raise
+                progress.reset_retries()
+
     while True:
         if event.is_set():
             raise Stopped('已按 F8 停止')
@@ -1748,37 +1869,37 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
                     return 0 if stopped else 1
                 if progress.automatic:
                     page.on('crash',lambda *_:crashed.set())
-                try:
-                    while True:
-                        try:
-                            play(page)
-                            if retained:
-                                _keep_browser(page,event,retained,progress.pipe)
-                            break
-                        except (BrowserError,Disconnected) as problem:
-                            # A transient frame/navigation failure (including
-                            # a late F9 hand-off) does not mean Chrome died.
-                            # Retry in this tab with the same budget/backoff.
-                            if (not progress.automatic or result is not None or event.is_set()
-                                    or page.is_closed() or not page.url.startswith(CLOUD) or crashed.is_set()):
-                                raise
-                            why='云端交互超时' if isinstance(problem,BrowserTimeout) else '云端画面暂时中断'
-                            progress.retry(event,why+'，保留原窗口重新核对')
-                        except Exception as problem:
-                            if (not progress.automatic or result is not None or event.is_set()
-                                    or page.is_closed() or not page.url.startswith(CLOUD) or crashed.is_set()):
-                                raise
-                            reason=str(problem) if isinstance(problem,Stopped) else type(problem).__name__
-                            print(f'  提示   操作暂停 · {reason}',flush=True)
-                            if not _hold_page(page,event,reason):
-                                raise
-                            progress.reset_retries()
-                except (BrowserError,Stopped) as error:
-                    if crashed.is_set():
-                        raise Disconnected('专用 Chrome 渲染进程异常') from error
-                    if isinstance(error,BrowserError) and (page.is_closed() or not page.url.startswith(CLOUD)):
-                        raise Stopped('云游戏页面已离开') from error
-                    raise
+                reusable=progress.pipe and getattr(event,'reusable',False) and not okww
+                while True:
+                    try:
+                        drive(page,crashed)
+                    except (BrowserError,Stopped) as error:
+                        if crashed.is_set():
+                            raise Disconnected('专用 Chrome 渲染进程异常') from error
+                        if page.is_closed() or not page.url.startswith(CLOUD):
+                            raise Stopped('云游戏页面已离开') from error
+                        if reusable and isinstance(error,_BudgetReached):
+                            print(f'  阶段   这次已打满 {limit} 局，点开始可接着打',flush=True)
+                            event.set()
+                        if not reusable or not event.is_set():
+                            raise
+                    if reusable and event.is_set():
+                        retained='stopped'
+                        result=0
+                    if not retained:
+                        break
+                    restart=_keep_browser(page,event,retained,progress.pipe)
+                    if not restart:
+                        break
+                    # A different goal starts from game progress. Never inherit
+                    # the previous receipt, local wins, target or retry count.
+                    goal,limit=restart
+                    progress=_Progress(limit,True)
+                    result=retained=None
+                    if not event.is_set():
+                        _player_walk(page,False)
+                        _walk_state(event,not event.manual.is_set())
+                        print(f'  阶段   正在开始{GOALS[goal]}',flush=True)
         except Paused as error:
             raise Stopped(str(error)) from error
         except (BrowserError,Disconnected) as error:
@@ -1795,7 +1916,7 @@ def _run_browser(root,limit,scan,goal,calibrate,audit,reconnect,okww,event,*,
 def main(argv=None):
     parser = argparse.ArgumentParser(description='使用本项目的方块对决任务',allow_abbrev=False)
     parser.add_argument('working',type=Path,nargs='?',default=Path(sys.executable).parent.parent/'working')
-    parser.add_argument('--goal',choices=MODES,default='fast',help='fast 满奖，clear 全图首胜，all 全部任务，table 仅接管对局（旧版接口）')
+    parser.add_argument('--goal',choices=MODES,default='fast',help='fast 拿满奖励，all 全部收集，caps 收瓶盖，table 只打牌（旧版接口）')
     parser.add_argument('--limit',type=int,default=96,help='本次对局预算，默认 96')
     read = parser.add_mutually_exclusive_group()
     read.add_argument('--scan',action='store_true',help='只识别七页对手地图')

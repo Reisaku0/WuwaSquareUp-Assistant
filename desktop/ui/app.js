@@ -52,68 +52,40 @@ all('[data-page]').forEach(b=>b.onclick=()=>show(b.dataset.page));
 all('[data-act]').forEach(b=>b.onclick=()=>request(b.dataset.act));
 all('[data-dismiss]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 $('#about').onclick=()=>$('#credits').showModal();
-$('#compare').onclick=()=>$('#comparison').showModal();
-$('#walk').onclick=()=>{
-  if(queued){queued='';notify('跑图方式已变更，请重新点「开始」。');paint(last);}
-  request(last.autoWalk===false?'walk.auto':'walk.manual');
-};
+$('[data-act=uninstall]').onclick=()=>{$('#removing').close();request('uninstall');};
+$('#uninstall').onclick=()=>{$('#credits').close();$('#removing').showModal();};
+$('#walk').onclick=()=>request(last.autoWalk===false?'walk.auto':'walk.manual');
 const cards=all('.route').map(button=>{
-  const id=button.dataset.goal,gets=button.querySelector('.gets span'),estimate=button.querySelector('.estimate');
-  const row=$('#comparison tbody').insertRow(),label=document.createElement('th');
-  label.scope='row';
-  label.textContent=goals[id];
-  row.append(label);
-  const projection=document.createElement('span');
-  projection.className='projection';
-  projection.hidden=true;
-  projection.append(document.createElement('span'),document.createElement('span'));
-  estimate.after(projection);
-  return {id,button,gets,estimate,projection,original:gets.textContent,row,
-    missing:row.insertCell(),games:row.insertCell(),time:row.insertCell()};
+  const gets=button.querySelector('.gets span');
+  return {id:button.dataset.goal,button,gets,estimate:button.querySelector('.estimate'),original:gets.textContent,
+    fromScratch:button.querySelector('.estimate').textContent};
 });
-const units=text=>String(text??'').replace(/(\d) *(分钟|小时|胜|级|人|件|枚|档|局|秒|次|项|场)/g,'$1\u00a0$2');
-function objectives(node,text){
-  if(node.dataset.value===text)return;
-  node.dataset.value=text;
-  // Keep a target and its count together, even on the smallest window.
-  if(!text.includes(' · ')){node.textContent=text;return;}
-  node.replaceChildren(...text.split(' · ').map(part=>{
-    const item=document.createElement('span');
-    item.className='objective';item.textContent=part;return item;
-  }));
+// 两小时以内写分钟，再长就写小时。
+function span(text=''){
+  const m=text.match(/(\d+)(?:–(\d+))? 分钟/);
+  if(!m||Number(m[2]||m[1])<120)return units(text);
+  const [lo,hi]=[m[1],m[2]||m[1]].map(n=>Math.round(n/30)/2);
+  return '约 '+(lo===hi?lo:lo+'–'+hi)+'\u00a0小时';
 }
+const units=text=>String(text??'').replace(/(\d) *(分钟|小时|胜|级|人|件|枚|档|局|秒|次|项|场)/g,'$1\u00a0$2');
 function paintOptions(s,running){
   const auto=s.autoWalk!==false;
   $('#walk').setAttribute('aria-checked',String(auto));
   $('#walk').disabled=mode==='stopping';
-  $('#walkHelp').textContent=s.resumable?'处理提示后，点「继续」或按 F9。':
-    auto?(running?'按 F9 切换为自己跑图，可自由选人。':'关闭后可自由选人，助手负责配装和开局。'):
-      (running?'自由选人，到桌自动接手。按 F9 恢复自动跑图。':'可不按推荐顺序。走到对手身边，助手自动配装开局。');
+  $('#walkHelp').textContent=!auto&&running?'打开就换助手跑。':!auto?'你来跑，战报告诉你去找谁。不按顺序也行，走到谁旁边就打谁。':
+    running?'想自己走一段就按 F9，打完那桌助手接着跑。':'关掉就由你跑，战报会告诉你去找谁。';
   const estimates=s.estimates||{};
-  const ready=cards.every(c=>estimates[c.id]);
-  $('#compare').hidden=!ready;
-  if(!ready)$('#comparison').close();
   for(const c of cards){
-    const e=estimates[c.id];
-    c.button.classList.toggle('projected',Boolean(e));
-    objectives(c.gets,running&&e?units(e.missing):c.original);
-    c.estimate.hidden=Boolean(e);
-    c.projection.hidden=!e;
-    c.row.setAttribute('aria-current',String(c.id===goal));
-    objectives(c.missing,units(e?.missing));
-    c.games.textContent=c.projection.firstElementChild.textContent=units(e?.games);
-    c.time.textContent=c.projection.lastElementChild.textContent=units(e?.time);
-    c.projection.lastElementChild.hidden=e?.games===e?.time;
+    const e=estimates[c.id],done=e?.minutes===0;
+    c.gets.textContent=e?(done?'已经拿满了':units(e.missing)):c.original;
+    c.estimate.textContent=e&&!done?span(e.time):c.fromScratch;
+    c.estimate.hidden=done;
   }
-  const free=s.freeMinutes;
-  const card=s.passDays>0?'畅玩卡剩余 '+s.passDays+'\u00a0天':'';
-  const known=Number.isInteger(free)&&free>=0,short=!card&&known&&free<estimates[goal]?.minutes;
-  for(const item of [$('#free'),$('#freeDetail')]){
-    item.hidden=!card&&!known;
-    item.classList.toggle('short',short);
-    const minutes=known?'免费剩余 '+free+'\u00a0分钟':'';
-    item.textContent=item.id==='freeDetail'?[card,minutes].filter(Boolean).join(' · ')+(short?'，可能不够完成当前路线。':''):card||minutes;
-  }
+  const free=s.freeMinutes,known=Number.isInteger(free)&&free>=0,need=estimates[goal]?.minutes;
+  const card=s.passDays>0?'畅玩卡还有 '+s.passDays+'\u00a0天':'',short=!card&&known&&free<need;
+  $('#free').hidden=!card&&!known;
+  $('#free').classList.toggle('short',short);
+  $('#free').textContent=card||(known?'免费时长还有 '+free+'\u00a0分钟'+(short?'，今天可能打不完':''):'');
 }
 function select(id){
   if(!cards.some(c=>c.id===id))return;
@@ -123,7 +95,7 @@ function select(id){
 }
 function choose(id){
   if(id===goal||mode==='running'||mode==='stopping')return;
-  if(queued)notify('已换路线，请重新点「开始」。');
+  if(queued)notify('换好了，再点一次「开始」。');
   queued='';
   request('choose.'+id);
   paint({...last,goal:id,mode:mode==='checking'||mode==='broken'?mode:'ready',wins:0,defeats:0});
@@ -140,32 +112,36 @@ setInterval(clock,500);
 // 控制台只说两件事：现在怎么样，接下来会怎样。
 function policyNote(s){
   const service=String(s.checks?.policy||'');
-  if(service.startsWith('备用'))return '已切换到备用计算服务，可正常开始。';
-  if(service.startsWith('常规'))return '已启用常规重投，复杂局面的出牌可能有差异。';
+  if(service.startsWith('备用'))return '备用的出牌计算已经接上，照常开始就行。';
+  if(service.startsWith('常规'))return '可以开始，只是难打的局面出牌会差一点。';
   return '';
 }
 function message(s){
   const reason=(s.hint||'').replace(/^已暂停 · /,'');
   switch(mode){
     case 'ready':return ['准备好了',policyNote(s)||{
-      fast:'登录后按进度补首胜和秘藏，可能跳过部分困难和徽记。',
-      clear:'简单、困难和挑战赛都打到首胜，另拿满 30 级秘藏。',
-      all:'补齐 64 档首胜、6 项徽记、收集和 60 胜，最后领奖。'
+      fast:'优先拿首胜，缺点数再打曼弗雷德。30 级两排奖励领完就停。',
+      all:'简单、困难、徽记和 60 胜都打完。想全收集就直接选这个，少跑回头路。',
+      caps:'每局最多押 30 个旧瓶盖。先打完一轮，再给每人最多补两次。'
     }[goal]];
     case 'checking':return s.percent>=0
-      ?['正在下载浏览器 '+s.percent+'%',s.hint||'下载完成后自动校验。']
-      :['正在准备',s.hint||(queued?'准备好就自动开始。':'可以先点「开始」，准备好自动启动。')];
+      ?['正在下载浏览器 '+s.percent+'%',s.hint||'只有第一次要下载。']
+      :['正在准备',queued?'好了就自动开始。':'可以先点「开始」，好了会自己跑起来。'];
     case 'broken':return advise(reason,'「修复并开始」');
-    case 'stopping':return ['正在停止','马上就好。'];
-    case 'stopped':return ['已停止',s.retained?'已交还操作，请自行关闭云游戏。':'点「继续」会接着打。'];
-    case 'failed':return s.retained==='failed'?['已停止操作','已保留云游戏。请在「遇到问题」查看原因。']:advise(reason);
-    case 'complete':return ['已完成',reason||'奖励都领好了。'];
+    case 'stopping':return ['正在停下','马上就好。'];
+    case 'stopped':return ['停下了',s.retained?'云游戏还开着，不玩了记得关掉。':'点「继续」接着打。'];
+    case 'failed':return advise(reason);
+    case 'complete':return {
+      fast:['奖励都领完了','想拿齐收藏品，再选「全部收集」。'],
+      all:['全部打完了',/^收藏品/.test(s.hint)?s.hint:'还想要瓶盖，再选「收瓶盖」。'],
+      caps:['瓶盖收完了','36 位对手的旧瓶盖都拿到了。']
+    }[goal];
   }
   if(!step)return ['正在打开云鸣潮',''];
   if(step.kind==='need'||step.kind==='work')return [step.action,step.full||step.detail||''];
-  if(step.kind==='travel'&&who)return ['正在前往'+who,step.urge?'按 F9 自己跑图，也可以换个对手。':step.meters?'还有 '+step.meters+'\u00a0米':step.action];
+  if(step.kind==='travel'&&who)return ['正在前往'+who,step.urge?'一直没走到。按 F9 自己走过去更快，到了助手接着打。':step.meters?'还有 '+step.meters+'\u00a0米':step.action];
   if(step.kind==='battle')return [who?'正在对战'+who:'正在打牌',''];
-  if(step.kind==='result')return [step.name==='本局'?step.action:step.won?'击败'+step.name:step.lost?'输给'+step.name:'打完'+step.name,step.detail];
+  if(step.kind==='result')return [step.name==='本局'?step.action:step.won?'赢了'+step.name:step.lost?'输给'+step.name:'打完'+step.name,step.detail];
   return [step.action,step.full||step.detail||''];
 }
 function paint(s){
@@ -192,7 +168,7 @@ function paint(s){
   run.disabled=mode==='stopping';
   run.classList.toggle('stop',running);
   run.setAttribute('aria-pressed',String(Boolean(checking&&queued)));
-  run.querySelector('span').textContent=mode==='stopping'?'正在停止':running?'停止':checking&&queued?'准备好就开始':broken?'修复并开始':mode==='failed'||mode==='stopped'?'继续':'开始';
+  run.querySelector('span').textContent=mode==='stopping'?'正在停下':running?'停下':checking&&queued?'准备好就开始':broken?'修复并开始':mode==='failed'||mode==='stopped'?'继续':'开始';
   run.querySelector('use').setAttribute('href',waiting?'#wait':running?'#stop':broken?'#repeat':'#play');
   run.querySelector('svg').classList.toggle('spin',waiting);
   run.querySelector('kbd').hidden=mode!=='running';
@@ -246,7 +222,6 @@ function receive(json){
         const now=explain(row);
         if(!now||now.early&&who)continue;
         if(row.tag==='带路'&&now.recommend&&!now.why&&step?.recommend&&now.who===step.who)continue;
-        if(now.kind==='need'&&now.action!==step?.action)$('#comparison').close();
         if(now.who!==undefined)who=now.who;
         if(now.action===''&&step?.kind==='travel')now.action=step.action;
         step=now;
@@ -258,7 +233,6 @@ function receive(json){
   if(event.toast)notify(event.toast);
   if(event.close&&!$('#closing').open){
     $('#credits').close();
-    $('#comparison').close();
     $('#closing').showModal();
   }
   if(event.version)$('#ver').textContent=event.version;

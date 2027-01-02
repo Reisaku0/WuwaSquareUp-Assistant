@@ -53,6 +53,9 @@ def is_3_5_digit_confusion(a: int, b: int) -> bool:
     return diff_found
 
 
+_NEXT_TABLE=('下一个对手','下一位对手','下一位选手','下一个选手')
+
+
 class DuelBattleBase(BaseTask):
     """Drive one battle as part of a longer route."""
 
@@ -189,6 +192,7 @@ class DuelBattleBase(BaseTask):
         return self._detected_core_badge
 
     def _battle_reset(self):
+        self._confirmed_result=None
         self._calibration_board = False
         self._rejected_roll=None
         self._rejected_picks=set()
@@ -228,7 +232,7 @@ class DuelBattleBase(BaseTask):
         return self._battle_ocr_cache[rect]
 
     def arm_battle(self):
-        """Call just before starting a match, after selecting a non-wagered difficulty."""
+        """Arm only after the caller has validated the exact match and difficulty."""
         self._battle_reset()
         verified = getattr(self, '_verified_build', None)
         if verified and not self._weather.disable_badges:
@@ -277,18 +281,21 @@ class DuelBattleBase(BaseTask):
         reward = _ocr_text(self, (.39, .48, .61, .70))
         heading = _ocr_text(self, (.30, .16, .70, .49))
         failed = "挑战失败" in heading or "对决失败" in heading
+        nxt=button(BattleRegions.RESULT_NEXT_BTN,*_NEXT_TABLE)
+        # Split OCR boxes can still identify the screen. They cannot supply
+        # a reliable click target, so keep Confirm in that case.
+        next_text='' if nxt is not None else _ocr_text(self,BattleRegions.RESULT_NEXT_BTN)
+        has_next=nxt is not None or any(label in next_text for label in _NEXT_TABLE)
         won = "获胜奖励" in reward or (
-            self._battle_stats_seen and "下一个对手" in _ocr_text(self, BattleRegions.RESULT_NEXT_BTN)
+            self._battle_stats_seen and has_next
         )
         if failed == won or (failed and not self._in_battle):
             return BattlePhase.OUT_OF_BATTLE
-        if won and not self._battle_started and "下一个对手" not in _ocr_text(self, BattleRegions.RESULT_NEXT_BTN):
+        if won and not self._battle_started and not has_next:
             return BattlePhase.OUT_OF_BATTLE
         self._battle_result_action = confirm
-        if won and getattr(self,'duel_follow','') and self._battle_stats_seen:
-            nxt=button(BattleRegions.RESULT_NEXT_BTN,'下一个对手')
-            if nxt is not None:
-                self._battle_result_action=nxt
+        if won and getattr(self,'duel_follow','') and self._battle_stats_seen and nxt is not None:
+            self._battle_result_action=nxt
         return BattlePhase.DEFEAT if failed else BattlePhase.VICTORY
 
     def _battle_phase(self, *, joining=False):
@@ -323,6 +330,40 @@ class DuelBattleBase(BaseTask):
                     return BattlePhase.POPUP_TUTORIAL
         return BattlePhase.OUT_OF_BATTLE if joining else self._result_phase()
 
+    def _leave_result(self, phase):
+        """Do not report a result while the same button is still on the screen."""
+        label=self._battle_result_action.name.replace(' ','')
+        for attempt in range(3):
+            self.sleep(.2)
+            if self.next_frame() is None or self._result_phase()!=phase:
+                return False
+            box=self._battle_result_action
+            if box.name.replace(' ','')!=label:
+                return False
+            if not attempt and label in _NEXT_TABLE:
+                self.info_set('阶段',f'下一个对手 · {self.duel_follow}')
+            elif attempt:
+                self.info_set('阶段',f'结算按钮仍在 · 再点{label} {attempt}/2')
+            self.executor.check_enabled()
+            self.click(*box.center(),after_sleep=.95,down_time=.10 if not attempt else .18)
+            # Require two fresh views of the transition. Never click a cached
+            # coordinate or a generic confirmation after a menu change.
+            changed=0
+            for _ in range(5):
+                if self.next_frame() is not None:
+                    current=self._result_phase()
+                    if current==phase:
+                        if self._battle_result_action.name.replace(' ','')!=label:
+                            return False
+                        break
+                    changed+=1
+                    if changed>=2:
+                        return True
+                self.sleep(.22)
+            else:
+                raise BattleTimeout('结算后画面一直没更新，请看一下对局结果')
+        raise BattleTimeout('结算按钮未响应，请点一次'+label+'再继续')
+
     def battle_tick(self, frame=None) -> str:
         """Drive a verified duel. The supplied frame must still be OK-WW's latest frame."""
         self.executor.check_enabled()
@@ -343,22 +384,16 @@ class DuelBattleBase(BaseTask):
         if phase == BattlePhase.OUT_OF_BATTLE:
             if not self._battle_started:
                 return "outside"
-            # A cleared Manfred rematch goes straight from the victory stats
-            # to the overworld, with no first-clear reward page. Require the
-            # two-frame stats result plus a stable return to the world. The
-            # interaction key may vanish when the camera turns away from him.
-            if (self._battle_stats_seen and getattr(self,'duel_rematch',False)
-                    and self._weather.code==40412 and self._duel_phase==2):
-                from . import sense, hall
-                def returned(f):
-                    return (f is not None and sense.hud(f) and not sense.confirm(self,f)
-                            and (self._final_settlement or
-                                 (sense.prompt(self,f) and hall.at_table(self,f,'曼弗雷德'))))
-                if returned(frame):
+            # Replays can return directly from the verified victory statistics
+            # to the world. A HUD alone, a loading screen or predicted damage
+            # must never count as a win.
+            if self._battle_stats_seen and self._in_battle:
+                from . import sense
+                if sense.hud(frame) and not sense.confirm(self,frame):
                     self.sleep(.25)
                     again=self.next_frame()
-                    if returned(again):
-                        self.info_set('阶段','已核对胜利统计和返回画面 · 曼弗雷德')
+                    if again is not None and sense.hud(again) and not sense.confirm(self,again):
+                        self.info_set('阶段','已核对胜利统计和返回画面')
                         self._battle_reset()
                         return "victory"
             if now - self._battle_last_seen >= (35 if self._in_battle else 60):
@@ -380,15 +415,8 @@ class DuelBattleBase(BaseTask):
         if phase in (BattlePhase.PLAYER_SELECT, BattlePhase.ENEMY_TURN):
             self._battle_roll_count = 0
         if phase in (BattlePhase.VICTORY_NEXT, BattlePhase.VICTORY, BattlePhase.DEFEAT):
-            self.sleep(.18)
-            if self.next_frame() is None or phase != self._result_phase():
+            if not self._leave_result(phase):
                 return "playing"
-            box = self._battle_result_action
-            if getattr(box,'name','').replace(' ','')=='下一个对手':
-                self.info_set('阶段',f'下一个对手 · 继续核对{self.duel_follow}')
-            self.executor.check_enabled()
-            if not self.click(*box.center(), after_sleep=.95, down_time=.07):
-                raise BattleTimeout("结算按钮点击未送达")
             if phase == BattlePhase.VICTORY_NEXT:
                 self._battle_stats_seen = True
                 if getattr(self,'duel_rematch',False):
@@ -396,6 +424,9 @@ class DuelBattleBase(BaseTask):
                 return "playing"
             result = "victory" if phase == BattlePhase.VICTORY else "defeat"
             self._battle_reset()
+            # Only a verified final result and a successful dismissal give
+            # the caps route permission to settle without opening the map.
+            self._confirmed_result=result
             return result
 
         if phase == BattlePhase.POPUP_TUTORIAL:

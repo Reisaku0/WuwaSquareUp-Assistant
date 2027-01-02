@@ -36,11 +36,11 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
         super().__init__(*args, **kwargs)
         self.init_setup()
         self.name = '方块对决·命运博弈'
-        self.description = '云鸣潮简中 16:9。自动推进会核对进度、挑战和免费奖励。只打牌由玩家跑图和开局，助手连续接管对局。不兑换、不押注。'
+        self.description = '云鸣潮简中 16:9。拿满奖励、全部收集只打常规挑战。选收瓶盖会自动用旧瓶盖对决，每局最多 30 个，输后最多补两次。只打牌时由你开局。'
         self.default_config.update({
             '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
             '目标路线':routes.FAST, '最多对局':routes.WIN_LIMIT, '新建推荐配装':True,
-            '_duel_runs':{},
+            '_duel_runs':{}, '_duel_caps':{},
             '指定对手使用专属方案':True,
         })
         for k, opts in {
@@ -142,10 +142,14 @@ class BlockDuelTask(SetupMixin, DuelBattleBase):
         if mode not in ('自动推进','只到挑战详情','仅当前对局'):
             raise Paused('无法识别运行模式')
         if mode=='自动推进' and not target:
-            goal=self.config.get('目标路线',routes.FAST)
+            goal=routes.goal_name(self.config.get('目标路线',routes.FAST))
             if goal not in routes.GOALS:
                 raise Paused('目标路线无法识别')
             records.trace(self,'start',goal=goal,limit=limit)
+            if goal==routes.CAPS:
+                from wwduel import caps
+                caps.run(ScreenPort(self),limit)
+                return
             Journey(goal,limit).run(ScreenPort(self))
             return
 

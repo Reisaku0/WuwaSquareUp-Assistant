@@ -236,6 +236,14 @@ class Gear:
                 continue
             cells.append((name, column, row, bool(gold > .55 and minus > .48)))
         cells.sort(key=lambda c: (round(c[2] / .15), c[1]))
+        # Scrolling repeats icons. Merge only positive counts from this character
+        # and never treat an item outside the visible grid as missing.
+        owned=getattr(self.task,'duel_owned',None)
+        if self.profile and self.profile==getattr(self.task,'duel_profile','') and isinstance(owned,dict):
+            from ..routes import SHOP_ITEMS
+            for name,count in Counter(c[0] for c in cells).items():
+                if name in SHOP_ITEMS or name=='暗绿方块':
+                    owned[name]=max(owned.get(name,0),min(count,2 if name=='暗绿方块' else 1))
         if getattr(self.task,'duel_trace',None):
             from ..records import trace
             trace(self.task,'grid',visible=[c[0] for c in cells],active=[c[0] for c in cells if c[3]])

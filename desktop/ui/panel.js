@@ -69,7 +69,7 @@ function opponent(name,level=''){
 }
 function progress(n){
   const total=goalSize(goal);
-  put('progress',n==null?'核对中':n+' / '+total);
+  put('progress',n==null?'—':n+' / '+total);
   put('unit',n==null?'':goalUnit(goal));
   node('bar').style.width=n?`calc(${n/total*100}% - 2px)`:0;
   node('bar').parentElement.style.setProperty('--total',total);
@@ -134,7 +134,7 @@ function travel(step){
   const urge=step.urge;
   if(step.meters!==undefined)distance={meters:step.meters,at:Date.now()};
   else if(/找路|出发/.test(step.action))distance=null;
-  board(urge?'一直没走到':step.action||node('action').textContent,urge?'可以按 F9 自己走过去':'',{view:'travel'});
+  board(urge?'一直没走到':step.action||node('action').textContent,urge?'按 F9 自己走过去更快':'',{view:'travel'});
   if(!urge&&distance&&Date.now()-distance.at<11000){put('meters',distance.meters);node('range').hidden=false}
   node('guide').toggleAttribute('data-urge',Boolean(urge));
 }
@@ -146,7 +146,7 @@ function record(row){
   if(tag==='带路'&&!resumable){
     canGuide=/^(可接管|建议接管)/.test(text);
     node('guide').setAttribute('aria-pressed',String(!autoWalk));
-    put('guideLabel',autoWalk?'自己跑图':'自动跑图');
+    put('guideLabel',autoWalk?'我来跑':'让助手跑');
     if(!canGuide)node('guide').hidden=true;
     else if(text.startsWith('可接管')&&node('current').dataset.view==='travel')node('guide').hidden=false;
   }
@@ -165,25 +165,25 @@ function record(row){
   if(!step||step.early&&rival)return;
   if(tag==='建议对手')suggestion=step;
   if(tag==='带路'&&step.recommend&&!step.why&&suggestion?.who===step.who)step=suggestion;
-  waiting=step.recheck?'已暂停':step.recommend?'等你到桌':step.kind==='need'?'等你操作':
+  waiting=step.recheck?'已暂停':step.recommend?'你在跑图':step.kind==='need'?'等你操作':
     step.action==='正在排队'?'排队中':'';
-  if(tag==='配装'&&text.startsWith('方案已满 · '))note(time,'调整末位方案','08');
-  if(tag==='提示'&&text.includes('时长可能不足'))note(time,'时长可能不足',text.split(' · ')[0],'warn');
+  if(tag==='配装'&&text.startsWith('方案已满 · '))note(time,'改了最下面那套配装');
+  if(tag==='提示'&&text.includes('时长可能不足'))note(time,'时长可能不够',text.split(' · ')[0],'warn');
   if(tag==='当前桌'||tag==='建议对手'){
     const [person,why]=text.split(' · ');
-    note(time,tag==='建议对手'?'推荐'+person:person,why);
+    if(tag==='当前桌')note(time,person,tables[why]||why);
   }
-  if(step.recommend)put('level','');
-  if(step.recheck||step.recommend||step.action==='请选择排队队列')canGuide=Boolean(step.recheck);
+  if(step.recheck)put('level','');
+  if(step.recheck||step.recommend||step.action==='选一个排队队列')canGuide=Boolean(step.recheck||step.recommend);
   if(step.recheck!==undefined){
     resumable=step.recheck;
     canGuide=step.recheck;
-    put('guideLabel',canGuide?'继续':autoWalk?'自己跑图':'自动跑图');
+    put('guideLabel',canGuide?'继续':autoWalk?'我来跑':'让助手跑');
     node('guide').setAttribute('aria-pressed','false');
     node('guide').removeAttribute('data-urge');
-    if(canGuide)note(time,'等待处理',step.local?'按 F9 原地继续':'按 F9 重新核对','warn');
+    if(canGuide)note(time,'停下等你',step.action,'warn');
   }
-  if(tag==='徽记进度')note(time,'徽记任务',text.split(' · ')[0]);
+  if(tag==='徽记进度')note(time,'徽记',text.split(' · ')[0]);
   if(step.who!==undefined)opponent(step.who,step.level);
   if(step.kind==='travel')travel(step);
   else if(step.kind==='battle'){health=null;battle('准备投掷','throw')}
@@ -191,11 +191,11 @@ function record(row){
     health=null;
     board(step.action,step.detail,{view:'result',tone:step.won?'win':'lose'});
     image('emblem',badge?'badge'+badge:'stash');
-    const title=step.name==='本局'?(step.won?'本局获胜':'本局落败'):(step.won?'击败':step.lost?'输给':'打完')+step.name;
+    const title=step.name==='本局'?(step.won?'本局获胜':'本局落败'):(step.won?'赢了':step.lost?'输给':'打完')+step.name;
     note(time,title,step.seconds,step.won?'win':'lose');
   }else board(step.action,step.detail,{tone:step.kind==='need'?'need':'',view:step.recommend?'recommend':''});
-  if(tag==='重试'&&/重连/.test(step.action))note(time,'云端断开，自动重连','','warn');
-  if(tag==='领奖')note(time,text.includes('秘藏')?'领到秘藏奖励':'领到任务点数','','win');
+  if(tag==='重试'&&/重连/.test(step.action))note(time,'掉线，正在重连','','warn');
+  if(tag==='领奖')note(time,text.includes('秘藏')?'领到秘藏奖励':'领到命运点数','','win');
 }
 function receive(json){
   const event=JSON.parse(json);
@@ -212,7 +212,7 @@ function receive(json){
   for(const row of event.logs||[])record(row);
   if(event.resumable!==undefined)resumable=event.resumable;
   if(!resumable){
-    put('guideLabel',autoWalk?'自己跑图':'自动跑图');
+    put('guideLabel',autoWalk?'我来跑':'让助手跑');
     node('guide').setAttribute('aria-pressed',String(!autoWalk));
   }
   if(!event.mode)return;
@@ -222,20 +222,19 @@ function receive(json){
   put('status',mode==='running'&&waiting?waiting:modes[mode]);
   document.body.toggleAttribute('data-waiting',mode==='running'&&Boolean(waiting));
   node('stopKey').hidden=mode!=='running';
-  put('footerHint',mode==='running'?'停止任务':event.retained?'请自行关闭云游戏':'');
+  put('footerHint',mode==='running'?'停下':event.retained?'不玩了记得关云游戏':'');
   if(mode!=='running')canGuide=false;
-  if(mode==='stopping')board('正在停止','马上就好');
-  if(mode==='stopped')board('已停止','下次开始会接着打');
+  if(mode==='stopping')board('正在停下','马上就好');
+  if(mode==='stopped')board('停下了','下次接着打');
   if(mode==='failed'){
-    if(event.retained==='failed')board('已停止操作','请查看主窗口的运行记录',{tone:'bad'});
-    else board(...advise(problem,'主窗口的「继续」'),{tone:'bad'});
+    board(...advise(problem,'主窗口的「继续」'),{tone:'bad'});
   }
   if(mode==='complete'){
     opponent('');progress(goalSize(goal));
     const world=event.retained==='world',page=event.retained==='page';
-    board(world||page?'奖励已领':'已完成',
-      world?'已回到大世界':page?'未确认返回大世界':'奖励都领好了',{view:'result',tone:'win'});
-    image('emblem','stash');
+    board({fast:'奖励都领完了',all:'全部打完了',caps:'瓶盖收完了'}[goal],
+      world?'已经回到大世界':page?'停在领奖页，没回大世界':'',{view:'result',tone:'win'});
+    image('emblem',goal==='caps'?'cap':'stash');
   }
 }
 setInterval(clock,1000);
@@ -243,7 +242,7 @@ function request(name){host?.action(name)}
 node('drag').onpointerdown=e=>{if(e.button===0&&!e.target.closest('button'))request('move')};
 node('resize').onpointerdown=e=>{if(e.button===0)request('resize')};
 for(const id of ['pin','hide'])node(id).onclick=()=>request(id);
-node('guide').onclick=()=>request(resumable?'resume':autoWalk?'walk.manual':'walk.auto');
+node('guide').onclick=()=>request(resumable?'resume':'swap');
 if(window.qt){
   const api=document.createElement('script');api.src='qrc:///qtwebchannel/qwebchannel.js';
   api.onload=()=>new QWebChannel(qt.webChannelTransport,c=>{
